@@ -24,3 +24,14 @@ legacy_python/WaveCraft.egg-info/
 legacy_python/__pycache__/
 legacy_python/.cache/
 *.log
+
+# Build/package artifacts & security guardrails
+dist/
+frontend/dist/
+*.whl
+*.tar.gz
+.env
+.env.*
+!.env.example
+*cred*
+*secret*

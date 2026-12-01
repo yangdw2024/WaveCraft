@@ -1,4 +1,0 @@
-PyQt5>=5.15.0
-matplotlib>=3.5.0
-numpy>=1.22.0
-cx-Freeze>=6.12.0
