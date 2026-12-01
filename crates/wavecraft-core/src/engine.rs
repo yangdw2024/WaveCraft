@@ -506,13 +506,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_real_multiwfn_ch3cl_pipeline() {
-        let Ok(example_path) = std::env::var("WAVECRAFT_TEST_FCHK") else {
+        let Ok(example_path_owned) = std::env::var("WAVECRAFT_TEST_FCHK") else {
             return;
         };
         let Ok(mwfn_path) = std::env::var("MULTIWFN_EXE") else {
             return;
         };
-        if !Path::new(&example_path).exists() || !Path::new(&mwfn_path).exists() {
+        let example_path = example_path_owned.as_str();
+        if !Path::new(example_path).exists() || !Path::new(&mwfn_path).exists() {
             return;
         }
         let mut cfg = WaveCraftConfig::default();
@@ -520,7 +521,7 @@ mod tests {
         let engine = MultiwfnEngine::new(cfg);
 
         let insp = engine
-            .inspect_molecule(&example_path)
+            .inspect_molecule(example_path)
             .await
             .expect("inspect CH3Cl.fchk should succeed");
         assert_eq!(insp.atoms.len(), 5);
