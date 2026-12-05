@@ -4,6 +4,7 @@
 const { spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
+const pkg = require("../package.json");
 
 function findPython() {
   const candidates = process.platform === "win32" ? ["python", "py", "python3"] : ["python3", "python"];
@@ -15,28 +16,32 @@ function findPython() {
 }
 
 function main() {
-  // 1. Check local Rust release binary if invoked inside WaveCraft workspace
-  const localExe = path.resolve(__dirname, "..", "target", "release", "wavecraft-app.exe");
+  // 1. Check local Rust release binary if invoked inside WaveCraft repository workspace
+  const binName = process.platform === "win32" ? "wavecraft-app.exe" : "wavecraft-app";
+  const localExe = path.resolve(__dirname, "..", "..", "target", "release", binName);
   if (fs.existsSync(localExe)) {
     const r = spawnSync(localExe, process.argv.slice(2), { stdio: "inherit" });
     process.exit(r.status ?? 0);
   }
 
-  // 2. Self-healing Python wavecraft_gui launcher
+  // 2. Python wavecraft_gui launcher (version-pinned)
   const py = findPython();
   if (!py) {
-    console.error("[WaveCraft] Error: Python 3.9+ not found in PATH. Please install Python or clone https://github.com/yangdw2026/WaveCraft.");
+    console.error("[WaveCraft] Error: Python 3.9+ not found in PATH. Please install Python or clone https://github.com/yangdw2024/WaveCraft.");
     process.exit(1);
   }
 
   const check = spawnSync(py, ["-c", "import wavecraft_gui"], { stdio: "ignore" });
   if (check.status !== 0) {
-    console.log("[WaveCraft] Installing wavecraft-gui from PyPI...");
-    const install = spawnSync(py, ["-m", "pip", "install", "--upgrade", "wavecraft-gui"], {
-      stdio: "inherit",
-    });
+    const pinnedSpec = `wavecraft-gui==${pkg.version}`;
+    console.log(`[WaveCraft] Installing pinned ${pinnedSpec} from PyPI...`);
+    const install = spawnSync(
+      py,
+      ["-m", "pip", "install", "--disable-pip-version-check", pinnedSpec],
+      { stdio: "inherit" }
+    );
     if (install.status !== 0) {
-      console.error("[WaveCraft] Failed to install wavecraft-gui via pip.");
+      console.error(`[WaveCraft] Failed to install ${pinnedSpec} via pip.`);
       process.exit(install.status ?? 1);
     }
   }

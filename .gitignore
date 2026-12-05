@@ -18,7 +18,10 @@ wavecraft_gui/assets/
 
 # Runtime & Legacy Artifacts
 workspace_runs/
-config/wavecraft_config.json
+wavecraft_exports/
+config/
+remote_servers.json
+custom_templates.json
 crates/wavecraft-core/config/wavecraft_config.json
 wavecraft_geom.xyz
 legacy_python/build/
