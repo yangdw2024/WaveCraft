@@ -33,9 +33,9 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
 }) => {
   // Derive default target directory and filename
   const defaultDir = React.useMemo(() => {
-    if (!sourceFilePath) return 'D:\\WaveCraft_Exports';
+    if (!sourceFilePath) return './wavecraft_exports';
     const lastSlash = Math.max(sourceFilePath.lastIndexOf('\\'), sourceFilePath.lastIndexOf('/'));
-    return lastSlash !== -1 ? sourceFilePath.slice(0, lastSlash) : 'D:\\WaveCraft_Exports';
+    return lastSlash !== -1 ? sourceFilePath.slice(0, lastSlash) : './wavecraft_exports';
   }, [sourceFilePath]);
 
   const defaultStem = React.useMemo(() => {
@@ -210,7 +210,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
 
     try {
       const res = await api.exportSave({
-        file_path: sourceFilePath || 'D:\\WaveCraft_Export.fchk',
+        file_path: sourceFilePath || './wavecraft_export.fchk',
         target_dir: targetDir.trim() || undefined,
         custom_filename: fullFilename,
         report_markdown: contentToSave,
@@ -301,7 +301,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
             <input
               value={targetDir}
               onChange={(e) => setTargetDir(e.target.value)}
-              placeholder="例如: D:\Multiwfn\Reports 或 C:\Users\Administrator\Desktop"
+              placeholder="例如: ./wavecraft_reports 或 /path/to/reports"
               className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-slate-100 focus:outline-none focus:border-cyan-500/60"
             />
           </div>

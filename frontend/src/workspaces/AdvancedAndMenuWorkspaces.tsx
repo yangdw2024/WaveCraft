@@ -64,7 +64,7 @@ export const AdvancedToolsWorkspace: React.FC<{
   const [espRes, setEspRes] = useState<EspSurfaceResult | null>(null);
   const [espSpacing, setEspSpacing] = useState(0.25);
   const [batchPathsText, setBatchPathsText] = useState(
-    'E:\\YDW\\Chemdraws\\zmy_2\\计算数据\\zmy01.fchk\nE:\\YDW\\Chemdraws\\zmy_2\\计算数据\\zmy02.fchk\nE:\\YDW\\Chemdraws\\zmy_2\\计算数据\\zmy03.fchk'
+    '/path/to/mol01.fchk\n/path/to/mol02.fchk\n/path/to/mol03.fchk'
   );
   const [batchIncludeEsp, setBatchIncludeEsp] = useState(false);
   const [batchRows, setBatchRows] = useState<ZmyBatchRow[]>([]);

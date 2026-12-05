@@ -184,7 +184,7 @@ export const FileHubWorkspace: React.FC<FileHubWorkspaceProps> = ({
                   if (p) onSelectFile(p);
                 }
               }}
-              placeholder="输入本地波函数路径 (如 E:\YDW\Chemdraws\zmy_2\计算数据\zmy01.fchk)"
+              placeholder="输入本地波函数路径 (如 /path/to/molecule.fchk 或 examples/CH3Cl.fchk)"
               className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500"
             />
             <button

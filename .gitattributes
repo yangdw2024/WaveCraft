@@ -1,0 +1,7 @@
+# GitHub Linguist classification to reflect WaveCraft's core Rust + TypeScript stack
+wavecraft_gui/** linguist-vendored
+scripts/** linguist-generated
+npm/** linguist-vendored
+tests/scientific_validation/fixtures/** linguist-vendored
+*.bat linguist-generated
+*.json linguist-generated

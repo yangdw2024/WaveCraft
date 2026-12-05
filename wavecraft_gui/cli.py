@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from wavecraft_gui import __version__
+
 
 def _find_binary() -> Path | None:
     pkg_dir = Path(__file__).resolve().parent
@@ -34,7 +36,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.version:
-        print("wavecraft-gui 4.0.5")
+        print(f"wavecraft-gui {__version__}")
         return 0
 
     binary = _find_binary()

@@ -59,10 +59,18 @@ impl WaveCraftConfig {
         if path.exists() {
             if let Ok(content) = fs::read_to_string(&path) {
                 if let Ok(mut cfg) = serde_json::from_str::<WaveCraftConfig>(&content) {
-                    if cfg.multiwfn_path.as_ref().map_or(true, |p| !Path::new(p).exists()) {
+                    if cfg
+                        .multiwfn_path
+                        .as_ref()
+                        .is_none_or(|p| !Path::new(p).exists())
+                    {
                         cfg.multiwfn_path = Self::detect_multiwfn_path();
                     }
-                    if cfg.examples_dir.as_ref().map_or(true, |p| !Path::new(p).exists()) {
+                    if cfg
+                        .examples_dir
+                        .as_ref()
+                        .is_none_or(|p| !Path::new(p).exists())
+                    {
                         cfg.examples_dir = Self::detect_examples_dir();
                     }
                     if cfg.work_dir_root.trim().is_empty() {
@@ -89,43 +97,141 @@ impl WaveCraftConfig {
         Ok(())
     }
 
-    pub fn detect_multiwfn_path() -> Option<String> {
-        let mut candidates: Vec<PathBuf> = Vec::new();
-        if let Ok(env_path) = env::var("Multiwfnpath") {
-            if !env_path.trim().is_empty() {
-                candidates.push(PathBuf::from(env_path));
+    pub fn platform_multiwfn_binary_names() -> &'static [&'static str] {
+        #[cfg(windows)]
+        {
+            &["Multiwfn.exe", "Multiwfn_noGUI.exe", "multiwfn.exe"]
+        }
+        #[cfg(not(windows))]
+        {
+            &["Multiwfn_noGUI", "Multiwfn", "multiwfn_nogui", "multiwfn"]
+        }
+    }
+
+    pub fn detect_multiwfn_in_dir(dir: &Path) -> Option<PathBuf> {
+        if !dir.exists() || !dir.is_dir() {
+            return None;
+        }
+        for name in Self::platform_multiwfn_binary_names() {
+            let p = dir.join(name);
+            if p.is_file() {
+                return Some(p);
             }
         }
+        // Also inspect immediate Multiwfn* subdirectories (e.g., Multiwfn_3.8_bin_Win64, Multiwfn_3.8_dev_bin_Linux_noGUI)
+        if let Ok(entries) = fs::read_dir(dir) {
+            let mut subdirs: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_dir()
+                        && p.file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| n.to_lowercase().contains("multiwfn"))
+                })
+                .collect();
+            subdirs.sort();
+            for sub in subdirs {
+                for name in Self::platform_multiwfn_binary_names() {
+                    let p = sub.join(name);
+                    if p.is_file() {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub fn detect_multiwfn_path() -> Option<String> {
+        let mut candidates: Vec<PathBuf> = Vec::new();
+
+        // 1. Explicit environment variables (file path or installation directory)
+        for env_key in ["WAVECRAFT_MULTIWFN_PATH", "MULTIWFN_EXE", "Multiwfnpath", "MULTIWFN_PATH"] {
+            if let Ok(env_val) = env::var(env_key) {
+                let trimmed = env_val.trim();
+                if !trimmed.is_empty() {
+                    let p = PathBuf::from(trimmed);
+                    if p.is_file() {
+                        candidates.push(p);
+                    } else if p.is_dir() {
+                        if let Some(found) = Self::detect_multiwfn_in_dir(&p) {
+                            candidates.push(found);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. System PATH lookup (works across Windows, Linux, and macOS)
+        if let Some(path_os) = env::var_os("PATH") {
+            for dir in env::split_paths(&path_os) {
+                for name in Self::platform_multiwfn_binary_names() {
+                    let p = dir.join(name);
+                    if p.is_file() {
+                        candidates.push(p);
+                    }
+                }
+            }
+        }
+
+        // 3. Executable directory, current working directory, and parent directory
+        let mut search_roots: Vec<PathBuf> = Vec::new();
         if let Ok(exe_dir) = env::current_exe() {
             if let Some(dir) = exe_dir.parent() {
-                candidates.push(dir.join("Multiwfn.exe"));
-                candidates.push(dir.join("Multiwfn_3.8_bin_Win64").join("Multiwfn.exe"));
+                search_roots.push(dir.to_path_buf());
+                if let Some(parent) = dir.parent() {
+                    search_roots.push(parent.to_path_buf());
+                }
             }
         }
         if let Ok(cwd) = env::current_dir() {
-            candidates.push(cwd.join("Multiwfn_3.8_bin_Win64").join("Multiwfn.exe"));
+            search_roots.push(cwd.clone());
             if let Some(parent) = cwd.parent() {
-                candidates.push(parent.join("Multiwfn_3.8_bin_Win64").join("Multiwfn.exe"));
+                search_roots.push(parent.to_path_buf());
             }
         }
-        candidates.push(PathBuf::from(
-            r"D:\Multiwfn\Multiwfn_3.8_bin_Win64\Multiwfn.exe",
-        ));
+
+        // 4. Standard Unix / macOS user & system installation directories
+        #[cfg(not(windows))]
+        {
+            if let Ok(home) = env::var("HOME") {
+                let home_path = PathBuf::from(home);
+                search_roots.push(home_path.clone());
+                search_roots.push(home_path.join("software"));
+                search_roots.push(home_path.join("apps"));
+                search_roots.push(home_path.join(".local").join("bin"));
+            }
+            search_roots.push(PathBuf::from("/usr/local/bin"));
+            search_roots.push(PathBuf::from("/opt"));
+            #[cfg(target_os = "macos")]
+            search_roots.push(PathBuf::from("/Applications"));
+        }
+
+        for root in search_roots {
+            if let Some(found) = Self::detect_multiwfn_in_dir(&root) {
+                candidates.push(found);
+            }
+        }
 
         for candidate in candidates {
             if candidate.exists() && candidate.is_file() {
-                return Some(
-                    fs::canonicalize(&candidate)
-                        .unwrap_or(candidate)
-                        .to_string_lossy()
-                        .to_string(),
-                );
+                let resolved = fs::canonicalize(&candidate).unwrap_or(candidate);
+                let s = resolved.to_string_lossy().to_string();
+                let clean = s.strip_prefix(r"\\?\").unwrap_or(&s).to_string();
+                return Some(clean);
             }
         }
         None
     }
 
     pub fn detect_examples_dir() -> Option<String> {
+        if let Ok(env_dir) = env::var("WAVECRAFT_EXAMPLES_DIR") {
+            let p = PathBuf::from(env_dir.trim());
+            if p.exists() && p.is_dir() {
+                return Some(p.to_string_lossy().to_string());
+            }
+        }
         if let Some(mwfn_path) = Self::detect_multiwfn_path() {
             if let Some(parent) = Path::new(&mwfn_path).parent() {
                 let examples = parent.join("examples");
@@ -134,9 +240,11 @@ impl WaveCraftConfig {
                 }
             }
         }
-        let fallback = PathBuf::from(r"D:\Multiwfn\Multiwfn_3.8_bin_Win64\examples");
-        if fallback.exists() {
-            return Some(fallback.to_string_lossy().to_string());
+        if let Ok(cwd) = env::current_dir() {
+            let local_examples = cwd.join("examples");
+            if local_examples.exists() && local_examples.is_dir() {
+                return Some(local_examples.to_string_lossy().to_string());
+            }
         }
         None
     }

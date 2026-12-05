@@ -8,32 +8,61 @@ on:
 
 jobs:
   rust-core:
-    name: Rust Core Tests (${{ matrix.os }})
+    name: Rust Core, Clippy & Scientific Validation (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Run Rust workspace tests
+      - name: Run Clippy (-D warnings)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Run Rust workspace & Scientific Validation Suite
         run: cargo test --workspace --locked
 
-  frontend-build:
-    name: Frontend TypeScript & Vite Build
+  frontend-ci:
+    name: Frontend Typecheck, Vitest & Vite Build
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: frontend/pnpm-lock.yaml
       - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: TypeScript typecheck
+        run: pnpm run typecheck
+      - name: Run Vitest unit tests
+        run: pnpm test
+      - name: Build production bundle
+        run: pnpm run build
+
+  python-and-validation-smoke:
+    name: Python Wrapper & Validation Scripts Smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify Python syntax and CLI entry
         run: |
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
-      - name: Build frontend
-        run: npm run build
+          python -m py_compile wavecraft_gui/__init__.py wavecraft_gui/cli.py tests/scientific_validation/generate_fixtures.py tests/scientific_validation/verify_against_multiwfn.py
+          python -m wavecraft_gui.cli --version

@@ -5,6 +5,7 @@
 # Node / Frontend
 frontend/node_modules/
 frontend/.vite/
+*.tsbuildinfo
 
 # Python / Packaging
 dist_pypi/
@@ -18,6 +19,8 @@ wavecraft_gui/assets/
 # Runtime & Legacy Artifacts
 workspace_runs/
 config/wavecraft_config.json
+crates/wavecraft-core/config/wavecraft_config.json
+wavecraft_geom.xyz
 legacy_python/build/
 legacy_python/logs/
 legacy_python/WaveCraft.egg-info/
@@ -34,4 +37,8 @@ frontend/dist/
 .env.*
 !.env.example
 *cred*
+*token*
 *secret*
+*.key
+*.pem
+*.p12

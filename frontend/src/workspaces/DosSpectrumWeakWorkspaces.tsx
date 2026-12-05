@@ -688,7 +688,7 @@ export const WeakInteractionWorkspace: React.FC<{
                     <div className="text-[10px] text-blue-200/80">强吸引：经典氢键、卤键</div>
                   </div>
                   <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
-                    <b>绿色 (sign &approx; 0.0)</b>
+                    <b>绿色 (sign ≈ 0.0)</b>
                     <div className="text-[10px] text-emerald-200/80">弱吸引：范德华 / π-π 堆积夹心</div>
                   </div>
                   <div className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300">

@@ -280,6 +280,11 @@ impl MultiwfnEngine {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
+        // Ensure Multiwfn locates settings.ini reliably on Linux/macOS/Windows
+        if let Some(mwfn_parent) = Path::new(mwfn_path).parent() {
+            cmd.env("Multiwfnpath", mwfn_parent);
+        }
+
         #[cfg(windows)]
         {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -287,14 +292,20 @@ impl MultiwfnEngine {
         }
 
         let mut child = cmd.spawn().map_err(|e| {
-            let msg = format!("启动 Multiwfn.exe 失败: {e}");
-            msg
+            format!("启动 Multiwfn 进程失败: {e}")
         })?;
 
         let joined = format!("{}\n", commands.join("\n"));
-        let (encoded, _, _) = GBK.encode(&joined);
+        #[cfg(windows)]
+        let stdin_bytes: Vec<u8> = {
+            let (encoded, _, _) = GBK.encode(&joined);
+            encoded.into_owned()
+        };
+        #[cfg(not(windows))]
+        let stdin_bytes: Vec<u8> = joined.into_bytes();
+
         if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(&encoded).await;
+            let _ = stdin.write_all(&stdin_bytes).await;
             let _ = stdin.flush().await;
             drop(stdin);
         }
@@ -321,10 +332,8 @@ impl MultiwfnEngine {
             }
         };
 
-        let (stdout_cow, _, _) = GBK.decode(&output.stdout);
-        let (stderr_cow, _, _) = GBK.decode(&output.stderr);
-        let stdout = stdout_cow.into_owned();
-        let stderr = stderr_cow.into_owned();
+        let stdout = decode_process_bytes(&output.stdout);
+        let stderr = decode_process_bytes(&output.stderr);
 
         let mut generated_files = Vec::new();
         let mut cube_path: Option<String> = None;
@@ -354,11 +363,11 @@ impl MultiwfnEngine {
                         .to_lowercase();
                     if name.contains("dg_inter") {
                         0
-                    } else if name.contains("func2") || name.contains("rdg") {
+                    } else if name.contains("func2") || name.contains("rdg") || name.contains("density") {
                         1
                     } else if name == "dg.cub" {
                         2
-                    } else if name.contains("sl2r") || name.contains("func1") {
+                    } else if name.contains("sl2r") || name.contains("func1") || name.contains("totesp") {
                         9
                     } else {
                         3
@@ -446,6 +455,15 @@ impl MultiwfnEngine {
     }
 }
 
+fn decode_process_bytes(bytes: &[u8]) -> String {
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        s.to_string()
+    } else {
+        let (cow, _, _) = GBK.decode(bytes);
+        cow.into_owned()
+    }
+}
+
 fn merge_summary(dst: &mut WavefunctionSummary, src: WavefunctionSummary) {
     if src.formula.is_some() {
         dst.formula = src.formula;
@@ -498,6 +516,12 @@ fn merge_summary(dst: &mut WavefunctionSummary, src: WavefunctionSummary) {
     if src.title.is_some() {
         dst.title = src.title;
     }
+    if src.is_unrestricted.is_some() {
+        dst.is_unrestricted = src.is_unrestricted;
+    }
+    if src.core_electrons.is_some() {
+        dst.core_electrons = src.core_electrons;
+    }
 }
 
 #[cfg(test)]
@@ -516,8 +540,10 @@ mod tests {
         if !Path::new(example_path).exists() || !Path::new(&mwfn_path).exists() {
             return;
         }
-        let mut cfg = WaveCraftConfig::default();
-        cfg.multiwfn_path = Some(mwfn_path);
+        let cfg = WaveCraftConfig {
+            multiwfn_path: Some(mwfn_path),
+            ..Default::default()
+        };
         let engine = MultiwfnEngine::new(cfg);
 
         let insp = engine
@@ -603,26 +629,28 @@ mod tests {
             .expect("Export xyz should succeed");
         assert!(Path::new(&exp_res.run_dir).join(exp_name).exists());
 
-        let uv_file = r"D:\Multiwfn\Multiwfn_3.8_bin_Win64\examples\spectra\indigo_TD-B3LYP_water.out";
-        if Path::new(uv_file).exists() {
-            let peaks = crate::parser::parse_spectrum_peaks(
-                &fs::read_to_string(uv_file).unwrap(),
-                "UV-Vis",
-            );
-            assert!(!peaks.is_empty());
-            let curve = crate::parser::build_spectrum_curve(&peaks, "UV-Vis", 20.0, "Gaussian", 200);
-            assert_eq!(curve.x_values.len(), 200);
-        }
+        if let Some(ex_dir) = engine.get_config().await.examples_dir {
+            let uv_file = Path::new(&ex_dir).join("spectra").join("indigo_TD-B3LYP_water.out");
+            if uv_file.exists() {
+                let peaks = crate::parser::parse_spectrum_peaks(
+                    &fs::read_to_string(&uv_file).unwrap(),
+                    "UV-Vis",
+                );
+                assert!(!peaks.is_empty());
+                let curve = crate::parser::build_spectrum_curve(&peaks, "UV-Vis", 20.0, "Gaussian", 200);
+                assert_eq!(curve.x_values.len(), 200);
+            }
 
-        let ir_file = r"D:\Multiwfn\Multiwfn_3.8_bin_Win64\examples\spectra\NH3BF3_freq.out";
-        if Path::new(ir_file).exists() {
-            let peaks = crate::parser::parse_spectrum_peaks(
-                &fs::read_to_string(ir_file).unwrap(),
-                "IR",
-            );
-            assert!(!peaks.is_empty());
-            let curve = crate::parser::build_spectrum_curve(&peaks, "IR", 25.0, "Gaussian", 200);
-            assert_eq!(curve.x_values.len(), 200);
+            let ir_file = Path::new(&ex_dir).join("spectra").join("NH3BF3_freq.out");
+            if ir_file.exists() {
+                let peaks = crate::parser::parse_spectrum_peaks(
+                    &fs::read_to_string(&ir_file).unwrap(),
+                    "IR",
+                );
+                assert!(!peaks.is_empty());
+                let curve = crate::parser::build_spectrum_curve(&peaks, "IR", 25.0, "Gaussian", 200);
+                assert_eq!(curve.x_values.len(), 200);
+            }
         }
 
         let dos_curve = crate::parser::build_dos_curve(&insp.orbitals, 0.6, "Gaussian", 250);

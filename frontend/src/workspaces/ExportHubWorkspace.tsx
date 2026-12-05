@@ -24,14 +24,14 @@ interface ExportHubWorkspaceProps {
 export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({ inspection }) => {
   // Default target directory is the molecule's parent directory
   const defaultDir = useMemo(() => {
-    if (!inspection?.file_path) return 'D:\\WaveCraft_Export';
+    if (!inspection?.file_path) return './wavecraft_exports';
     const lastSlash = Math.max(
       inspection.file_path.lastIndexOf('\\'),
       inspection.file_path.lastIndexOf('/')
     );
     return lastSlash !== -1
       ? inspection.file_path.substring(0, lastSlash)
-      : 'D:\\WaveCraft_Export';
+      : './wavecraft_exports';
   }, [inspection?.file_path]);
 
   const [targetDir, setTargetDir] = useState(defaultDir);
@@ -122,7 +122,7 @@ export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({ inspecti
               <input
                 value={targetDir}
                 onChange={(e) => setTargetDir(e.target.value)}
-                placeholder="请输入或选择导出目录 (如 E:\YDW\Chemdraws\zmy_2\计算数据)"
+                placeholder="请输入或选择导出目录 (如 ./wavecraft_exports 或 /path/to/output)"
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-200 placeholder-slate-600 focus:outline-none focus:border-sky-500/60"
               />
             </div>

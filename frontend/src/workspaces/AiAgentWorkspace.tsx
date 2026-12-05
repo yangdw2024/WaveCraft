@@ -115,9 +115,9 @@ const DEFAULT_PRESET_MODELS: ModelItem[] = [
 ];
 
 export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }) => {
-  // Model Configuration matching user's local Antigravity Tools / OpenAI proxy
+  // OpenAI-compatible LLM configuration (populated by user or backend env vars)
   const [apiUrl, setApiUrl] = useState('http://127.0.0.1:8045/v1');
-  const [apiKey, setApiKey] = useState('sk-9baf34c57c4c47208685ef9751a51660');
+  const [apiKey, setApiKey] = useState('');
   const [model, setModel] = useState('gemini-3.8-flash');
   const [modelsList, setModelsList] = useState<ModelItem[]>(DEFAULT_PRESET_MODELS);
   const [loadingModels, setLoadingModels] = useState(false);

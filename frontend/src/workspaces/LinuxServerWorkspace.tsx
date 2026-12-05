@@ -516,7 +516,7 @@ export const LinuxServerWorkspace: React.FC<LinuxServerWorkspaceProps> = ({
                 value={activeServer.key_path || ''}
                 onChange={(e) => updateActiveServer({ key_path: e.target.value })}
                 className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs font-mono text-slate-200"
-                placeholder="C:\Users\...\.ssh\id_rsa"
+                placeholder="~/.ssh/id_rsa"
               />
             </div>
 
