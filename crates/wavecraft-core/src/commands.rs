@@ -229,6 +229,25 @@ impl CommandGenerator {
         ])
     }
 
+    /// Generate co-registered electron density + total ESP cubes on the exact same grid
+    /// (Multiwfn Menu 5 -> 1 -> grid -> 2 -> 0 -> 5 -> 12 -> 1 -> 2 -> 0 -> q).
+    pub fn esp_mapped_surface_commands(grid_quality: &str) -> Vec<String> {
+        let grid = Self::grid_code(grid_quality);
+        vec![
+            "5".into(),
+            "1".into(),
+            grid.into(),
+            "2".into(),
+            "0".into(),
+            "5".into(),
+            "12".into(),
+            "1".into(),
+            "2".into(),
+            "0".into(),
+            "q".into(),
+        ]
+    }
+
     pub fn orbital_cube_commands(orbital_index: usize, grid_quality: &str) -> Vec<String> {
         let grid = Self::grid_code(grid_quality);
         vec![

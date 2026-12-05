@@ -1,0 +1,54 @@
+<Title>
+Pt atom LANL2DZ ECP WFX benchmark
+</Title>
+<Keywords>
+GTO
+</Keywords>
+<Number of Nuclei>
+1
+</Number of Nuclei>
+<Number of Primitives>
+43
+</Number of Primitives>
+<Number of Occupied Molecular Orbitals>
+18
+</Number of Occupied Molecular Orbitals>
+<Number of Electrons>
+18
+</Number of Electrons>
+<Number of Alpha Electrons>
+10
+</Number of Alpha Electrons>
+<Number of Beta Electrons>
+8
+</Number of Beta Electrons>
+<Number of Core Electrons>
+60
+</Number of Core Electrons>
+<Nuclear Names>
+Pt1
+</Nuclear Names>
+<Nuclear Cartesian Coordinates>
+0.000000000000E+00 0.000000000000E+00 0.000000000000E+00
+</Nuclear Cartesian Coordinates>
+<Molecular Orbital Occupation Numbers>
+1.0 1.0 1.0 0.0 1.0 1.0 0.0
+</Molecular Orbital Occupation Numbers>
+<Molecular Orbital Energies>
+-3.0500 -0.4200 -0.2650 0.0350 -3.0100 -0.3900 0.0620
+</Molecular Orbital Energies>
+<Molecular Orbital Spin Types>
+Alpha
+Alpha
+Alpha
+Alpha
+Beta
+Beta
+Beta
+</Molecular Orbital Spin Types>
+<Energy = T + Vne + Vee + Vnn>
+-119.0776385872
+</Energy = T + Vne + Vee + Vnn>
+<Molecular Orbital Primitive Coefficients>
+0.0 0.0 0.0
+</Molecular Orbital Primitive Coefficients>

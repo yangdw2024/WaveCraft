@@ -1,3 +1,4 @@
+use encoding_rs::GBK;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -5,7 +6,45 @@ use std::fs;
 use std::io::BufRead;
 use std::path::Path;
 
-use crate::cube::BOHR_TO_ANGSTROM;
+use crate::cube::{BOHR_TO_ANGSTROM, HARTREE_TO_EV};
+
+/// Byte-level streaming line reader that handles both UTF-8 and GBK (Windows Chinese locales)
+/// without silently dropping non-UTF-8 lines.
+struct LossyLines<R: BufRead> {
+    reader: R,
+    buf: Vec<u8>,
+}
+
+impl<R: BufRead> LossyLines<R> {
+    fn new(reader: R) -> Self {
+        Self {
+            reader,
+            buf: Vec::with_capacity(256),
+        }
+    }
+}
+
+impl<R: BufRead> Iterator for LossyLines<R> {
+    type Item = String;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.buf.clear();
+        match self.reader.read_until(b'\n', &mut self.buf) {
+            Ok(0) | Err(_) => None,
+            Ok(_) => {
+                while matches!(self.buf.last(), Some(b'\n' | b'\r')) {
+                    self.buf.pop();
+                }
+                if let Ok(s) = std::str::from_utf8(&self.buf) {
+                    Some(s.to_string())
+                } else {
+                    let (cow, _, _) = GBK.decode(&self.buf);
+                    Some(cow.into_owned())
+                }
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Atom3D {
@@ -56,6 +95,30 @@ pub struct WavefunctionSummary {
     pub lumo_energy_ev: Option<f64>,
     pub homo_lumo_gap_ev: Option<f64>,
     pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_unrestricted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_electrons: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alpha_homo_index: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alpha_lumo_index: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alpha_homo_energy_ev: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alpha_lumo_energy_ev: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alpha_gap_ev: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beta_homo_index: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beta_lumo_index: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beta_homo_energy_ev: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beta_lumo_energy_ev: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beta_gap_ev: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -417,18 +480,20 @@ pub fn quick_inspect_file(path: &Path) -> (Vec<Atom3D>, WavefunctionSummary, Vec
 fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
     let mut atomic_numbers: Vec<u8> = Vec::new();
+    let mut nuclear_charges: Vec<f64> = Vec::new();
     let mut coords_bohr: Vec<f64> = Vec::new();
     let mut alpha_energies: Vec<f64> = Vec::new();
+    let mut beta_energies: Vec<f64> = Vec::new();
 
-    let mut lines = reader.lines();
-    if let Some(Ok(first)) = lines.next() {
+    let mut lines = LossyLines::new(reader);
+    if let Some(first) = lines.next() {
         let t = first.trim();
         if !t.is_empty() {
             summary.title = Some(t.to_string());
         }
     }
 
-    while let Some(Ok(line)) = lines.next() {
+    while let Some(line) = lines.next() {
         if line.starts_with("Number of atoms") {
             summary.num_atoms = line.split_whitespace().last().and_then(|s| s.parse().ok());
         } else if line.starts_with("Charge ") {
@@ -445,10 +510,12 @@ fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary
             summary.num_basis_functions = line.split_whitespace().last().and_then(|s| s.parse().ok());
         } else if line.starts_with("Total Energy ") {
             summary.total_energy_hartree = line.split_whitespace().last().and_then(|s| s.parse().ok());
+        } else if line.starts_with("Virial Ratio ") {
+            summary.virial_ratio = line.split_whitespace().last().and_then(|s| s.parse().ok());
         } else if line.starts_with("Atomic numbers ") {
             let count: usize = line.split_whitespace().last().and_then(|s| s.parse().ok()).unwrap_or(0);
             while atomic_numbers.len() < count {
-                if let Some(Ok(l)) = lines.next() {
+                if let Some(l) = lines.next() {
                     for tok in l.split_whitespace() {
                         if let Ok(z) = tok.parse::<u8>() {
                             atomic_numbers.push(z);
@@ -458,10 +525,23 @@ fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary
                     break;
                 }
             }
+        } else if line.starts_with("Nuclear charges ") {
+            let count: usize = line.split_whitespace().last().and_then(|s| s.parse().ok()).unwrap_or(0);
+            while nuclear_charges.len() < count {
+                if let Some(l) = lines.next() {
+                    for tok in l.split_whitespace() {
+                        if let Ok(v) = tok.parse::<f64>() {
+                            nuclear_charges.push(v);
+                        }
+                    }
+                } else {
+                    break;
+                }
+            }
         } else if line.starts_with("Current cartesian coordinates ") {
             let count: usize = line.split_whitespace().last().and_then(|s| s.parse().ok()).unwrap_or(0);
             while coords_bohr.len() < count {
-                if let Some(Ok(l)) = lines.next() {
+                if let Some(l) = lines.next() {
                     for tok in l.split_whitespace() {
                         if let Ok(v) = tok.parse::<f64>() {
                             coords_bohr.push(v);
@@ -474,7 +554,7 @@ fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary
         } else if line.starts_with("Alpha Orbital Energies ") {
             let count: usize = line.split_whitespace().last().and_then(|s| s.parse().ok()).unwrap_or(0);
             while alpha_energies.len() < count {
-                if let Some(Ok(l)) = lines.next() {
+                if let Some(l) = lines.next() {
                     for tok in l.split_whitespace() {
                         if let Ok(v) = tok.parse::<f64>() {
                             alpha_energies.push(v);
@@ -484,19 +564,31 @@ fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary
                     break;
                 }
             }
-        }
-
-        // Fast early-exit: once coordinates and atomic numbers are loaded, don't read the multi-GB basis coefficients!
-        if !atomic_numbers.is_empty()
-            && !coords_bohr.is_empty()
-            && coords_bohr.len() >= atomic_numbers.len() * 3
-            && !alpha_energies.is_empty()
+        } else if line.starts_with("Beta Orbital Energies ") {
+            let count: usize = line.split_whitespace().last().and_then(|s| s.parse().ok()).unwrap_or(0);
+            while beta_energies.len() < count {
+                if let Some(l) = lines.next() {
+                    for tok in l.split_whitespace() {
+                        if let Ok(v) = tok.parse::<f64>() {
+                            beta_energies.push(v);
+                        }
+                    }
+                } else {
+                    break;
+                }
+            }
+        } else if line.starts_with("Alpha MO coefficients")
+            || line.starts_with("Beta MO coefficients")
+            || line.starts_with("Total SCF Density")
         {
-            break;
+            // Fast early-exit right before the multi-GB MO coefficient / density matrices!
+            // In Gaussian .fchk, both Alpha and Beta Orbital Energies precede Alpha MO coefficients.
+            if !atomic_numbers.is_empty() && coords_bohr.len() >= atomic_numbers.len() * 3 {
+                break;
+            }
         }
     }
 
-    const BOHR_TO_ANGSTROM: f64 = 0.52917721092;
     let mut atoms = Vec::new();
     let num = atomic_numbers.len().min(coords_bohr.len() / 3);
     for i in 0..num {
@@ -508,22 +600,83 @@ fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary
         atoms.push(make_atom(i + 1, sym, x, y, z_coord));
     }
 
-    let n_occ = summary.alpha_electrons.unwrap_or(0.0).round() as usize;
+    // Detect ECP inner-core electrons when Nuclear charges < Atomic numbers
+    if atomic_numbers.len() == nuclear_charges.len() && !atomic_numbers.is_empty() {
+        let sum_z: f64 = atomic_numbers.iter().map(|&z| z as f64).sum();
+        let sum_q: f64 = nuclear_charges.iter().sum();
+        let diff = (sum_z - sum_q).round();
+        if diff >= 1.0 {
+            summary.core_electrons = Some(diff as usize);
+        }
+    }
+
+    let n_alpha = summary.alpha_electrons.unwrap_or(0.0).round() as usize;
+    let n_beta = summary.beta_electrons.unwrap_or(n_alpha as f64).round() as usize;
+    let is_unrestricted = !beta_energies.is_empty()
+        || n_alpha != n_beta
+        || summary.multiplicity.unwrap_or(1) > 1;
+    summary.is_unrestricted = Some(is_unrestricted);
+    if summary.wavefunction_type.is_none() && !alpha_energies.is_empty() {
+        summary.wavefunction_type = Some(if is_unrestricted {
+            "UHF/UKS".to_string()
+        } else {
+            "RHF/RKS".to_string()
+        });
+    }
+
     let mut orbitals = Vec::new();
     if !alpha_energies.is_empty() {
-        for (idx, &eh) in alpha_energies.iter().enumerate() {
-            let orb_num = idx + 1;
-            let e_ev = eh * 27.211386245988;
-            let occ = if orb_num <= n_occ { 2.0 } else { 0.0 };
-            let label = tag_orbital_label(orb_num, n_occ);
-            orbitals.push(OrbitalInfo {
-                index: orb_num,
-                energy_hartree: eh,
-                energy_ev: e_ev,
-                occupancy: occ,
-                spin_type: "A+B".to_string(),
-                label,
-            });
+        if is_unrestricted {
+            for (idx, &eh) in alpha_energies.iter().enumerate() {
+                let orb_num = idx + 1;
+                let e_ev = eh * HARTREE_TO_EV;
+                let occ = if orb_num <= n_alpha { 1.0 } else { 0.0 };
+                let label = tag_spin_orbital_label(orb_num, n_alpha, "α");
+                orbitals.push(OrbitalInfo {
+                    index: orb_num,
+                    energy_hartree: eh,
+                    energy_ev: e_ev,
+                    occupancy: occ,
+                    spin_type: "Alpha".to_string(),
+                    label,
+                });
+            }
+            let beta_src = if !beta_energies.is_empty() {
+                &beta_energies
+            } else {
+                &alpha_energies
+            };
+            let offset = alpha_energies.len();
+            for (idx, &eh) in beta_src.iter().enumerate() {
+                let local_num = idx + 1;
+                let global_num = offset + local_num;
+                let e_ev = eh * HARTREE_TO_EV;
+                let occ = if local_num <= n_beta { 1.0 } else { 0.0 };
+                let label = tag_spin_orbital_label(local_num, n_beta, "β");
+                orbitals.push(OrbitalInfo {
+                    index: global_num,
+                    energy_hartree: eh,
+                    energy_ev: e_ev,
+                    occupancy: occ,
+                    spin_type: "Beta".to_string(),
+                    label,
+                });
+            }
+        } else {
+            for (idx, &eh) in alpha_energies.iter().enumerate() {
+                let orb_num = idx + 1;
+                let e_ev = eh * HARTREE_TO_EV;
+                let occ = if orb_num <= n_alpha { 2.0 } else { 0.0 };
+                let label = tag_orbital_label(orb_num, n_alpha);
+                orbitals.push(OrbitalInfo {
+                    index: orb_num,
+                    energy_hartree: eh,
+                    energy_ev: e_ev,
+                    occupancy: occ,
+                    spin_type: "A+B".to_string(),
+                    label,
+                });
+            }
         }
         enrich_homo_lumo(&mut summary, &orbitals);
     }
@@ -535,33 +688,38 @@ fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary
 
 fn parse_cube_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
-    const BOHR_TO_ANGSTROM: f64 = 0.52917721092;
-    let mut lines = reader.lines();
+    let mut lines = LossyLines::new(reader);
 
-    let title = lines.next().and_then(|r| r.ok()).unwrap_or_default();
+    let title = lines.next().unwrap_or_default();
     let _sub_title = lines.next();
     summary.title = Some(title.trim().to_string());
 
-    let line3 = lines.next().and_then(|r| r.ok()).unwrap_or_default();
+    let line3 = lines.next().unwrap_or_default();
     let parts3: Vec<&str> = line3.split_whitespace().collect();
     if parts3.is_empty() {
         return (Vec::new(), summary, Vec::new());
     }
 
     let n_atoms: usize = parts3[0].parse::<i64>().map(|n| n.unsigned_abs() as usize).unwrap_or(0);
-    let _ = lines.next();
+    let line4 = lines.next().unwrap_or_default();
+    let nx_raw: i64 = line4
+        .split_whitespace()
+        .next()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1);
+    let scale = if nx_raw < 0 { 1.0 } else { BOHR_TO_ANGSTROM };
     let _ = lines.next();
     let _ = lines.next();
 
     let mut atoms = Vec::new();
     for i in 0..n_atoms {
-        if let Some(Ok(l)) = lines.next() {
+        if let Some(l) = lines.next() {
             let p: Vec<&str> = l.split_whitespace().collect();
             if p.len() >= 5 {
                 let zn = p[0].parse::<u8>().unwrap_or(6);
-                let x = p[2].parse::<f64>().unwrap_or(0.0) * BOHR_TO_ANGSTROM;
-                let y = p[3].parse::<f64>().unwrap_or(0.0) * BOHR_TO_ANGSTROM;
-                let z = p[4].parse::<f64>().unwrap_or(0.0) * BOHR_TO_ANGSTROM;
+                let x = p[2].replace(['D', 'd'], "e").parse::<f64>().unwrap_or(0.0) * scale;
+                let y = p[3].replace(['D', 'd'], "e").parse::<f64>().unwrap_or(0.0) * scale;
+                let z = p[4].replace(['D', 'd'], "e").parse::<f64>().unwrap_or(0.0) * scale;
                 let sym = atomic_symbol(zn);
                 atoms.push(make_atom(i + 1, sym, x, y, z));
             }
@@ -578,26 +736,24 @@ fn parse_cube_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary
 
 fn parse_xyz_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
-    let mut lines = reader.lines();
+    let mut lines = LossyLines::new(reader);
     let mut atoms = Vec::new();
 
-    let first_line = lines.next().and_then(|r| r.ok()).unwrap_or_default();
+    let first_line = lines.next().unwrap_or_default();
     if let Ok(natoms) = first_line.trim().parse::<usize>() {
-        let comment = lines.next().and_then(|r| r.ok()).unwrap_or_default();
+        let comment = lines.next().unwrap_or_default();
         if !comment.trim().is_empty() {
             summary.title = Some(comment.trim().to_string());
         }
-        for (idx, line_res) in lines.take(natoms).enumerate() {
-            if let Ok(line) = line_res {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                if parts.len() >= 4 {
-                    if let (Ok(x), Ok(y), Ok(z)) = (
-                        parts[1].parse::<f64>(),
-                        parts[2].parse::<f64>(),
-                        parts[3].parse::<f64>(),
-                    ) {
-                        atoms.push(make_atom(idx + 1, parts[0], x, y, z));
-                    }
+        for (idx, line) in lines.take(natoms).enumerate() {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() >= 4 {
+                if let (Ok(x), Ok(y), Ok(z)) = (
+                    parts[1].parse::<f64>(),
+                    parts[2].parse::<f64>(),
+                    parts[3].parse::<f64>(),
+                ) {
+                    atoms.push(make_atom(idx + 1, parts[0], x, y, z));
                 }
             }
         }
@@ -610,15 +766,13 @@ fn parse_xyz_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary,
             let z = caps[4].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
             atoms.push(make_atom(1, sym, x, y, z));
         }
-        for line_res in lines {
-            if let Ok(line) = line_res {
-                if let Some(caps) = re.captures(&line) {
-                    let sym = &caps[1];
-                    let x = caps[2].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                    let y = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                    let z = caps[4].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                    atoms.push(make_atom(atoms.len() + 1, sym, x, y, z));
-                }
+        for line in lines {
+            if let Some(caps) = re.captures(&line) {
+                let sym = &caps[1];
+                let x = caps[2].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+                let y = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+                let z = caps[4].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+                atoms.push(make_atom(atoms.len() + 1, sym, x, y, z));
             }
         }
     }
@@ -632,27 +786,23 @@ fn parse_pdb_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary,
     let mut summary = WavefunctionSummary::default();
     let mut atoms = Vec::new();
 
-    for line_res in reader.lines() {
-        if let Ok(line) = line_res {
-            if line.starts_with("ATOM  ") || line.starts_with("HETATM") {
-                if line.len() >= 54 {
-                    let x = line[30..38].trim().parse::<f64>().unwrap_or(0.0);
-                    let y = line[38..46].trim().parse::<f64>().unwrap_or(0.0);
-                    let z = line[46..54].trim().parse::<f64>().unwrap_or(0.0);
-                    let elem = if line.len() >= 78 && !line[76..78].trim().is_empty() {
-                        line[76..78].trim()
-                    } else {
-                        let atom_name = line[12..16].trim();
-                        atom_name.trim_start_matches(|c: char| c.is_ascii_digit())
-                    };
-                    let sym = elem.chars().take(2).collect::<String>();
-                    atoms.push(make_atom(atoms.len() + 1, &sym, x, y, z));
-                }
-            } else if line.starts_with("ENDMDL") || line.starts_with("END   ") {
-                if !atoms.is_empty() {
-                    break;
-                }
+    for line in LossyLines::new(reader) {
+        if line.starts_with("ATOM  ") || line.starts_with("HETATM") {
+            if line.len() >= 54 {
+                let x = line[30..38].trim().parse::<f64>().unwrap_or(0.0);
+                let y = line[38..46].trim().parse::<f64>().unwrap_or(0.0);
+                let z = line[46..54].trim().parse::<f64>().unwrap_or(0.0);
+                let elem = if line.len() >= 78 && !line[76..78].trim().is_empty() {
+                    line[76..78].trim()
+                } else {
+                    let atom_name = line[12..16].trim();
+                    atom_name.trim_start_matches(|c: char| c.is_ascii_digit())
+                };
+                let sym = elem.chars().take(2).collect::<String>();
+                atoms.push(make_atom(atoms.len() + 1, &sym, x, y, z));
             }
+        } else if (line.starts_with("ENDMDL") || line.starts_with("END   ")) && !atoms.is_empty() {
+            break;
         }
     }
 
@@ -663,7 +813,6 @@ fn parse_pdb_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary,
 
 fn parse_wfn_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
-    const BOHR_TO_ANGSTROM: f64 = 0.52917721092;
     let mut atoms = Vec::new();
     let mut orbitals = Vec::new();
 
@@ -673,56 +822,82 @@ fn parse_wfn_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary,
     .unwrap();
 
     let re_mo = Regex::new(
-        r"^\s*MO\s+(\d+)\s+OCC\s+NO\s*=\s*([-+]?\d+\.?\d*)\s+ORB\.\s*ENERGY\s*=\s*([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)",
+        r"^\s*MO\s+(\d+)\s+(?:MO\s+[\d.]+\s+)?OCC\s+NO\s*=\s*([-+]?\d+\.?\d*)\s+ORB\.\s*ENERGY\s*=\s*([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)",
     )
     .unwrap();
 
-    for line_res in reader.lines() {
-        if let Ok(line) = line_res {
-            if line.contains("MOL ORBITALS") && line.contains("NUCLEI") {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                for i in 0..parts.len() {
-                    if parts[i] == "NUCLEI" && i > 0 {
-                        summary.num_atoms = parts[i - 1].parse().ok();
-                    } else if parts[i] == "PRIMITIVES" && i > 0 {
-                        summary.num_basis_functions = parts[i - 1].parse().ok();
-                    }
-                }
-            } else if let Some(caps) = re_atom.captures(&line) {
-                let sym = &caps[1];
-                let x_bohr = caps[2].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                let y_bohr = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                let z_bohr = caps[4].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                let x = x_bohr * BOHR_TO_ANGSTROM;
-                let y = y_bohr * BOHR_TO_ANGSTROM;
-                let z = z_bohr * BOHR_TO_ANGSTROM;
-                let mut atom = make_atom(atoms.len() + 1, sym, x, y, z);
-                if let Ok(chg) = caps[5].parse::<f64>() {
-                    atom.charge = Some(chg);
-                }
-                atoms.push(atom);
-            } else if let Some(caps) = re_mo.captures(&line) {
-                let idx = caps[1].parse::<usize>().unwrap_or(orbitals.len() + 1);
-                let occ = caps[2].parse::<f64>().unwrap_or(0.0);
-                let energy_au = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                let energy_ev = energy_au * 27.211386245988;
-                orbitals.push(OrbitalInfo {
-                    index: idx,
-                    energy_hartree: energy_au,
-                    energy_ev,
-                    occupancy: occ,
-                    spin_type: "Alpha".to_string(),
-                    label: None,
-                });
-            } else if line.starts_with("CENTRE ASSIGNMENTS") && !atoms.is_empty() {
-                if !orbitals.is_empty() {
-                    break;
+    let re_energy = Regex::new(r"TOTAL\s+ENERGY\s*=\s*([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)").unwrap();
+
+    for line in LossyLines::new(reader) {
+        if line.contains("MOL ORBITALS") && line.contains("NUCLEI") {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            for i in 0..parts.len() {
+                if parts[i] == "NUCLEI" && i > 0 {
+                    summary.num_atoms = parts[i - 1].parse().ok();
+                } else if parts[i] == "PRIMITIVES" && i > 0 {
+                    summary.num_gtfs = parts[i - 1].parse().ok();
                 }
             }
+        } else if let Some(caps) = re_atom.captures(&line) {
+            let sym = &caps[1];
+            let x_bohr = caps[2].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+            let y_bohr = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+            let z_bohr = caps[4].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+            let x = x_bohr * BOHR_TO_ANGSTROM;
+            let y = y_bohr * BOHR_TO_ANGSTROM;
+            let z = z_bohr * BOHR_TO_ANGSTROM;
+            let mut atom = make_atom(atoms.len() + 1, sym, x, y, z);
+            if let Ok(chg) = caps[5].parse::<f64>() {
+                atom.charge = Some(chg);
+            }
+            atoms.push(atom);
+        } else if let Some(caps) = re_mo.captures(&line) {
+            let idx = caps[1].parse::<usize>().unwrap_or(orbitals.len() + 1);
+            let occ = caps[2].parse::<f64>().unwrap_or(0.0);
+            let energy_au = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+            let energy_ev = energy_au * HARTREE_TO_EV;
+            let spin_type = if occ > 1.5 { "A+B" } else { "Alpha" };
+            orbitals.push(OrbitalInfo {
+                index: idx,
+                energy_hartree: energy_au,
+                energy_ev,
+                occupancy: occ,
+                spin_type: spin_type.to_string(),
+                label: None,
+            });
+        } else if let Some(caps) = re_energy.captures(&line) {
+            summary.total_energy_hartree = caps[1].replace(['d', 'D'], "e").parse::<f64>().ok();
+        }
+    }
+
+    // Detect UHF split in .wfn (when orbitals drop back in energy from Alpha to Beta)
+    if orbitals.iter().all(|o| o.occupancy <= 1.05) && orbitals.len() >= 2 {
+        let mut split_idx: Option<usize> = None;
+        for i in 1..orbitals.len() {
+            if orbitals[i].energy_hartree + 0.5 < orbitals[i - 1].energy_hartree {
+                split_idx = Some(i);
+                break;
+            }
+        }
+        if let Some(sp) = split_idx {
+            for (i, orb) in orbitals.iter_mut().enumerate() {
+                orb.spin_type = if i < sp {
+                    "Alpha".to_string()
+                } else {
+                    "Beta".to_string()
+                };
+            }
+            summary.is_unrestricted = Some(true);
+            summary.wavefunction_type = Some("UHF/UKS".to_string());
         }
     }
 
     if !orbitals.is_empty() {
+        let total_ele: f64 = orbitals.iter().map(|o| o.occupancy).sum();
+        if total_ele > 0.0 {
+            summary.num_electrons = Some(total_ele);
+        }
+        assign_orbital_labels(&mut orbitals);
         enrich_homo_lumo(&mut summary, &orbitals);
     }
     summary.num_atoms = Some(atoms.len());
@@ -733,7 +908,6 @@ fn parse_wfn_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary,
 
 fn parse_wfx_direct(content: &str) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
-    const BOHR_TO_ANGSTROM: f64 = 0.52917721092;
 
     let extract_tag = |tag: &str| -> Option<String> {
         let open = format!("<{tag}>");
@@ -761,7 +935,12 @@ fn parse_wfx_direct(content: &str) -> (Vec<Atom3D>, WavefunctionSummary, Vec<Orb
     if let Some(s) = extract_tag("Number of Beta Electrons").and_then(|s| s.parse().ok()) {
         summary.beta_electrons = Some(s);
     }
-    if let Some(s) = extract_tag("Total Energy").and_then(|s| s.parse().ok()) {
+    if let Some(s) = extract_tag("Number of Core Electrons").and_then(|s| s.parse().ok()) {
+        summary.core_electrons = Some(s);
+    }
+    if let Some(s) = extract_tag("Energy = T + Vne + Vee + Vnn").and_then(|s| s.parse().ok()) {
+        summary.total_energy_hartree = Some(s);
+    } else if let Some(s) = extract_tag("Total Energy").and_then(|s| s.parse().ok()) {
         summary.total_energy_hartree = Some(s);
     }
 
@@ -776,7 +955,7 @@ fn parse_wfx_direct(content: &str) -> (Vec<Atom3D>, WavefunctionSummary, Vec<Orb
     let mut coords_bohr = Vec::new();
     if let Some(c_text) = extract_tag("Nuclear Cartesian Coordinates") {
         for tok in c_text.split_whitespace() {
-            if let Ok(v) = tok.parse::<f64>() {
+            if let Ok(v) = tok.replace(['D', 'd'], "e").parse::<f64>() {
                 coords_bohr.push(v);
             }
         }
@@ -792,24 +971,83 @@ fn parse_wfx_direct(content: &str) -> (Vec<Atom3D>, WavefunctionSummary, Vec<Orb
         atoms.push(make_atom(i + 1, sym, x, y, z));
     }
 
+    let mut energies: Vec<f64> = Vec::new();
+    if let Some(e_text) = extract_tag("Molecular Orbital Energies") {
+        for tok in e_text.split_whitespace() {
+            if let Ok(v) = tok.replace(['D', 'd'], "e").parse::<f64>() {
+                energies.push(v);
+            }
+        }
+    }
+    let mut occs: Vec<f64> = Vec::new();
+    if let Some(o_text) = extract_tag("Molecular Orbital Occupation Numbers") {
+        for tok in o_text.split_whitespace() {
+            if let Ok(v) = tok.replace(['D', 'd'], "e").parse::<f64>() {
+                occs.push(v);
+            }
+        }
+    }
+    let mut spins: Vec<String> = Vec::new();
+    if let Some(s_text) = extract_tag("Molecular Orbital Spin Types") {
+        for line in s_text.lines() {
+            let t = line.trim();
+            if t.is_empty() {
+                continue;
+            }
+            let lower = t.to_lowercase();
+            if lower.contains("alpha") && lower.contains("beta") {
+                spins.push("A+B".to_string());
+            } else if lower.contains("beta") {
+                spins.push("Beta".to_string());
+            } else {
+                spins.push("Alpha".to_string());
+            }
+        }
+    }
+
+    let mut orbitals = Vec::new();
+    for (idx, &eh) in energies.iter().enumerate() {
+        let occ = occs.get(idx).copied().unwrap_or(0.0);
+        let spin = spins
+            .get(idx)
+            .cloned()
+            .unwrap_or_else(|| if occ > 1.5 { "A+B".to_string() } else { "Alpha".to_string() });
+        orbitals.push(OrbitalInfo {
+            index: idx + 1,
+            energy_hartree: eh,
+            energy_ev: eh * HARTREE_TO_EV,
+            occupancy: occ,
+            spin_type: spin,
+            label: None,
+        });
+    }
+
+    if !orbitals.is_empty() {
+        let unrestricted = orbitals.iter().any(|o| o.spin_type == "Beta");
+        summary.is_unrestricted = Some(unrestricted);
+        summary.wavefunction_type = Some(if unrestricted {
+            "UHF/UKS".to_string()
+        } else {
+            "RHF/RKS".to_string()
+        });
+        assign_orbital_labels(&mut orbitals);
+        enrich_homo_lumo(&mut summary, &orbitals);
+    }
+
     summary.num_atoms = Some(atoms.len());
     summary.formula = Some(compute_formula(&atoms));
 
-    (atoms, summary, Vec::new())
+    (atoms, summary, orbitals)
 }
 
 fn parse_wfx_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut content = String::new();
-    let mut line_count = 0;
-    for line_res in reader.lines() {
-        if let Ok(l) = line_res {
-            content.push_str(&l);
-            content.push('\n');
-            line_count += 1;
-            if l.contains("</Nuclear Cartesian Coordinates>") || line_count > 5000 {
-                break;
-            }
+    for (line_count, l) in LossyLines::new(reader).enumerate() {
+        if l.contains("<Molecular Orbital Primitive Coefficients>") || line_count > 12000 {
+            break;
         }
+        content.push_str(&l);
+        content.push('\n');
     }
     parse_wfx_direct(&content)
 }
@@ -825,31 +1063,29 @@ fn parse_gjf_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary,
     let mut found_cm = false;
     let mut atoms = Vec::new();
 
-    for line_res in reader.lines() {
-        if let Ok(line) = line_res {
-            let trimmed = line.trim();
-            if !found_cm {
-                if let Some(caps) = re_charge_mult.captures(trimmed) {
-                    summary.net_charge = caps[1].parse().ok();
-                    summary.multiplicity = caps[2].parse().ok();
-                    found_cm = true;
-                }
-            } else {
-                if trimmed.is_empty() {
-                    if !atoms.is_empty() {
-                        break;
-                    }
-                    continue;
-                }
-                if let Some(caps) = re_geom.captures(trimmed) {
-                    let sym = &caps[1];
-                    let x = caps[2].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                    let y = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                    let z = caps[4].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                    atoms.push(make_atom(atoms.len() + 1, sym, x, y, z));
-                } else if !atoms.is_empty() {
+    for line in LossyLines::new(reader) {
+        let trimmed = line.trim();
+        if !found_cm {
+            if let Some(caps) = re_charge_mult.captures(trimmed) {
+                summary.net_charge = caps[1].parse().ok();
+                summary.multiplicity = caps[2].parse().ok();
+                found_cm = true;
+            }
+        } else {
+            if trimmed.is_empty() {
+                if !atoms.is_empty() {
                     break;
                 }
+                continue;
+            }
+            if let Some(caps) = re_geom.captures(trimmed) {
+                let sym = &caps[1];
+                let x = caps[2].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+                let y = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+                let z = caps[4].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+                atoms.push(make_atom(atoms.len() + 1, sym, x, y, z));
+            } else if !atoms.is_empty() {
+                break;
             }
         }
     }
@@ -865,60 +1101,58 @@ fn parse_gaussian_log_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunctio
     let mut in_orientation = false;
     let mut dash_count = 0;
 
-    for line_res in reader.lines() {
-        if let Ok(line) = line_res {
-            if line.contains("Standard orientation:") || line.contains("Input orientation:") {
-                in_orientation = true;
-                dash_count = 0;
-                current_frame.clear();
+    for line in LossyLines::new(reader) {
+        if line.contains("Standard orientation:") || line.contains("Input orientation:") {
+            in_orientation = true;
+            dash_count = 0;
+            current_frame.clear();
+            continue;
+        }
+        if in_orientation {
+            let trimmed = line.trim();
+            if trimmed.starts_with("---") {
+                dash_count += 1;
+                if dash_count == 3 {
+                    in_orientation = false;
+                }
                 continue;
             }
-            if in_orientation {
-                let trimmed = line.trim();
-                if trimmed.starts_with("---") {
-                    dash_count += 1;
-                    if dash_count == 3 {
-                        in_orientation = false;
-                    }
-                    continue;
-                }
-                if dash_count == 2 {
-                    let parts: Vec<&str> = trimmed.split_whitespace().collect();
-                    if parts.len() >= 6 {
-                        if let (Ok(zn), Ok(x), Ok(y), Ok(z)) = (
-                            parts[1].parse::<u8>(),
-                            parts[3].parse::<f64>(),
-                            parts[4].parse::<f64>(),
-                            parts[5].parse::<f64>(),
-                        ) {
-                            let sym = atomic_symbol(zn);
-                            current_frame.push(make_atom(current_frame.len() + 1, sym, x, y, z));
-                        }
+            if dash_count == 2 {
+                let parts: Vec<&str> = trimmed.split_whitespace().collect();
+                if parts.len() >= 6 {
+                    if let (Ok(zn), Ok(x), Ok(y), Ok(z)) = (
+                        parts[1].parse::<u8>(),
+                        parts[3].parse::<f64>(),
+                        parts[4].parse::<f64>(),
+                        parts[5].parse::<f64>(),
+                    ) {
+                        let sym = atomic_symbol(zn);
+                        current_frame.push(make_atom(current_frame.len() + 1, sym, x, y, z));
                     }
                 }
             }
-            if line.contains("SCF Done:") {
-                if let Some(idx_eq) = line.find('=') {
-                    let rest = line[idx_eq + 1..].trim();
-                    if let Some(val_str) = rest.split_whitespace().next() {
-                        if let Ok(v) = val_str.parse::<f64>() {
-                            summary.total_energy_hartree = Some(v);
-                        }
+        }
+        if line.contains("SCF Done:") {
+            if let Some(idx_eq) = line.find('=') {
+                let rest = line[idx_eq + 1..].trim();
+                if let Some(val_str) = rest.split_whitespace().next() {
+                    if let Ok(v) = val_str.parse::<f64>() {
+                        summary.total_energy_hartree = Some(v);
                     }
                 }
             }
-            if line.contains("alpha electrons") && line.contains("beta electrons") {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                for i in 0..parts.len() {
-                    if parts[i] == "alpha" && i > 0 {
-                        summary.alpha_electrons = parts[i - 1].parse().ok();
-                    } else if parts[i] == "beta" && i > 0 {
-                        summary.beta_electrons = parts[i - 1].parse().ok();
-                    }
+        }
+        if line.contains("alpha electrons") && line.contains("beta electrons") {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            for i in 0..parts.len() {
+                if parts[i] == "alpha" && i > 0 {
+                    summary.alpha_electrons = parts[i - 1].parse().ok();
+                } else if parts[i] == "beta" && i > 0 {
+                    summary.beta_electrons = parts[i - 1].parse().ok();
                 }
-                if let (Some(a), Some(b)) = (summary.alpha_electrons, summary.beta_electrons) {
-                    summary.num_electrons = Some(a + b);
-                }
+            }
+            if let (Some(a), Some(b)) = (summary.alpha_electrons, summary.beta_electrons) {
+                summary.num_electrons = Some(a + b);
             }
         }
     }
@@ -930,34 +1164,31 @@ fn parse_gaussian_log_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunctio
 
 fn parse_molden_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
-    const BOHR_TO_ANGSTROM: f64 = 0.52917721092;
     let mut in_atoms = false;
     let mut is_au = true;
     let mut atoms = Vec::new();
 
-    for line_res in reader.lines() {
-        if let Ok(line) = line_res {
-            let trimmed = line.trim();
-            if trimmed.starts_with("[Atoms]") || trimmed.starts_with("[ATOMS]") {
-                in_atoms = true;
-                is_au = trimmed.to_uppercase().contains("AU");
-                continue;
+    for line in LossyLines::new(reader) {
+        let trimmed = line.trim();
+        if trimmed.starts_with("[Atoms]") || trimmed.starts_with("[ATOMS]") {
+            in_atoms = true;
+            is_au = trimmed.to_uppercase().contains("AU");
+            continue;
+        }
+        if in_atoms {
+            if trimmed.starts_with('[') {
+                break;
             }
-            if in_atoms {
-                if trimmed.starts_with('[') {
-                    break;
-                }
-                let parts: Vec<&str> = trimmed.split_whitespace().collect();
-                if parts.len() >= 6 {
-                    let sym = parts[0];
-                    let scale = if is_au { BOHR_TO_ANGSTROM } else { 1.0 };
-                    if let (Ok(x), Ok(y), Ok(z)) = (
-                        parts[3].parse::<f64>(),
-                        parts[4].parse::<f64>(),
-                        parts[5].parse::<f64>(),
-                    ) {
-                        atoms.push(make_atom(atoms.len() + 1, sym, x * scale, y * scale, z * scale));
-                    }
+            let parts: Vec<&str> = trimmed.split_whitespace().collect();
+            if parts.len() >= 6 {
+                let sym = parts[0];
+                let scale = if is_au { BOHR_TO_ANGSTROM } else { 1.0 };
+                if let (Ok(x), Ok(y), Ok(z)) = (
+                    parts[3].parse::<f64>(),
+                    parts[4].parse::<f64>(),
+                    parts[5].parse::<f64>(),
+                ) {
+                    atoms.push(make_atom(atoms.len() + 1, sym, x * scale, y * scale, z * scale));
                 }
             }
         }
@@ -989,27 +1220,140 @@ fn tag_orbital_label(orb_num: usize, homo_idx: usize) -> Option<String> {
     }
 }
 
+fn tag_spin_orbital_label(local_num: usize, homo_local: usize, spin_tag: &str) -> Option<String> {
+    if homo_local == 0 {
+        return None;
+    }
+    if local_num == homo_local {
+        Some(format!("HOMO({spin_tag})"))
+    } else if local_num + 1 == homo_local {
+        Some(format!("HOMO-1({spin_tag})"))
+    } else if local_num == homo_local + 1 {
+        Some(format!("LUMO({spin_tag})"))
+    } else if local_num == homo_local + 2 {
+        Some(format!("LUMO+1({spin_tag})"))
+    } else {
+        None
+    }
+}
+
+fn assign_orbital_labels(orbitals: &mut [OrbitalInfo]) {
+    let has_spin_split = orbitals
+        .iter()
+        .any(|o| o.spin_type == "Alpha" || o.spin_type == "Beta");
+    if has_spin_split {
+        let mut alpha_pos = 0usize;
+        let mut alpha_homo = 0usize;
+        let mut beta_pos = 0usize;
+        let mut beta_homo = 0usize;
+        for o in orbitals.iter() {
+            if o.spin_type == "Beta" {
+                beta_pos += 1;
+                if o.occupancy > 0.01 {
+                    beta_homo = beta_pos;
+                }
+            } else {
+                alpha_pos += 1;
+                if o.occupancy > 0.01 {
+                    alpha_homo = alpha_pos;
+                }
+            }
+        }
+        let mut a_i = 0usize;
+        let mut b_i = 0usize;
+        for o in orbitals.iter_mut() {
+            if o.spin_type == "Beta" {
+                b_i += 1;
+                o.label = tag_spin_orbital_label(b_i, beta_homo, "β");
+            } else {
+                a_i += 1;
+                o.label = tag_spin_orbital_label(a_i, alpha_homo, "α");
+            }
+        }
+    } else {
+        let homo_idx = orbitals
+            .iter()
+            .filter(|o| o.occupancy > 0.01)
+            .map(|o| o.index)
+            .max()
+            .unwrap_or(0);
+        for orb in orbitals.iter_mut() {
+            orb.label = tag_orbital_label(orb.index, homo_idx);
+        }
+    }
+}
+
 pub fn enrich_homo_lumo(summary: &mut WavefunctionSummary, orbitals: &[OrbitalInfo]) {
-    let mut last_occ: Option<&OrbitalInfo> = None;
-    let mut first_vir: Option<&OrbitalInfo> = None;
-    for orb in orbitals {
+    let round4 = |v: f64| (v * 10000.0).round() / 10000.0;
+    let has_beta = orbitals.iter().any(|o| o.spin_type == "Beta");
+
+    if has_beta {
+        summary.is_unrestricted = Some(true);
+        let alpha_orbs: Vec<&OrbitalInfo> =
+            orbitals.iter().filter(|o| o.spin_type != "Beta").collect();
+        let beta_orbs: Vec<&OrbitalInfo> =
+            orbitals.iter().filter(|o| o.spin_type == "Beta").collect();
+
+        let (a_homo, a_lumo) = frontier_pair(&alpha_orbs);
+        if let Some(h) = a_homo {
+            summary.alpha_homo_index = Some(h.index);
+            summary.alpha_homo_energy_ev = Some(round4(h.energy_ev));
+            summary.homo_index = Some(h.index);
+            summary.homo_energy_ev = Some(round4(h.energy_ev));
+        }
+        if let Some(l) = a_lumo {
+            summary.alpha_lumo_index = Some(l.index);
+            summary.alpha_lumo_energy_ev = Some(round4(l.energy_ev));
+            summary.lumo_index = Some(l.index);
+            summary.lumo_energy_ev = Some(round4(l.energy_ev));
+        }
+        if let (Some(he), Some(le)) = (summary.alpha_homo_energy_ev, summary.alpha_lumo_energy_ev) {
+            let g = round4(le - he);
+            summary.alpha_gap_ev = Some(g);
+            summary.homo_lumo_gap_ev = Some(g);
+        }
+
+        let (b_homo, b_lumo) = frontier_pair(&beta_orbs);
+        if let Some(h) = b_homo {
+            summary.beta_homo_index = Some(h.index);
+            summary.beta_homo_energy_ev = Some(round4(h.energy_ev));
+        }
+        if let Some(l) = b_lumo {
+            summary.beta_lumo_index = Some(l.index);
+            summary.beta_lumo_energy_ev = Some(round4(l.energy_ev));
+        }
+        if let (Some(he), Some(le)) = (summary.beta_homo_energy_ev, summary.beta_lumo_energy_ev) {
+            summary.beta_gap_ev = Some(round4(le - he));
+        }
+        return;
+    }
+
+    let refs: Vec<&OrbitalInfo> = orbitals.iter().collect();
+    let (last_occ, first_vir) = frontier_pair(&refs);
+    if let Some(h) = last_occ {
+        summary.homo_index = Some(h.index);
+        summary.homo_energy_ev = Some(round4(h.energy_ev));
+    }
+    if let Some(l) = first_vir {
+        summary.lumo_index = Some(l.index);
+        summary.lumo_energy_ev = Some(round4(l.energy_ev));
+    }
+    if let (Some(he), Some(le)) = (summary.homo_energy_ev, summary.lumo_energy_ev) {
+        summary.homo_lumo_gap_ev = Some(round4(le - he));
+    }
+}
+
+fn frontier_pair<'a>(orbs: &[&'a OrbitalInfo]) -> (Option<&'a OrbitalInfo>, Option<&'a OrbitalInfo>) {
+    let mut last_occ: Option<&'a OrbitalInfo> = None;
+    let mut first_vir: Option<&'a OrbitalInfo> = None;
+    for &orb in orbs {
         if orb.occupancy > 0.01 {
             last_occ = Some(orb);
         } else if first_vir.is_none() {
             first_vir = Some(orb);
         }
     }
-    if let Some(h) = last_occ {
-        summary.homo_index = Some(h.index);
-        summary.homo_energy_ev = Some((h.energy_ev * 10000.0).round() / 10000.0);
-    }
-    if let Some(l) = first_vir {
-        summary.lumo_index = Some(l.index);
-        summary.lumo_energy_ev = Some((l.energy_ev * 10000.0).round() / 10000.0);
-    }
-    if let (Some(he), Some(le)) = (summary.homo_energy_ev, summary.lumo_energy_ev) {
-        summary.homo_lumo_gap_ev = Some(((le - he) * 10000.0).round() / 10000.0);
-    }
+    (last_occ, first_vir)
 }
 
 pub fn parse_wfn_info(output: &str) -> WavefunctionSummary {
@@ -1071,14 +1415,32 @@ pub fn parse_wfn_info(output: &str) -> WavefunctionSummary {
     {
         info.occ_start = caps[1].parse().ok();
         info.occ_end = caps[2].parse().ok();
+    } else if let Some(caps) = Regex::new(
+        r"(?i)Orbitals from\s+\d+\s+to\s+\d+\s+are alpha,\s*from\s+(\d+)\s+to\s+(\d+)\s+are occupied",
+    )
+    .unwrap()
+    .captures(output)
+    {
+        info.occ_start = caps[1].parse().ok();
+        info.occ_end = caps[2].parse().ok();
     }
 
-    if output.to_lowercase().contains("restricted single-determinant") {
-        info.wavefunction_type = Some("RHF/RKS".to_string());
-    } else if output.to_lowercase().contains("unrestricted single-determinant") {
+    if let Some(c) = cap_usize(r"(?i)total inner-core electrons:\s*(\d+)")
+        .or_else(|| cap_usize(r"(?i)represents\s+(\d+)\s+inner-core electrons"))
+    {
+        info.core_electrons = Some(c);
+    }
+
+    let lower_out = output.to_lowercase();
+    if lower_out.contains("unrestricted single-determinant") {
         info.wavefunction_type = Some("UHF/UKS".to_string());
-    } else if output.to_lowercase().contains("restricted open-shell") {
+        info.is_unrestricted = Some(true);
+    } else if lower_out.contains("restricted single-determinant") {
+        info.wavefunction_type = Some("RHF/RKS".to_string());
+        info.is_unrestricted = Some(false);
+    } else if lower_out.contains("restricted open-shell") {
         info.wavefunction_type = Some("ROHF/ROKS".to_string());
+        info.is_unrestricted = Some(true);
     }
 
     info
@@ -1256,18 +1618,37 @@ pub fn parse_cdft_fukui(output: &str) -> Vec<CdftAtomEntry> {
 }
 
 pub fn parse_orbitals(output: &str) -> Vec<OrbitalInfo> {
-    let re = Regex::new(
+    // 1. Restricted format (Multiwfn 3.8):
+    //    Orb:    13 Ene(au/eV):  -0.296447   -8.0667 Occ: 2.000000 Type:A+B
+    let re_restricted = Regex::new(
         r"Orb:\s*(\d+)\s+Ene\(au/eV\):\s*([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+Occ:\s*([-+\d.Ee]+)\s+Type:\s*(\S+)",
     )
     .unwrap();
 
+    // 2. Unrestricted format (Multiwfn 3.8):
+    //    5          E(au/eV):    -0.11244      -3.0597 Occ: 1.000000 Typ: A
+    //   25 (     4) E(au/eV):    -0.39259     -10.6828 Occ: 1.000000 Typ: B
+    let re_unrestricted = Regex::new(
+        r"(?m)^\s*(\d+)\s*(?:\(\s*\d+\s*\))?\s+E(?:ne)?\(au/eV\):\s*([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+Occ:\s*([-+\d.Ee]+)\s+Typ(?:e)?:\s*(\S+)",
+    )
+    .unwrap();
+
+    let normalize_spin = |raw_spin: &str| -> String {
+        match raw_spin.trim().to_uppercase().as_str() {
+            "A" | "ALPHA" => "Alpha".to_string(),
+            "B" | "BETA" => "Beta".to_string(),
+            "A+B" | "AB" | "ALPHA+BETA" => "A+B".to_string(),
+            other => other.to_string(),
+        }
+    };
+
     let mut raw: Vec<OrbitalInfo> = Vec::new();
-    for caps in re.captures_iter(output) {
+    for caps in re_restricted.captures_iter(output) {
         let index = caps[1].parse::<usize>().unwrap_or(0);
         let energy_hartree = caps[2].parse::<f64>().unwrap_or(0.0);
         let energy_ev = caps[3].parse::<f64>().unwrap_or(0.0);
         let occupancy = caps[4].parse::<f64>().unwrap_or(0.0);
-        let spin_type = caps[5].trim().to_string();
+        let spin_type = normalize_spin(&caps[5]);
         if index > 0 {
             raw.push(OrbitalInfo {
                 index,
@@ -1277,6 +1658,26 @@ pub fn parse_orbitals(output: &str) -> Vec<OrbitalInfo> {
                 spin_type,
                 label: None,
             });
+        }
+    }
+
+    if raw.is_empty() {
+        for caps in re_unrestricted.captures_iter(output) {
+            let index = caps[1].parse::<usize>().unwrap_or(0);
+            let energy_hartree = caps[2].parse::<f64>().unwrap_or(0.0);
+            let energy_ev = caps[3].parse::<f64>().unwrap_or(0.0);
+            let occupancy = caps[4].parse::<f64>().unwrap_or(0.0);
+            let spin_type = normalize_spin(&caps[5]);
+            if index > 0 {
+                raw.push(OrbitalInfo {
+                    index,
+                    energy_hartree,
+                    energy_ev,
+                    occupancy,
+                    spin_type,
+                    label: None,
+                });
+            }
         }
     }
 
@@ -1291,16 +1692,7 @@ pub fn parse_orbitals(output: &str) -> Vec<OrbitalInfo> {
         }
     }
 
-    let homo_idx = dedup
-        .iter()
-        .filter(|o| o.occupancy > 0.01)
-        .map(|o| o.index)
-        .max()
-        .unwrap_or(0);
-
-    for orb in &mut dedup {
-        orb.label = tag_orbital_label(orb.index, homo_idx);
-    }
+    assign_orbital_labels(&mut dedup);
     dedup
 }
 
@@ -1488,21 +1880,21 @@ pub fn parse_critical_points(
 
     if let Some(prop_txt) = cpprop_txt {
         // Parse density & Laplacian per CP from CPprop.txt
-        let block_re = Regex::new(r"(?i)CP\s+(\d+).*?Density of all electrons:\s*([-+\d.Ee]+).*?Laplacian of electron density:\s*([-+\d.Ee]+)").unwrap();
+        let re_cp_idx = Regex::new(r"CP\s+(\d+)").unwrap();
+        let re_rho = Regex::new(r"Density of all electrons:\s*([-+\d.Ee]+)").unwrap();
+        let re_lap = Regex::new(r"Laplacian of electron density:\s*([-+\d.Ee]+)").unwrap();
+        let re_elf = Regex::new(r"Electron localization function \(ELF\):\s*([-+\d.Ee]+)").unwrap();
         let norm_text = prop_txt.replace('\r', "");
         for block in norm_text.split("----------------") {
-            if let Some(caps) = Regex::new(r"CP\s+(\d+)").unwrap().captures(block) {
+            if let Some(caps) = re_cp_idx.captures(block) {
                 if let Ok(idx) = caps[1].parse::<usize>() {
-                    let rho = Regex::new(r"Density of all electrons:\s*([-+\d.Ee]+)")
-                        .unwrap()
+                    let rho = re_rho
                         .captures(block)
                         .and_then(|c| c[1].parse::<f64>().ok());
-                    let lap = Regex::new(r"Laplacian of electron density:\s*([-+\d.Ee]+)")
-                        .unwrap()
+                    let lap = re_lap
                         .captures(block)
                         .and_then(|c| c[1].parse::<f64>().ok());
-                    let elf = Regex::new(r"Electron localization function \(ELF\):\s*([-+\d.Ee]+)")
-                        .unwrap()
+                    let elf = re_elf
                         .captures(block)
                         .and_then(|c| c[1].parse::<f64>().ok());
                     if let Some(cp) = cps.iter_mut().find(|c| c.index == idx) {
@@ -1513,7 +1905,6 @@ pub fn parse_critical_points(
                 }
             }
         }
-        let _ = block_re;
     }
 
     if cps.is_empty() {
@@ -1708,20 +2099,20 @@ pub fn parse_spectrum_peaks(text: &str, spec_type: &str) -> Vec<SpectrumPeak> {
         let mut raman_acts = Vec::new();
         for line in text.lines() {
             let trimmed = line.trim();
-            if trimmed.starts_with("Frequencies --") {
-                for tok in trimmed["Frequencies --".len()..].split_whitespace() {
+            if let Some(rest) = trimmed.strip_prefix("Frequencies --") {
+                for tok in rest.split_whitespace() {
                     if let Ok(v) = tok.parse::<f64>() {
                         freqs.push(v);
                     }
                 }
-            } else if trimmed.starts_with("IR Inten    --") {
-                for tok in trimmed["IR Inten    --".len()..].split_whitespace() {
+            } else if let Some(rest) = trimmed.strip_prefix("IR Inten    --") {
+                for tok in rest.split_whitespace() {
                     if let Ok(v) = tok.parse::<f64>() {
                         ir_ints.push(v);
                     }
                 }
-            } else if trimmed.starts_with("Raman Activ --") {
-                for tok in trimmed["Raman Activ --".len()..].split_whitespace() {
+            } else if let Some(rest) = trimmed.strip_prefix("Raman Activ --") {
+                for tok in rest.split_whitespace() {
                     if let Ok(v) = tok.parse::<f64>() {
                         raman_acts.push(v);
                     }
@@ -1966,8 +2357,8 @@ pub fn parse_thermochemistry(output: &str) -> ThermochemistryInfo {
     info.gibbs_free_energy = cap_f(r"(?i)Thermal correction to Gibbs Free Energy=\s*([-+\d.Ee]+)");
     for line in output.lines() {
         let t = line.trim();
-        if t.starts_with("Frequencies --") {
-            for tok in t["Frequencies --".len()..].split_whitespace() {
+        if let Some(rest) = t.strip_prefix("Frequencies --") {
+            for tok in rest.split_whitespace() {
                 if let Ok(v) = tok.parse::<f64>() {
                     info.frequencies.push(v);
                 }

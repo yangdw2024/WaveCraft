@@ -3,6 +3,8 @@ use std::fs;
 use std::path::Path;
 
 pub const BOHR_TO_ANGSTROM: f64 = 0.529_177_210_903;
+pub const HARTREE_TO_KCAL: f64 = 627.509_474_063_1;
+pub const HARTREE_TO_EV: f64 = 27.211_386_245_988;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CubeAtom {
@@ -68,6 +70,61 @@ pub struct IsosurfaceMesh {
     pub triangle_count: usize,
 }
 
+impl IsosurfaceMesh {
+    /// Total surface area of the triangle mesh in Å² (assuming positions are in Å).
+    pub fn surface_area(&self) -> f64 {
+        let mut area = 0.0f64;
+        let (tris, _) = self.indices.as_chunks::<3>();
+        for tri in tris {
+            let i0 = (tri[0] as usize) * 3;
+            let i1 = (tri[1] as usize) * 3;
+            let i2 = (tri[2] as usize) * 3;
+            if i2 + 2 >= self.positions.len() {
+                continue;
+            }
+            let ax = (self.positions[i1] - self.positions[i0]) as f64;
+            let ay = (self.positions[i1 + 1] - self.positions[i0 + 1]) as f64;
+            let az = (self.positions[i1 + 2] - self.positions[i0 + 2]) as f64;
+            let bx = (self.positions[i2] - self.positions[i0]) as f64;
+            let by = (self.positions[i2 + 1] - self.positions[i0 + 1]) as f64;
+            let bz = (self.positions[i2 + 2] - self.positions[i0 + 2]) as f64;
+            let cx = ay * bz - az * by;
+            let cy = az * bx - ax * bz;
+            let cz = ax * by - ay * bx;
+            area += 0.5 * (cx * cx + cy * cy + cz * cz).sqrt();
+        }
+        area
+    }
+
+    /// Enclosed signed volume of a closed triangle mesh in Å³ via the divergence theorem.
+    pub fn signed_volume(&self) -> f64 {
+        let mut vol6 = 0.0f64;
+        let (tris, _) = self.indices.as_chunks::<3>();
+        for tri in tris {
+            let i0 = (tri[0] as usize) * 3;
+            let i1 = (tri[1] as usize) * 3;
+            let i2 = (tri[2] as usize) * 3;
+            if i2 + 2 >= self.positions.len() {
+                continue;
+            }
+            let x0 = self.positions[i0] as f64;
+            let y0 = self.positions[i0 + 1] as f64;
+            let z0 = self.positions[i0 + 2] as f64;
+            let x1 = self.positions[i1] as f64;
+            let y1 = self.positions[i1 + 1] as f64;
+            let z1 = self.positions[i1 + 2] as f64;
+            let x2 = self.positions[i2] as f64;
+            let y2 = self.positions[i2 + 1] as f64;
+            let z2 = self.positions[i2 + 2] as f64;
+            let cx = y1 * z2 - z1 * y2;
+            let cy = z1 * x2 - x1 * z2;
+            let cz = x1 * y2 - y1 * x2;
+            vol6 += x0 * cx + y0 * cy + z0 * cz;
+        }
+        vol6 / 6.0
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DualIsosurfaceResult {
     pub isovalue: f64,
@@ -89,7 +146,7 @@ pub struct CubeData {
     pub origin: [f64; 3],     // Angstrom
     pub axes: [[f64; 3]; 3],  // Angstrom per step
     pub atoms: Vec<CubeAtom>, // Coordinates in Angstrom
-    pub values: Vec<f32>,     // Row-major (ix, iy, iz) where iz is fastest
+    pub values: Vec<f64>,     // Row-major (ix, iy, iz) where iz is fastest (f64 precision)
     pub min_value: f64,
     pub max_value: f64,
 }
@@ -116,22 +173,78 @@ pub fn bgr_color_map(val: f64) -> [f32; 3] {
     }
 }
 
-pub fn bwr_color_map(val: f64) -> [f32; 3] {
-    // Blue-White-Red colormap for ESP (-25 to +25 kcal/mol)
-    let clamped = val.clamp(-25.0, 25.0);
-    if clamped < 0.0 {
-        let t = ((clamped + 25.0) / 25.0) as f32; // 0.0 at -25, 1.0 at 0
-        let r = 0.10 * (1.0 - t) + 0.95 * t;
-        let g = 0.30 * (1.0 - t) + 0.95 * t;
-        let b = 0.95 * (1.0 - t) + 0.95 * t;
+/// VMD-standard Blue-White-Red (BWR) colormap for Electrostatic Potential (ESP) in a.u.
+/// Blue (0.10, 0.10, 1.00) = negative ESP / electron-rich (<= min_au)
+/// White (1.00, 1.00, 1.00) = midpoint
+/// Red (1.00, 0.10, 0.10) = positive ESP / electron-deficient (>= max_au)
+pub fn bwr_color_map_range(val_au: f64, min_au: f64, max_au: f64) -> [f32; 3] {
+    let span = (max_au - min_au).max(1e-9);
+    let t = ((val_au - min_au) / span).clamp(0.0, 1.0) as f32;
+    if t < 0.5 {
+        let u = t * 2.0; // 0.0 -> Blue, 1.0 -> White
+        let r = 0.10 * (1.0 - u) + 1.00 * u;
+        let g = 0.10 * (1.0 - u) + 1.00 * u;
+        let b = 1.00;
         [r, g, b]
     } else {
-        let t = (clamped / 25.0) as f32; // 0.0 at 0, 1.0 at +25
-        let r = 0.95 * (1.0 - t) + 0.95 * t;
-        let g = 0.95 * (1.0 - t) + 0.18 * t;
-        let b = 0.95 * (1.0 - t) + 0.18 * t;
+        let u = (t - 0.5) * 2.0; // 0.0 -> White, 1.0 -> Red
+        let r = 1.00;
+        let g = 1.00 * (1.0 - u) + 0.10 * u;
+        let b = 1.00 * (1.0 - u) + 0.10 * u;
         [r, g, b]
     }
+}
+
+pub fn bwr_color_map(val_au: f64) -> [f32; 3] {
+    // Default symmetric ESP range [-0.04, +0.04] a.u. (~[-25.1, +25.1] kcal/mol)
+    bwr_color_map_range(val_au, -0.04, 0.04)
+}
+
+/// Invert a 3x3 matrix whose columns are the lattice step vectors `axes[0]`, `axes[1]`, `axes[2]`.
+fn invert_3x3_cols(axes: &[[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
+    let m00 = axes[0][0];
+    let m01 = axes[1][0];
+    let m02 = axes[2][0];
+    let m10 = axes[0][1];
+    let m11 = axes[1][1];
+    let m12 = axes[2][1];
+    let m20 = axes[0][2];
+    let m21 = axes[1][2];
+    let m22 = axes[2][2];
+
+    let c00 = m11 * m22 - m12 * m21;
+    let c01 = -(m10 * m22 - m12 * m20);
+    let c02 = m10 * m21 - m11 * m20;
+
+    let c10 = -(m01 * m22 - m02 * m21);
+    let c11 = m00 * m22 - m02 * m20;
+    let c12 = -(m00 * m21 - m01 * m20);
+
+    let c20 = m01 * m12 - m02 * m11;
+    let c21 = -(m00 * m12 - m02 * m10);
+    let c22 = m00 * m11 - m01 * m10;
+
+    let det = m00 * c00 + m01 * c01 + m02 * c02;
+    if det.abs() < 1e-18 {
+        return None;
+    }
+    let inv_det = 1.0 / det;
+    // Adjugate (transpose of cofactor matrix) / det, stored row-major
+    Some([
+        [c00 * inv_det, c10 * inv_det, c20 * inv_det],
+        [c01 * inv_det, c11 * inv_det, c21 * inv_det],
+        [c02 * inv_det, c12 * inv_det, c22 * inv_det],
+    ])
+}
+
+fn parse_cube_float(tok: &str) -> Option<f64> {
+    if let Ok(v) = tok.parse::<f64>() {
+        return Some(v);
+    }
+    if tok.contains('D') || tok.contains('d') {
+        return tok.replace(['D', 'd'], "e").parse::<f64>().ok();
+    }
+    None
 }
 
 impl CubeData {
@@ -156,14 +269,14 @@ impl CubeData {
         let natoms = natoms_raw.unsigned_abs() as usize;
 
         let mut origin_raw = [
-            p3[1].parse::<f64>().unwrap_or(0.0),
-            p3[2].parse::<f64>().unwrap_or(0.0),
-            p3[3].parse::<f64>().unwrap_or(0.0),
+            parse_cube_float(p3[1]).unwrap_or(0.0),
+            parse_cube_float(p3[2]).unwrap_or(0.0),
+            parse_cube_float(p3[3]).unwrap_or(0.0),
         ];
 
         let mut dims = [0usize; 3];
         let mut axes = [[0.0f64; 3]; 3];
-        let mut unit_in_angstrom = false;
+        let mut origin_in_angstrom = false;
 
         for i in 0..3 {
             let line = lines.next().ok_or("Cube 文件网格轴行缺失")?;
@@ -172,29 +285,30 @@ impl CubeData {
                 return Err("Cube 网格轴定义无效".to_string());
             }
             let n_raw: i64 = parts[0].parse().map_err(|_| "Cube 网格维数无效")?;
-            if i == 0 && n_raw < 0 {
-                unit_in_angstrom = true;
+            let axis_in_angstrom = n_raw < 0;
+            if i == 0 && axis_in_angstrom {
+                origin_in_angstrom = true;
             }
             dims[i] = n_raw.unsigned_abs() as usize;
-            let scale = if unit_in_angstrom {
+            let axis_scale = if axis_in_angstrom {
                 1.0
             } else {
                 BOHR_TO_ANGSTROM
             };
             axes[i] = [
-                parts[1].parse::<f64>().unwrap_or(0.0) * scale,
-                parts[2].parse::<f64>().unwrap_or(0.0) * scale,
-                parts[3].parse::<f64>().unwrap_or(0.0) * scale,
+                parse_cube_float(parts[1]).unwrap_or(0.0) * axis_scale,
+                parse_cube_float(parts[2]).unwrap_or(0.0) * axis_scale,
+                parse_cube_float(parts[3]).unwrap_or(0.0) * axis_scale,
             ];
         }
 
-        let scale = if unit_in_angstrom {
+        let origin_scale = if origin_in_angstrom {
             1.0
         } else {
             BOHR_TO_ANGSTROM
         };
         for v in &mut origin_raw {
-            *v *= scale;
+            *v *= origin_scale;
         }
 
         let mut atoms = Vec::with_capacity(natoms);
@@ -205,10 +319,10 @@ impl CubeData {
                 continue;
             }
             let z: u8 = parts[0].parse::<i64>().unwrap_or(0).clamp(0, 118) as u8;
-            let charge: f64 = parts[1].parse().unwrap_or(z as f64);
-            let x = parts[2].parse::<f64>().unwrap_or(0.0) * scale;
-            let y = parts[3].parse::<f64>().unwrap_or(0.0) * scale;
-            let z_coord = parts[4].parse::<f64>().unwrap_or(0.0) * scale;
+            let charge: f64 = parse_cube_float(parts[1]).unwrap_or(z as f64);
+            let x = parse_cube_float(parts[2]).unwrap_or(0.0) * origin_scale;
+            let y = parse_cube_float(parts[3]).unwrap_or(0.0) * origin_scale;
+            let z_coord = parse_cube_float(parts[4]).unwrap_or(0.0) * origin_scale;
             atoms.push(CubeAtom {
                 index: idx + 1,
                 atomic_number: z,
@@ -247,14 +361,14 @@ impl CubeData {
             if values.len() >= expected {
                 break;
             }
-            if let Ok(v) = tok.parse::<f64>() {
+            if let Some(v) = parse_cube_float(tok) {
                 if v < min_val {
                     min_val = v;
                 }
                 if v > max_val {
                     max_val = v;
                 }
-                values.push(v as f32);
+                values.push(v);
             }
         }
 
@@ -280,26 +394,61 @@ impl CubeData {
     }
 
     #[inline]
-    pub fn get(&self, ix: usize, iy: usize, iz: usize) -> f32 {
+    pub fn get(&self, ix: usize, iy: usize, iz: usize) -> f64 {
         let ny = self.dims[1];
         let nz = self.dims[2];
         self.values[(ix * ny + iy) * nz + iz]
     }
 
+    /// Export standard Gaussian Cube format (coordinates & lattice vectors in Bohr, positive N).
     pub fn to_cube_format(&self) -> String {
+        let inv_bohr = 1.0 / BOHR_TO_ANGSTROM;
         let mut out = String::new();
-        out.push_str(&format!("{}\n", if self.title.is_empty() { "WaveCraft Cube Export" } else { &self.title }));
-        out.push_str(&format!("{}\n", if self.comment.is_empty() { "Generated by WaveCraft Core" } else { &self.comment }));
-        out.push_str(&format!("{:5} {:12.6} {:12.6} {:12.6}\n", self.atoms.len(), self.origin[0], self.origin[1], self.origin[2]));
-        out.push_str(&format!("{:5} {:12.6} {:12.6} {:12.6}\n", self.dims[0], self.axes[0][0], self.axes[0][1], self.axes[0][2]));
-        out.push_str(&format!("{:5} {:12.6} {:12.6} {:12.6}\n", self.dims[1], self.axes[1][0], self.axes[1][1], self.axes[1][2]));
-        out.push_str(&format!("{:5} {:12.6} {:12.6} {:12.6}\n", self.dims[2], self.axes[2][0], self.axes[2][1], self.axes[2][2]));
+        out.push_str(&format!(
+            "{}\n",
+            if self.title.is_empty() {
+                "WaveCraft Cube Export"
+            } else {
+                &self.title
+            }
+        ));
+        out.push_str(&format!(
+            "{}\n",
+            if self.comment.is_empty() {
+                "Generated by WaveCraft Core"
+            } else {
+                &self.comment
+            }
+        ));
+        out.push_str(&format!(
+            "{:5} {:12.6} {:12.6} {:12.6}\n",
+            self.atoms.len(),
+            self.origin[0] * inv_bohr,
+            self.origin[1] * inv_bohr,
+            self.origin[2] * inv_bohr
+        ));
+        for axis in 0..3 {
+            out.push_str(&format!(
+                "{:5} {:12.6} {:12.6} {:12.6}\n",
+                self.dims[axis],
+                self.axes[axis][0] * inv_bohr,
+                self.axes[axis][1] * inv_bohr,
+                self.axes[axis][2] * inv_bohr
+            ));
+        }
         for a in &self.atoms {
-            out.push_str(&format!("{:5} {:12.6} {:12.6} {:12.6} {:12.6}\n", a.atomic_number, a.charge, a.x, a.y, a.z));
+            out.push_str(&format!(
+                "{:5} {:12.6} {:12.6} {:12.6} {:12.6}\n",
+                a.atomic_number,
+                a.charge,
+                a.x * inv_bohr,
+                a.y * inv_bohr,
+                a.z * inv_bohr
+            ));
         }
         let mut count = 0;
         for val in &self.values {
-            out.push_str(&format!(" {:13.5E}", val));
+            out.push_str(&format!(" {:15.7E}", val));
             count += 1;
             if count % 6 == 0 {
                 out.push('\n');
@@ -363,7 +512,7 @@ impl CubeData {
                     let mut vals = Vec::with_capacity(nx * nz);
                     for iz in 0..nz {
                         for ix in 0..nx {
-                            vals.push(self.get(ix, iy, iz));
+                            vals.push(self.get(ix, iy, iz) as f32);
                         }
                     }
                     let coord = self.voxel_pos(0.0, iy as f64, 0.0)[1];
@@ -385,7 +534,7 @@ impl CubeData {
                     let mut vals = Vec::with_capacity(ny * nz);
                     for iz in 0..nz {
                         for iy in 0..ny {
-                            vals.push(self.get(ix, iy, iz));
+                            vals.push(self.get(ix, iy, iz) as f32);
                         }
                     }
                     let coord = self.voxel_pos(ix as f64, 0.0, 0.0)[0];
@@ -407,7 +556,7 @@ impl CubeData {
                     let mut vals = Vec::with_capacity(nx * ny);
                     for iy in 0..ny {
                         for ix in 0..nx {
-                            vals.push(self.get(ix, iy, iz));
+                            vals.push(self.get(ix, iy, iz) as f32);
                         }
                     }
                     let coord = self.voxel_pos(0.0, 0.0, iz as f64)[2];
@@ -483,33 +632,35 @@ impl CubeData {
         }
     }
 
+    /// Trilinear interpolation supporting arbitrary orthogonal and non-orthogonal 3x3 lattice vectors.
     pub fn sample_at(&self, x: f64, y: f64, z: f64) -> f64 {
         let dx = x - self.origin[0];
         let dy = y - self.origin[1];
         let dz = z - self.origin[2];
 
-        let step_x = self.axes[0][0];
-        let step_y = self.axes[1][1];
-        let step_z = self.axes[2][2];
-        if step_x.abs() < 1e-12 || step_y.abs() < 1e-12 || step_z.abs() < 1e-12 {
+        let Some(inv) = invert_3x3_cols(&self.axes) else {
             return 0.0;
-        }
+        };
 
-        let gx = (dx / step_x).clamp(0.0, (self.dims[0].saturating_sub(1)) as f64);
-        let gy = (dy / step_y).clamp(0.0, (self.dims[1].saturating_sub(1)) as f64);
-        let gz = (dz / step_z).clamp(0.0, (self.dims[2].saturating_sub(1)) as f64);
+        let gx_raw = inv[0][0] * dx + inv[0][1] * dy + inv[0][2] * dz;
+        let gy_raw = inv[1][0] * dx + inv[1][1] * dy + inv[1][2] * dz;
+        let gz_raw = inv[2][0] * dx + inv[2][1] * dy + inv[2][2] * dz;
+
+        let gx = gx_raw.clamp(0.0, (self.dims[0].saturating_sub(1)) as f64);
+        let gy = gy_raw.clamp(0.0, (self.dims[1].saturating_sub(1)) as f64);
+        let gz = gz_raw.clamp(0.0, (self.dims[2].saturating_sub(1)) as f64);
 
         let x0 = (gx.floor() as usize).min(self.dims[0] - 1);
         let x1 = (x0 + 1).min(self.dims[0] - 1);
-        let fx = (gx - x0 as f64) as f32;
+        let fx = gx - x0 as f64;
 
         let y0 = (gy.floor() as usize).min(self.dims[1] - 1);
         let y1 = (y0 + 1).min(self.dims[1] - 1);
-        let fy = (gy - y0 as f64) as f32;
+        let fy = gy - y0 as f64;
 
         let z0 = (gz.floor() as usize).min(self.dims[2] - 1);
         let z1 = (z0 + 1).min(self.dims[2] - 1);
-        let fz = (gz - z0 as f64) as f32;
+        let fz = gz - z0 as f64;
 
         let c000 = self.get(x0, y0, z0);
         let c100 = self.get(x1, y0, z0);
@@ -528,11 +679,11 @@ impl CubeData {
         let c0 = c00 * (1.0 - fy) + c10 * fy;
         let c1 = c01 * (1.0 - fy) + c11 * fy;
 
-        (c0 * (1.0 - fz) + c1 * fz) as f64
+        c0 * (1.0 - fz) + c1 * fz
     }
 
     pub fn extract_dual_isosurface(&self, isovalue: f64) -> DualIsosurfaceResult {
-        self.extract_mapped_isosurface(isovalue, None, "dual")
+        self.extract_mapped_isosurface_with_range(isovalue, None, "dual", None)
     }
 
     pub fn extract_mapped_isosurface(
@@ -541,11 +692,33 @@ impl CubeData {
         color_cube: Option<&CubeData>,
         color_mode: &str,
     ) -> DualIsosurfaceResult {
+        self.extract_mapped_isosurface_with_range(isovalue, color_cube, color_mode, None)
+    }
+
+    pub fn extract_mapped_isosurface_with_range(
+        &self,
+        isovalue: f64,
+        color_cube: Option<&CubeData>,
+        color_mode: &str,
+        custom_range: Option<[f64; 2]>,
+    ) -> DualIsosurfaceResult {
         let iso = isovalue.abs().max(1e-6);
-        let positive = self.marching_cubes(iso as f32, false, color_cube, Some(color_mode));
+        let effective_range = if color_cube.is_some() {
+            if let Some(r) = custom_range {
+                Some(r)
+            } else if color_mode.eq_ignore_ascii_case("bwr") {
+                Some([-0.04, 0.04])
+            } else {
+                Some([-0.04, 0.02])
+            }
+        } else {
+            None
+        };
+
+        let positive = self.marching_cubes(iso, false, color_cube, Some(color_mode), effective_range);
         let has_negative = color_cube.is_none() && self.min_value <= -iso;
         let negative = if has_negative {
-            let neg_mesh = self.marching_cubes(iso as f32, true, None, None);
+            let neg_mesh = self.marching_cubes(iso, true, None, None, None);
             if neg_mesh.triangle_count > 0 {
                 Some(neg_mesh)
             } else {
@@ -555,14 +728,14 @@ impl CubeData {
             None
         };
 
-        let (scale_str, range_val) = if color_cube.is_some() {
+        let scale_str = if color_cube.is_some() {
             if color_mode.eq_ignore_ascii_case("bwr") {
-                (Some("bwr".to_string()), Some([-25.0, 25.0]))
+                Some("bwr".to_string())
             } else {
-                (Some("bgr".to_string()), Some([-0.04, 0.02]))
+                Some("bgr".to_string())
             }
         } else {
-            (None, None)
+            None
         };
 
         DualIsosurfaceResult {
@@ -572,13 +745,15 @@ impl CubeData {
             negative,
             metadata: self.metadata(),
             color_scale: scale_str,
-            color_range: range_val,
+            color_range: effective_range,
         }
     }
 
-    fn gradient_at(&self, ix: usize, iy: usize, iz: usize) -> [f32; 3] {
+    /// Outward physical Cartesian normal direction (-nabla f in Angstrom coordinates).
+    /// Accounts for anisotropic step sizes, negative axis directions, and non-orthogonal lattices via A^{-T}.
+    fn gradient_at(&self, ix: usize, iy: usize, iz: usize, inv_axes: Option<&[[f64; 3]; 3]>) -> [f64; 3] {
         let [nx, ny, nz] = self.dims;
-        let gx = if ix > 0 && ix + 1 < nx {
+        let df_di = if ix > 0 && ix + 1 < nx {
             (self.get(ix + 1, iy, iz) - self.get(ix - 1, iy, iz)) * 0.5
         } else if ix + 1 < nx {
             self.get(ix + 1, iy, iz) - self.get(ix, iy, iz)
@@ -587,7 +762,7 @@ impl CubeData {
         } else {
             0.0
         };
-        let gy = if iy > 0 && iy + 1 < ny {
+        let df_dj = if iy > 0 && iy + 1 < ny {
             (self.get(ix, iy + 1, iz) - self.get(ix, iy - 1, iz)) * 0.5
         } else if iy + 1 < ny {
             self.get(ix, iy + 1, iz) - self.get(ix, iy, iz)
@@ -596,7 +771,7 @@ impl CubeData {
         } else {
             0.0
         };
-        let gz = if iz > 0 && iz + 1 < nz {
+        let df_dk = if iz > 0 && iz + 1 < nz {
             (self.get(ix, iy, iz + 1) - self.get(ix, iy, iz - 1)) * 0.5
         } else if iz + 1 < nz {
             self.get(ix, iy, iz + 1) - self.get(ix, iy, iz)
@@ -605,16 +780,25 @@ impl CubeData {
         } else {
             0.0
         };
-        // Normal points outward (towards smaller magnitude)
-        [-gx, -gy, -gz]
+
+        if let Some(inv) = inv_axes {
+            // grad_cart = A^{-T} * grad_grid
+            let gx = inv[0][0] * df_di + inv[1][0] * df_dj + inv[2][0] * df_dk;
+            let gy = inv[0][1] * df_di + inv[1][1] * df_dj + inv[2][1] * df_dk;
+            let gz = inv[0][2] * df_di + inv[1][2] * df_dj + inv[2][2] * df_dk;
+            [-gx, -gy, -gz]
+        } else {
+            [-df_di, -df_dj, -df_dk]
+        }
     }
 
     fn marching_cubes(
         &self,
-        isovalue: f32,
+        isovalue: f64,
         negate: bool,
         color_cube: Option<&CubeData>,
         color_mode: Option<&str>,
+        color_range: Option<[f64; 2]>,
     ) -> IsosurfaceMesh {
         let [nx, ny, nz] = self.dims;
         if nx < 2 || ny < 2 || nz < 2 {
@@ -631,6 +815,7 @@ impl CubeData {
         // Stride down large grids (> 160 on any axis) for ultra-responsive WebGL meshes
         let max_dim = nx.max(ny).max(nz);
         let stride = if max_dim > 160 { 2usize } else { 1usize };
+        let inv_axes = invert_3x3_cols(&self.axes);
 
         let mut positions: Vec<f32> = Vec::new();
         let mut normals: Vec<f32> = Vec::new();
@@ -664,7 +849,8 @@ impl CubeData {
             [3, 7],
         ];
 
-        let sign = if negate { -1.0f32 } else { 1.0f32 };
+        let sign = if negate { -1.0f64 } else { 1.0f64 };
+        let bwr_bounds = color_range.unwrap_or([-0.04, 0.04]);
 
         let mut ix = 0;
         while ix + stride < nx {
@@ -672,7 +858,7 @@ impl CubeData {
             while iy + stride < ny {
                 let mut iz = 0;
                 while iz + stride < nz {
-                    let mut vals = [0.0f32; 8];
+                    let mut vals = [0.0f64; 8];
                     let mut cube_index = 0usize;
 
                     for c in 0..8 {
@@ -692,20 +878,19 @@ impl CubeData {
                         continue;
                     }
 
-                    let mut c_pos = [[0.0f32; 3]; 8];
-                    let mut c_norm = [[0.0f32; 3]; 8];
+                    let mut c_pos = [[0.0f64; 3]; 8];
+                    let mut c_norm = [[0.0f64; 3]; 8];
                     for c in 0..8 {
                         let gx = ix + CORNER_OFFSETS[c][0] * stride;
                         let gy = iy + CORNER_OFFSETS[c][1] * stride;
                         let gz = iz + CORNER_OFFSETS[c][2] * stride;
-                        let wp = self.voxel_pos(gx as f64, gy as f64, gz as f64);
-                        c_pos[c] = [wp[0] as f32, wp[1] as f32, wp[2] as f32];
-                        let g = self.gradient_at(gx, gy, gz);
+                        c_pos[c] = self.voxel_pos(gx as f64, gy as f64, gz as f64);
+                        let g = self.gradient_at(gx, gy, gz, inv_axes.as_ref());
                         c_norm[c] = [g[0] * sign, g[1] * sign, g[2] * sign];
                     }
 
-                    let mut vert_list = [[0.0f32; 3]; 12];
-                    let mut norm_list = [[0.0f32; 3]; 12];
+                    let mut vert_list = [[0.0f64; 3]; 12];
+                    let mut norm_list = [[0.0f64; 3]; 12];
 
                     for e in 0..12 {
                         if (edges & (1 << e)) != 0 {
@@ -742,21 +927,40 @@ impl CubeData {
                     let mut t = 0;
                     while t + 2 < 16 && tri_row[t] != -1 {
                         let e0 = tri_row[t] as usize;
-                        let e1 = tri_row[t + 1] as usize;
-                        let e2 = tri_row[t + 2] as usize;
+                        let mut e1 = tri_row[t + 1] as usize;
+                        let mut e2 = tri_row[t + 2] as usize;
+
+                        // Ensure outward-facing counter-clockwise triangle winding matches vertex normal
+                        let v0 = vert_list[e0];
+                        let v1 = vert_list[e1];
+                        let v2 = vert_list[e2];
+                        let ab = [v1[0] - v0[0], v1[1] - v0[1], v1[2] - v0[2]];
+                        let ac = [v2[0] - v0[0], v2[1] - v0[1], v2[2] - v0[2]];
+                        let face_n = [
+                            ab[1] * ac[2] - ab[2] * ac[1],
+                            ab[2] * ac[0] - ab[0] * ac[2],
+                            ab[0] * ac[1] - ab[1] * ac[0],
+                        ];
+                        let avg_n = [
+                            norm_list[e0][0] + norm_list[e1][0] + norm_list[e2][0],
+                            norm_list[e0][1] + norm_list[e1][1] + norm_list[e2][1],
+                            norm_list[e0][2] + norm_list[e1][2] + norm_list[e2][2],
+                        ];
+                        let dot = face_n[0] * avg_n[0] + face_n[1] * avg_n[1] + face_n[2] * avg_n[2];
+                        if dot < 0.0 {
+                            std::mem::swap(&mut e1, &mut e2);
+                        }
 
                         let base = (positions.len() / 3) as u32;
                         for &ei in &[e0, e1, e2] {
-                            positions.extend_from_slice(&vert_list[ei]);
-                            normals.extend_from_slice(&norm_list[ei]);
+                            let vp = vert_list[ei];
+                            let vn = norm_list[ei];
+                            positions.extend_from_slice(&[vp[0] as f32, vp[1] as f32, vp[2] as f32]);
+                            normals.extend_from_slice(&[vn[0] as f32, vn[1] as f32, vn[2] as f32]);
                             if let Some(cc) = color_cube {
-                                let val = cc.sample_at(
-                                    vert_list[ei][0] as f64,
-                                    vert_list[ei][1] as f64,
-                                    vert_list[ei][2] as f64,
-                                );
+                                let val = cc.sample_at(vp[0], vp[1], vp[2]);
                                 let rgb = match color_mode {
-                                    Some("bwr") => bwr_color_map(val),
+                                    Some("bwr") => bwr_color_map_range(val, bwr_bounds[0], bwr_bounds[1]),
                                     _ => bgr_color_map(val),
                                 };
                                 colors.extend_from_slice(&rgb);

@@ -1,0 +1,145 @@
+{
+  "01_h2o_rhf_closed.fchk": {
+    "atoms": 3,
+    "formula": "H2 O1",
+    "is_unrestricted": false,
+    "homo_index": 5,
+    "lumo_index": 6,
+    "gap_ev": 18.5674
+  },
+  "02_ch3cl_rks_closed.fchk": {
+    "atoms": 5,
+    "formula": "C1 H3 Cl1",
+    "is_unrestricted": false,
+    "homo_index": 13,
+    "lumo_index": 14,
+    "gap_ev": 8.7693
+  },
+  "03_opv_bdt_ic_conjugated.fchk": {
+    "atoms": 32,
+    "is_unrestricted": false,
+    "homo_index": 64,
+    "lumo_index": 65,
+    "gap_ev": 2.1198
+  },
+  "04_ch3_uks_doublet.fchk": {
+    "atoms": 4,
+    "is_unrestricted": true,
+    "alpha_homo_index": 5,
+    "alpha_lumo_index": 6,
+    "alpha_gap_ev": 6.3721,
+    "beta_homo_index": 14,
+    "beta_lumo_index": 15,
+    "beta_gap_ev": 11.2437
+  },
+  "05_o2_uhf_triplet.fchk": {
+    "atoms": 2,
+    "is_unrestricted": true,
+    "alpha_homo_index": 9,
+    "alpha_lumo_index": 10,
+    "beta_homo_index": 19,
+    "beta_lumo_index": 20
+  },
+  "06_pt_ecp_lanl2dz.fchk": {
+    "atoms": 11,
+    "core_electrons": 60,
+    "is_unrestricted": false,
+    "homo_index": 36,
+    "lumo_index": 37
+  },
+  "07_au_ecp_def2tzvp.fchk": {
+    "atoms": 1,
+    "core_electrons": 60,
+    "is_unrestricted": true,
+    "alpha_homo_index": 10,
+    "alpha_lumo_index": 11,
+    "beta_homo_index": 21,
+    "beta_lumo_index": 22
+  },
+  "08_h2co_closed.wfn": {
+    "atoms": 4,
+    "orbitals": 4,
+    "total_energy_hartree": -113.8663412
+  },
+  "09_no_open_shell.wfn": {
+    "atoms": 2,
+    "is_unrestricted": true,
+    "alpha_count": 3,
+    "beta_count": 3
+  },
+  "10_pt_ecp_open.wfx": {
+    "atoms": 1,
+    "core_electrons": 60,
+    "is_unrestricted": true,
+    "alpha_homo_index": 3,
+    "alpha_lumo_index": 4,
+    "beta_homo_index": 6,
+    "beta_lumo_index": 7
+  },
+  "11_gaussian_sphere_bohr.cube": {
+    "dims": [
+      33,
+      33,
+      33
+    ],
+    "iso": 0.5,
+    "exact_radius_ang": 1.0007985191381534,
+    "exact_area_ang2": 12.586447601954818,
+    "exact_volume_ang3": 4.198832707082114
+  },
+  "12_p_orbital_dual_bohr.cube": {
+    "dims": [
+      25,
+      25,
+      25
+    ],
+    "min_val": -0.49456185927363466,
+    "max_val": 0.49456185927363466
+  },
+  "13_angstrom_neg_axes.cube": {
+    "dims": [
+      15,
+      15,
+      15
+    ],
+    "atom_xyz_ang": [
+      0.5,
+      -0.25,
+      1.0
+    ],
+    "origin_ang": [
+      -1.75,
+      -1.75,
+      -1.75
+    ]
+  },
+  "14_nonorthogonal_triclinic.cube": {
+    "dims": [
+      13,
+      13,
+      13
+    ],
+    "sample_point": [
+      0.15,
+      -0.22,
+      0.41
+    ],
+    "expected_sample": 3.9725
+  },
+  "15_mo_header_cube.cube": {
+    "atoms": 3,
+    "dims": [
+      9,
+      9,
+      9
+    ],
+    "val_0_0_0": 0.0,
+    "val_4_5_6": 0.456
+  },
+  "16_gbk_chinese_title.fchk": {
+    "atoms": 3,
+    "title": "测试分子_中文标题_GBK编码验证",
+    "homo_index": 5,
+    "lumo_index": 6
+  }
+}

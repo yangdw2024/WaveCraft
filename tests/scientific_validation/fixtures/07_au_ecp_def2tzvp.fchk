@@ -1,0 +1,29 @@
+Au atom def2-TZVP ECP open-shell benchmark
+SP        UB3LYP              def2-TZVP
+Number of atoms                            I                1
+Charge                                     I                0
+Multiplicity                               I                2
+Number of electrons                        I               19
+Number of alpha electrons                  I               10
+Number of beta electrons                   I                9
+Number of basis functions                  I               12
+Atomic numbers                             I   N=           1
+          79
+Nuclear charges                            R   N=           1
+  1.90000000E+01
+Current cartesian coordinates              R   N=           3
+  0.00000000E+00  0.00000000E+00  0.00000000E+00
+Total Energy                               R     -1.357607248595610E+02
+Alpha Orbital Energies                     R   N=          12
+ -3.12000000E+00 -2.41000000E+00 -2.41000000E+00 -2.41000000E+00 -4.50000000E-01
+ -4.50000000E-01 -4.50000000E-01 -4.50000000E-01 -4.50000000E-01 -2.89500000E-01
+  2.15000000E-02  1.40000000E-01
+Beta Orbital Energies                      R   N=          12
+ -3.10000000E+00 -2.39000000E+00 -2.39000000E+00 -2.39000000E+00 -4.20000000E-01
+ -4.20000000E-01 -4.20000000E-01 -4.20000000E-01 -4.20000000E-01 -5.20000000E-02
+  6.80000000E-02  1.85000000E-01
+Alpha MO coefficients                      R   N=         144
+  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00
+  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00
+  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00
+  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00

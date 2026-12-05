@@ -1,0 +1,25 @@
+H2O RHF/6-31G* closed-shell benchmark
+SP        RHF                 6-31G(d)
+Number of atoms                            I                3
+Charge                                     I                0
+Multiplicity                               I                1
+Number of electrons                        I               10
+Number of alpha electrons                  I                5
+Number of beta electrons                   I                5
+Number of basis functions                  I                8
+Atomic numbers                             I   N=           3
+           8           1           1
+Nuclear charges                            R   N=           3
+  8.00000000E+00  1.00000000E+00  1.00000000E+00
+Current cartesian coordinates              R   N=           9
+  0.00000000E+00  0.00000000E+00  2.25257000E-01  0.00000000E+00  1.43497700E+00
+ -9.01029000E-01  0.00000000E+00 -1.43497700E+00 -9.01029000E-01
+Total Energy                               R     -7.602361492000000E+01
+Alpha Orbital Energies                     R   N=           8
+ -2.05567210E+01 -1.34521000E+00 -7.12340000E-01 -5.61820000E-01 -4.98110000E-01
+  1.84230000E-01  2.56410000E-01  6.12040000E-01
+Alpha MO coefficients                      R   N=          64
+  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00
+  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00
+  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00
+  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00  0.00000000E+00
