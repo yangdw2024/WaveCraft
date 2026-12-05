@@ -62,7 +62,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Verify Python syntax and CLI entry
+      - name: Verify Python syntax, CLI entry, and validation manifest integrity
         run: |
-          python -m py_compile wavecraft_gui/__init__.py wavecraft_gui/cli.py tests/scientific_validation/generate_fixtures.py tests/scientific_validation/verify_against_multiwfn.py
+          python -m py_compile wavecraft_gui/__init__.py wavecraft_gui/cli.py tests/scientific_validation/generate_fixtures.py tests/scientific_validation/verify_against_multiwfn.py tests/scientific_validation/test_manifest_integrity.py
           python -m wavecraft_gui.cli --version
+          python -m unittest discover -s tests/scientific_validation -p "test_*.py" -v
