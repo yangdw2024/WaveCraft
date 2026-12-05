@@ -405,7 +405,7 @@ export interface EspSurfaceResult {
   polar_area_pct?: number | null;
 }
 
-export interface ZmyBatchRow {
+export interface BatchWorkflowRow {
   name: string;
   file_path: string;
   atom_count: number;

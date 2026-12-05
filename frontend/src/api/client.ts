@@ -23,16 +23,56 @@ import type {
   SpectrumCurve,
   TaskRecord,
   WaveCraftConfig,
-  ZmyBatchRow,
+  BatchWorkflowRow,
 } from '../types/quantum';
 
 const BASE = '/api';
+let cachedSessionToken: string | null = null;
+let pendingSessionPromise: Promise<string> | null = null;
+
+async function ensureSessionToken(forceRefresh = false): Promise<string> {
+  if (cachedSessionToken && !forceRefresh) {
+    return cachedSessionToken;
+  }
+  if (!pendingSessionPromise || forceRefresh) {
+    pendingSessionPromise = fetch(`${BASE}/session`, { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) return '';
+        const data = await res.json();
+        const tok = typeof data?.token === 'string' ? data.token : '';
+        cachedSessionToken = tok;
+        return tok;
+      })
+      .catch(() => '')
+      .finally(() => {
+        pendingSessionPromise = null;
+      });
+  }
+  return pendingSessionPromise;
+}
 
 async function reqJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${url}`, {
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
-    ...init,
+  const isPublic = url === '/health' || url === '/session';
+  const token = isPublic ? '' : await ensureSessionToken();
+  const buildHeaders = (tok: string): HeadersInit => ({
+    'Content-Type': 'application/json',
+    ...(tok ? { 'X-WaveCraft-Token': tok } : {}),
+    ...(init?.headers || {}),
   });
+
+  let res = await fetch(`${BASE}${url}`, {
+    ...init,
+    headers: buildHeaders(token),
+  });
+  if (res.status === 401 && !isPublic) {
+    const refreshed = await ensureSessionToken(true);
+    if (refreshed) {
+      res = await fetch(`${BASE}${url}`, {
+        ...init,
+        headers: buildHeaders(refreshed),
+      });
+    }
+  }
   const text = await res.text();
   let data: any;
   try {
@@ -63,7 +103,20 @@ export const api = {
     const form = new FormData();
     form.append('file', file);
     try {
-      const res = await fetch(`${BASE}/upload`, { method: 'POST', body: form });
+      let token = await ensureSessionToken();
+      let res = await fetch(`${BASE}/upload`, {
+        method: 'POST',
+        headers: token ? { 'X-WaveCraft-Token': token } : undefined,
+        body: form,
+      });
+      if (res.status === 401) {
+        token = await ensureSessionToken(true);
+        res = await fetch(`${BASE}/upload`, {
+          method: 'POST',
+          headers: token ? { 'X-WaveCraft-Token': token } : undefined,
+          body: form,
+        });
+      }
       const text = await res.text();
       let data: any;
       try {
@@ -82,7 +135,10 @@ export const api = {
   },
 
   openNativeFileDialog: () =>
-    reqJson<{ file_path: string | null; cancelled: boolean }>('/dialog/open-file'),
+    reqJson<{ file_path: string | null; cancelled: boolean }>('/dialog/open-file', {
+      method: 'POST',
+      body: '{}',
+    }),
 
   inspectMolecule: (file_path: string) => {
     const cleanPath = file_path.trim().replace(/^["']|["']$/g, '');
@@ -377,7 +433,7 @@ export const api = {
       body: JSON.stringify({ file_path, grid_spacing }),
     }),
 
-  runZmyBatchWorkflow: (params: {
+  runOscBatchWorkflow: (params: {
     file_paths: string[];
     include_mpp?: boolean;
     include_esp?: boolean;
@@ -385,8 +441,8 @@ export const api = {
   }) =>
     reqJson<{
       count: number;
-      rows: ZmyBatchRow[];
-    }>('/workflow/zmy-batch', {
+      rows: BatchWorkflowRow[];
+    }>('/workflow/osc-batch', {
       method: 'POST',
       body: JSON.stringify(params),
     }),
@@ -657,5 +713,8 @@ export const api = {
       body: JSON.stringify({ templates }),
     }),
 
-  downloadUrl: (path: string) => `${BASE}/download?path=${encodeURIComponent(path)}`,
+  downloadUrl: (path: string) =>
+    `${BASE}/download?path=${encodeURIComponent(path)}${
+      cachedSessionToken ? `&token=${encodeURIComponent(cachedSessionToken)}` : ''
+    }`,
 };

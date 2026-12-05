@@ -13,8 +13,16 @@ import {
   FolderCheck,
 } from 'lucide-react';
 import { api } from '../api/client';
-import { marked } from 'marked';
-import katex from 'katex';
+import { renderSanitizedScientificMarkdown } from './MarkdownViewer';
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 interface ExportReportModalProps {
   isOpen: boolean;
@@ -58,50 +66,17 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
 
   const fullFilename = `${filenameStem}.${format}`;
 
-  // Helper to generate standalone publication HTML
+  // Helper to generate standalone publication HTML (sanitized via DOMPurify)
   const generateStandaloneHtml = (): string => {
-    const mathTokens: { [key: string]: string } = {};
-    let tokenIndex = 0;
-
-    let processed = markdownContent.replace(/\$\$([\s\S]+?)\$\$/g, (_, math) => {
-      const token = `KATEXBLOCKTOKEN${tokenIndex++}X`;
-      try {
-        mathTokens[token] = katex.renderToString(math.trim(), {
-          displayMode: true,
-          throwOnError: false,
-        });
-      } catch (e) {
-        mathTokens[token] = `<div class="katex-error">${math}</div>`;
-      }
-      return token;
-    });
-
-    processed = processed.replace(/(?<!\\)\$([^\$\n]+?)(?<!\\)\$/g, (_, math) => {
-      const token = `KATEXINLINETOKEN${tokenIndex++}X`;
-      try {
-        mathTokens[token] = katex.renderToString(math.trim(), {
-          displayMode: false,
-          throwOnError: false,
-        });
-      } catch (e) {
-        mathTokens[token] = `<span class="katex-error">${math}</span>`;
-      }
-      return token;
-    });
-
-    marked.setOptions({ gfm: true, breaks: true });
-    let bodyHtml = marked.parse(processed) as string;
-
-    for (const [token, kHtml] of Object.entries(mathTokens)) {
-      bodyHtml = bodyHtml.split(token).join(kHtml);
-    }
+    const bodyHtml = renderSanitizedScientificMarkdown(markdownContent);
+    const safeTitle = escapeHtml(defaultStem);
 
     return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>${defaultStem} - 量子化学学术分析报告</title>
+  <title>${safeTitle} - 量子化学学术分析报告</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css"/>
   <style>
     body {

@@ -11,6 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "dompurify": "^3.5.1",
     "katex": "^0.19.1",
     "lucide-react": "^1.74.0",
     "marked": "^18.2.1",
@@ -25,6 +26,7 @@
     "@types/react-dom": "^19.1.2",
     "@types/three": "^0.183.0",
     "@vitejs/plugin-react": "^4.4.1",
+    "jsdom": "^31.0.1",
     "tailwindcss": "^4.1.4",
     "typescript": "^5.8.3",
     "vite": "^6.3.2",

@@ -34,7 +34,7 @@ import type {
   MultipoleResult,
   PlanarityResult,
   TaskRecord,
-  ZmyBatchRow,
+  BatchWorkflowRow,
 } from '../types/quantum';
 import { Molecule3DCanvas } from '../components/Molecule3DCanvas';
 import { ExportToolbar } from '../components/ExportToolbar';
@@ -67,7 +67,7 @@ export const AdvancedToolsWorkspace: React.FC<{
     '/path/to/mol01.fchk\n/path/to/mol02.fchk\n/path/to/mol03.fchk'
   );
   const [batchIncludeEsp, setBatchIncludeEsp] = useState(false);
-  const [batchRows, setBatchRows] = useState<ZmyBatchRow[]>([]);
+  const [batchRows, setBatchRows] = useState<BatchWorkflowRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -110,7 +110,7 @@ export const AdvancedToolsWorkspace: React.FC<{
     setBusy(true);
     setError(null);
     try {
-      const res = await api.runZmyBatchWorkflow({
+      const res = await api.runOscBatchWorkflow({
         file_paths,
         include_mpp: true,
         include_esp: batchIncludeEsp,
@@ -674,12 +674,12 @@ export const AdvancedToolsWorkspace: React.FC<{
         </div>
       </div>
 
-      {/* 多分子 OSC / zmy_2 批处理对比工作流 */}
+      {/* 多分子有机光电体系批处理对比工作流 */}
       <div className="glass-panel rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-slate-100">
-              多分子批量分析工作流（复刻 zmy_2：HOMO/LUMO + 偶极矩 + MPP/SDP + ESP）
+              多分子批量分析工作流（HOMO/LUMO + 偶极矩 + MPP/SDP + ESP）
             </h3>
             <p className="text-xs text-slate-400">
               每行一个 .fchk 文件路径，一键汇总多分子电子结构、偶极矩与平面性对比表
@@ -702,7 +702,7 @@ export const AdvancedToolsWorkspace: React.FC<{
               {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
               <span>运行批处理对比</span>
             </button>
-            <ExportToolbar title="zmy_batch_summary" rows={batchRows} />
+            <ExportToolbar title="osc_batch_summary" rows={batchRows} />
           </div>
         </div>
 

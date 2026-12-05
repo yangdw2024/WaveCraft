@@ -40,11 +40,11 @@ const WSL_DEFAULT_SERVER: RemoteServerProfile = {
   name: '本地 WSL2 Ubuntu (原生极速)',
   host: 'wsl',
   port: 0,
-  username: 'administrator',
+  username: 'ubuntu',
   password: '',
   key_path: '',
-  remote_work_dir: '/home/administrator/work/mwfn_cm5_test',
-  remote_multiwfn_path: '/home/administrator/opt/Multiwfn/bin/Multiwfn',
+  remote_work_dir: '~/work',
+  remote_multiwfn_path: 'Multiwfn',
   is_wsl: true,
   distro: 'Ubuntu',
 };
@@ -52,12 +52,12 @@ const WSL_DEFAULT_SERVER: RemoteServerProfile = {
 const CLUSTER_SERVER: RemoteServerProfile = {
   id: 'cluster-default',
   name: '超算 / 课题组 Linux 计算节点',
-  host: '192.168.1.100',
+  host: 'cluster.example.edu',
   port: 22,
   username: 'calc',
   password: '',
   key_path: '',
-  remote_work_dir: '/home/calc/jobs',
+  remote_work_dir: '~/jobs',
   remote_multiwfn_path: 'multiwfn',
   is_wsl: false,
 };
@@ -422,7 +422,7 @@ export const LinuxServerWorkspace: React.FC<LinuxServerWorkspaceProps> = ({
               本地 WSL2 原生极速 (免 SSH 服务)
             </button>
             <button
-              onClick={() => updateActiveServer({ is_wsl: false, host: activeServer.host === 'wsl' ? '192.168.1.100' : activeServer.host })}
+              onClick={() => updateActiveServer({ is_wsl: false, host: activeServer.host === 'wsl' ? 'cluster.example.edu' : activeServer.host })}
               className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition ${
                 !activeServer.is_wsl
                   ? 'bg-sky-500/20 text-sky-300 border border-sky-400/40 shadow-sm'
@@ -463,7 +463,7 @@ export const LinuxServerWorkspace: React.FC<LinuxServerWorkspaceProps> = ({
                     : updateActiveServer({ host: e.target.value })
                 }
                 className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs font-mono text-slate-200"
-                placeholder={activeServer.is_wsl ? 'Ubuntu' : '192.168.1.100 或 cluster.edu.cn'}
+                placeholder={activeServer.is_wsl ? 'Ubuntu' : 'cluster.example.edu'}
               />
             </div>
 
@@ -489,7 +489,7 @@ export const LinuxServerWorkspace: React.FC<LinuxServerWorkspaceProps> = ({
                 value={activeServer.username}
                 onChange={(e) => updateActiveServer({ username: e.target.value })}
                 className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs font-mono text-slate-200"
-                placeholder="administrator 或 calc"
+                placeholder="ubuntu 或 calc"
               />
             </div>
           </div>
@@ -528,7 +528,7 @@ export const LinuxServerWorkspace: React.FC<LinuxServerWorkspaceProps> = ({
                 value={activeServer.remote_multiwfn_path || ''}
                 onChange={(e) => updateActiveServer({ remote_multiwfn_path: e.target.value })}
                 className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs font-mono text-slate-200"
-                placeholder="multiwfn 或 /home/calc/bin/Multiwfn"
+                placeholder="Multiwfn 或 ~/opt/Multiwfn/bin/Multiwfn"
               />
             </div>
           </div>
@@ -630,7 +630,7 @@ export const LinuxServerWorkspace: React.FC<LinuxServerWorkspaceProps> = ({
                 onChange={(e) => setCurrentRemoteDir(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && refreshRemoteFiles(currentRemoteDir)}
                 className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-xs font-mono text-slate-200"
-                placeholder="/home/calc/jobs"
+                placeholder="~/jobs"
               />
             </div>
 
@@ -845,7 +845,7 @@ export const LinuxServerWorkspace: React.FC<LinuxServerWorkspaceProps> = ({
                     value={remoteTargetFile}
                     onChange={(e) => setRemoteTargetFile(e.target.value)}
                     className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-200"
-                    placeholder="/home/calc/jobs/zmy01_dimer_opt.fchk"
+                    placeholder="~/jobs/dimer_opt.fchk"
                   />
                 </div>
 
