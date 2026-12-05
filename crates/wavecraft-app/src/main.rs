@@ -1,7 +1,8 @@
 use axum::{
     body::Body,
-    extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Query, State},
-    http::{header, StatusCode},
+    extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Query, Request, State},
+    http::{header, HeaderValue, Method, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -9,12 +10,16 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
-use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Component, Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tower_http::cors::{Any, CorsLayer};
+use tokio::io::AsyncWriteExt;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 use tracing::{info, warn};
+use uuid::Uuid;
 
 use wavecraft_core::commands::{CommandGenerator, REALSPACE_FUNCTIONS};
 use wavecraft_core::config::WaveCraftConfig;
@@ -32,6 +37,175 @@ use wavecraft_core::parser::{
 #[derive(Clone)]
 struct AppState {
     engine: Arc<MultiwfnEngine>,
+    session_token: Arc<String>,
+    port: u16,
+}
+
+static DIALOG_OPEN_LOCK: AtomicBool = AtomicBool::new(false);
+
+fn strip_matching_outer_quotes(s: &str) -> &str {
+    let t = s.trim();
+    if t.len() >= 2
+        && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')))
+    {
+        t[1..t.len() - 1].trim()
+    } else {
+        t
+    }
+}
+
+fn validate_multiwfn_executable(path_str: &str) -> Result<(), String> {
+    let clean = strip_matching_outer_quotes(path_str);
+    let clean = clean.strip_prefix(r"\\?\").unwrap_or(clean);
+    let path = Path::new(clean);
+    if !path.exists() || !path.is_file() {
+        return Err("指定的 Multiwfn 可执行文件不存在或不是普通文件".to_string());
+    }
+    let fname = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let allowed = matches!(
+        fname.as_str(),
+        "multiwfn"
+            | "multiwfn.exe"
+            | "multiwfn_nogui"
+            | "multiwfn_nogui.exe"
+    );
+    if !allowed {
+        return Err(
+            "安全拦截: multiwfn_path 仅允许指向 Multiwfn / Multiwfn_noGUI 可执行文件".to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn is_allowed_local_host(host_hdr: &str) -> bool {
+    let h = host_hdr.trim().to_ascii_lowercase();
+    let host_only = if let Some(rest) = h.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        h.split(':').next().unwrap_or("")
+    };
+    matches!(host_only, "127.0.0.1" | "localhost" | "::1")
+}
+
+fn is_allowed_local_origin(origin_hdr: &str, port: u16) -> bool {
+    let o = origin_hdr.trim().to_ascii_lowercase();
+    let allowed = [
+        format!("http://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
+        "http://127.0.0.1:5173".to_string(),
+        "http://localhost:5173".to_string(),
+    ];
+    allowed.iter().any(|a| a == &o)
+}
+
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.as_bytes().iter().zip(b.as_bytes().iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+async fn api_security_middleware(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Result<Response, (StatusCode, Json<ApiError>)> {
+    // 1. Strict Host header check to defeat DNS Rebinding
+    let Some(host_val) = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()) else {
+        return Err(err_resp(StatusCode::FORBIDDEN, "安全拦截: 缺少 Host 请求头"));
+    };
+    if !is_allowed_local_host(host_val) {
+        return Err(err_resp(
+            StatusCode::FORBIDDEN,
+            "安全拦截: 非本机回环 Host 请求已被拒绝",
+        ));
+    }
+
+    // 2. Strict Origin & Sec-Fetch-Site check to block cross-site / file:// ("null") requests
+    if let Some(origin_val) = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+        if !is_allowed_local_origin(origin_val, state.port) {
+            return Err(err_resp(
+                StatusCode::FORBIDDEN,
+                "安全拦截: 跨源或 file:// Origin 请求已被拒绝",
+            ));
+        }
+    }
+    if let Some(sfs) = req
+        .headers()
+        .get("sec-fetch-site")
+        .and_then(|v| v.to_str().ok())
+    {
+        if sfs.eq_ignore_ascii_case("cross-site") {
+            return Err(err_resp(
+                StatusCode::FORBIDDEN,
+                "安全拦截: 跨站浏览器请求 (Sec-Fetch-Site: cross-site) 已被拒绝",
+            ));
+        }
+    }
+
+    if req.method() == Method::OPTIONS {
+        return Ok(next.run(req).await);
+    }
+
+    // 3. Session token enforcement (exempting /health and same-origin token bootstrap /session)
+    let raw_path = req.uri().path();
+    let path = raw_path.strip_prefix("/api").unwrap_or(raw_path);
+    let is_session_path = path == "/session";
+    let is_public_bootstrap =
+        (path == "/health" || is_session_path) && req.method() == Method::GET;
+    if !is_public_bootstrap {
+        let header_tok = req
+            .headers()
+            .get("x-wavecraft-token")
+            .and_then(|v| v.to_str().ok());
+        let query_tok = if path == "/download" && req.method() == Method::GET {
+            req.uri().query().and_then(|q| {
+                q.split('&').find_map(|kv| {
+                    let (k, v) = kv.split_once('=')?;
+                    if k == "token" {
+                        Some(v)
+                    } else {
+                        None
+                    }
+                })
+            })
+        } else {
+            None
+        };
+
+        let provided = header_tok.or(query_tok).unwrap_or("");
+        if !constant_time_eq(provided, &state.session_token) {
+            return Err(err_resp(
+                StatusCode::UNAUTHORIZED,
+                "未授权访问: 缺少或无效的本地会话令牌 (X-WaveCraft-Token)",
+            ));
+        }
+    }
+
+    let mut resp = next.run(req).await;
+    resp.headers_mut().insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    if is_session_path {
+        resp.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    Ok(resp)
+}
+
+async fn session_handler(State(state): State<AppState>) -> impl IntoResponse {
+    Json(serde_json::json!({
+        "token": *state.session_token,
+    }))
 }
 
 #[derive(Serialize)]
@@ -161,7 +335,7 @@ struct EspSurfaceReq {
 }
 
 #[derive(Deserialize)]
-struct ZmyBatchReq {
+struct BatchWorkflowReq {
     file_paths: Vec<String>,
     include_mpp: Option<bool>,
     include_esp: Option<bool>,
@@ -203,7 +377,7 @@ async fn health_handler(State(state): State<AppState>) -> impl IntoResponse {
         .unwrap_or(false);
     Json(serde_json::json!({
         "status": "ok",
-        "version": "4.0.0",
+        "version": env!("CARGO_PKG_VERSION"),
         "engine": "WaveCraft Rust Core",
         "multiwfn_found": mwfn_exists,
         "multiwfn_path": cfg.multiwfn_path,
@@ -220,6 +394,18 @@ async fn update_config_handler(
     State(state): State<AppState>,
     Json(cfg): Json<WaveCraftConfig>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    if let Some(ref mp) = cfg.multiwfn_path {
+        if !mp.trim().is_empty() {
+            validate_multiwfn_executable(mp)
+                .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+        }
+    }
+    if cfg.work_dir_root.split(['/', '\\']).any(|seg| seg == "..") {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "安全拦截: work_dir_root 不允许包含路径穿越 (..)",
+        ));
+    }
     state
         .engine
         .update_config(cfg)
@@ -310,7 +496,24 @@ async fn upload_handler(
 }
 
 async fn dialog_open_file_handler() -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
-    tokio::task::spawn_blocking(|| {
+    if DIALOG_OPEN_LOCK
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err(err_resp(
+            StatusCode::CONFLICT,
+            "已有文件选择窗口打开中，请先完成选择或关闭窗口",
+        ));
+    }
+    struct DialogLockGuard;
+    impl Drop for DialogLockGuard {
+        fn drop(&mut self) {
+            DIALOG_OPEN_LOCK.store(false, Ordering::SeqCst);
+        }
+    }
+
+    tokio::task::spawn_blocking(move || {
+        let _guard = DialogLockGuard;
         #[cfg(windows)]
         {
             let ps_script = r#"
@@ -328,8 +531,8 @@ if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
                 .args(["-NoProfile", "-Sta", "-Command", ps_script])
                 .output();
             if let Ok(out) = output {
-                let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                let clean = stdout.trim_matches('"').trim_matches('\'').trim();
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                let clean = strip_matching_outer_quotes(&stdout);
                 let clean = clean.strip_prefix(r"\\?\").unwrap_or(clean);
                 if !clean.is_empty() && Path::new(clean).exists() {
                     return Ok(Json(serde_json::json!({
@@ -399,12 +602,7 @@ async fn inspect_handler(
     State(state): State<AppState>,
     Json(req): Json<InspectReq>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
-    let clean_path = req
-        .file_path
-        .trim()
-        .trim_matches('"')
-        .trim_matches('\'')
-        .trim();
+    let clean_path = strip_matching_outer_quotes(&req.file_path);
     let clean_path = clean_path.strip_prefix(r"\\?\").unwrap_or(clean_path);
     state
         .engine
@@ -770,8 +968,31 @@ async fn spectrum_handler(
     let broadening = req.broadening.unwrap_or_else(|| "Gaussian".to_string());
     let num_points = req.num_points.unwrap_or(450);
 
-    let content = fs::read_to_string(&req.file_path)
+    let clean_path = strip_matching_outer_quotes(&req.file_path);
+    let p = Path::new(clean_path);
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(ext.as_str(), "out" | "log" | "txt" | "dat" | "csv") {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "仅支持读取 .out / .log / .txt / .dat / .csv 光谱数据文件",
+        ));
+    }
+    let meta = fs::metadata(p)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("无法访问光谱文件: {e}")))?;
+    if !meta.is_file() || meta.len() > 64 * 1024 * 1024 {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "光谱输入文件不是普通文件或体积超过 64 MB 安全上限",
+        ));
+    }
+    let raw_bytes = fs::read(p)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("读取光谱输入文件失败: {e}")))?;
+    let content = String::from_utf8(raw_bytes)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
 
     let peaks = parse_spectrum_peaks(&content, &req.spec_type);
     let thermo = parse_thermochemistry(&content);
@@ -1123,9 +1344,9 @@ async fn esp_surface_handler(
     })))
 }
 
-async fn zmy_batch_workflow_handler(
+async fn batch_workflow_handler(
     State(state): State<AppState>,
-    Json(req): Json<ZmyBatchReq>,
+    Json(req): Json<BatchWorkflowReq>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     if req.file_paths.is_empty() {
         return Err(err_resp(StatusCode::BAD_REQUEST, "请提供至少一个分子波函数文件路径"));
@@ -1135,7 +1356,7 @@ async fn zmy_batch_workflow_handler(
     let esp_spacing = req.esp_grid_spacing.unwrap_or(0.35);
 
     let mut rows = Vec::new();
-    for path in &req.file_paths {
+    for path in req.file_paths.iter().take(64) {
         let p = Path::new(path);
         let name = p
             .file_stem()
@@ -1207,20 +1428,49 @@ async fn zmy_batch_workflow_handler(
     })))
 }
 
-async fn download_handler(Query(q): Query<DownloadQuery>) -> impl IntoResponse {
-    let path = PathBuf::from(&q.path);
-    if !path.exists() || !path.is_file() {
-        return Response::builder()
-            .status(StatusCode::NOT_FOUND)
-            .body(Body::from("File not found"))
-            .unwrap();
+fn verify_download_within_workdir(work_dir_root: &str, requested_path: &str) -> Result<PathBuf, StatusCode> {
+    if requested_path.trim().is_empty() || requested_path.contains('\0') {
+        return Err(StatusCode::BAD_REQUEST);
     }
-    let fname = path
+    let root_canon = fs::canonicalize(work_dir_root).map_err(|_| StatusCode::FORBIDDEN)?;
+    let target = PathBuf::from(requested_path);
+    if !target.exists() || !target.is_file() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let target_canon = fs::canonicalize(&target).map_err(|_| StatusCode::FORBIDDEN)?;
+    if !target_canon.starts_with(&root_canon) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(target_canon)
+}
+
+async fn download_handler(
+    State(state): State<AppState>,
+    Query(q): Query<DownloadQuery>,
+) -> impl IntoResponse {
+    let cfg = state.engine.get_config().await;
+    let safe_path = match verify_download_within_workdir(&cfg.work_dir_root, &q.path) {
+        Ok(p) => p,
+        Err(StatusCode::NOT_FOUND) => {
+            return Response::builder()
+                .status(StatusCode::NOT_FOUND)
+                .body(Body::from("File not found"))
+                .unwrap();
+        }
+        Err(code) => {
+            return Response::builder()
+                .status(code)
+                .body(Body::from("Forbidden: download restricted to WaveCraft workspace_runs"))
+                .unwrap();
+        }
+    };
+
+    let fname = safe_path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("download.txt")
-        .to_string();
-    match fs::read(&path) {
+        .replace(['"', '\r', '\n', '\\'], "_");
+    match fs::read(&safe_path) {
         Ok(bytes) => Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "application/octet-stream")
@@ -1235,6 +1485,47 @@ async fn download_handler(Query(q): Query<DownloadQuery>) -> impl IntoResponse {
             .body(Body::from(format!("Read error: {e}")))
             .unwrap(),
     }
+}
+
+fn sanitize_report_filename(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("..")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains(':')
+        || trimmed.contains('\0')
+    {
+        return Err("安全拦截: 自定义报告文件名包含非法路径分隔符或路径穿越序列".to_string());
+    }
+    let ext = Path::new(trimmed)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(ext.as_str(), "md" | "html" | "txt") {
+        return Err("安全拦截: 自定义报告仅允许导出为 .md / .html / .txt 格式".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_export_target_dir(dir: &Path) -> Result<(), String> {
+    let raw = dir.to_string_lossy();
+    if raw.contains('\0') {
+        return Err("目标保存路径包含非法空字节".to_string());
+    }
+    for comp in dir.components() {
+        if matches!(comp, Component::ParentDir) {
+            return Err("安全拦截: 目标保存目录不允许包含路径穿越 (..)".to_string());
+        }
+        if let Component::Normal(seg) = comp {
+            let s = seg.to_string_lossy().to_ascii_lowercase();
+            if matches!(s.as_str(), ".git" | ".ssh" | "system32" | "etc") {
+                return Err(format!("安全拦截: 禁止写入敏感系统/配置目录 ({s})"));
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -1264,9 +1555,13 @@ async fn export_save_handler(
     } else {
         source_path
             .parent()
+            .filter(|p| !p.as_os_str().is_empty())
             .map(|p| p.to_path_buf())
-            .unwrap_or_else(|| PathBuf::from("."))
+            .unwrap_or_else(|| PathBuf::from("wavecraft_exports"))
     };
+
+    validate_export_target_dir(&target_dir)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
 
     if let Err(e) = std::fs::create_dir_all(&target_dir) {
         return Err(err_resp(
@@ -1275,10 +1570,25 @@ async fn export_save_handler(
         ));
     }
 
-    let base_stem = source_path
+    let raw_stem = source_path
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("wavecraft_export");
+    let base_stem: String = raw_stem
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let base_stem = if base_stem.trim().is_empty() || base_stem == "." || base_stem == ".." {
+        "wavecraft_export"
+    } else {
+        base_stem.as_str()
+    };
 
     let mut written = Vec::new();
 
@@ -1346,9 +1656,13 @@ async fn export_save_handler(
     // 3. Export Academic Markdown Report
     if req.export_report.unwrap_or(true) {
         if let Some(rpt) = &req.report_markdown {
-            let default_name = format!("{base_stem}_analysis_report.md");
-            let filename = req.custom_filename.as_deref().unwrap_or(&default_name);
-            let rpt_path = target_dir.join(filename);
+            let filename = if let Some(custom) = req.custom_filename.as_deref().filter(|s| !s.trim().is_empty()) {
+                sanitize_report_filename(custom)
+                    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?
+            } else {
+                format!("{base_stem}_analysis_report.md")
+            };
+            let rpt_path = target_dir.join(&filename);
             if std::fs::write(&rpt_path, rpt).is_ok() {
                 written.push(rpt_path.to_string_lossy().to_string());
             }
@@ -1495,54 +1809,176 @@ async fn sobko_search_handler(
     })))
 }
 
+fn normalize_base_url(u: &str) -> String {
+    u.trim().trim_end_matches('/').to_ascii_lowercase()
+}
+
 fn resolve_llm_defaults(
     req_url: Option<&str>,
     req_key: Option<&str>,
     req_model: Option<&str>,
 ) -> (String, String, String) {
-    let mut url = req_url.unwrap_or("").trim().to_string();
-    let mut key = req_key.unwrap_or("").trim().to_string();
-    let mut model = req_model.unwrap_or("").trim().to_string();
+    let mut cfg_url = String::new();
+    let mut cfg_key = String::new();
+    let mut cfg_model = String::new();
 
     if let Ok(cfg_path) = env::var("WAVECRAFT_LLM_CONFIG") {
         if let Ok(c) = std::fs::read_to_string(&cfg_path) {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&c) {
-                if url.is_empty() {
-                    if let Some(u) = v["base_url"].as_str() {
-                        url = u.to_string();
-                    }
+                if let Some(u) = v["base_url"].as_str() {
+                    cfg_url = u.trim().to_string();
                 }
-                if key.is_empty() {
-                    if let Some(k) = v["api_key"].as_str() {
-                        key = k.to_string();
-                    }
+                if let Some(k) = v["api_key"].as_str() {
+                    cfg_key = k.trim().to_string();
                 }
-                if model.is_empty() {
-                    if let Some(m) = v["model"].as_str() {
-                        model = m.to_string();
-                    }
+                if let Some(m) = v["model"].as_str() {
+                    cfg_model = m.trim().to_string();
                 }
             }
         }
     }
 
-    if url.is_empty() {
-        url = env::var("WAVECRAFT_LLM_BASE_URL")
+    let default_url = if !cfg_url.is_empty() {
+        cfg_url
+    } else {
+        env::var("WAVECRAFT_LLM_BASE_URL")
             .or_else(|_| env::var("OPENAI_BASE_URL"))
-            .unwrap_or_else(|_| "http://127.0.0.1:8045/v1".to_string());
+            .unwrap_or_else(|_| "http://127.0.0.1:8045/v1".to_string())
+    };
+
+    let caller_url = req_url.unwrap_or("").trim();
+    let url = if caller_url.is_empty() {
+        default_url.clone()
+    } else {
+        caller_url.to_string()
+    };
+
+    // Never attach server-side environment/config API keys to an untrusted custom api_url
+    let allow_server_key_fallback =
+        caller_url.is_empty() || normalize_base_url(caller_url) == normalize_base_url(&default_url);
+
+    let mut key = req_key.unwrap_or("").trim().to_string();
+    if key.is_empty() && allow_server_key_fallback {
+        key = if !cfg_key.is_empty() {
+            cfg_key
+        } else {
+            env::var("WAVECRAFT_LLM_API_KEY")
+                .or_else(|_| env::var("OPENAI_API_KEY"))
+                .unwrap_or_default()
+        };
     }
-    if key.is_empty() {
-        key = env::var("WAVECRAFT_LLM_API_KEY")
-            .or_else(|_| env::var("OPENAI_API_KEY"))
-            .unwrap_or_default();
-    }
+
+    let mut model = req_model.unwrap_or("").trim().to_string();
     if model.is_empty() {
-        model = env::var("WAVECRAFT_LLM_MODEL")
-            .or_else(|_| env::var("OPENAI_MODEL"))
-            .unwrap_or_else(|_| "gpt-4o-mini".to_string());
+        model = if !cfg_model.is_empty() {
+            cfg_model
+        } else {
+            env::var("WAVECRAFT_LLM_MODEL")
+                .or_else(|_| env::var("OPENAI_MODEL"))
+                .unwrap_or_else(|_| "gpt-4o-mini".to_string())
+        };
     }
 
     (url, key, model)
+}
+
+fn is_disallowed_llm_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            // Allow 127.0.0.0/8 for local LLM proxies (e.g. Ollama / OneAPI on localhost);
+            // block cloud metadata (169.254/16), RFC1918 LAN, CGNAT, unspecified, multicast, broadcast.
+            if v4.is_loopback() {
+                return false;
+            }
+            v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || v4.is_documentation()
+                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 0b0100_0000)
+        }
+        IpAddr::V6(v6) => {
+            if v6.is_loopback() {
+                return false;
+            }
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_disallowed_llm_ip(IpAddr::V4(mapped));
+            }
+            v6.is_unspecified()
+                || v6.is_multicast()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+        }
+    }
+}
+
+async fn build_safe_llm_client(
+    endpoint_url: &str,
+    timeout_secs: u64,
+) -> Result<(reqwest::Client, reqwest::Url), String> {
+    let parsed = reqwest::Url::parse(endpoint_url)
+        .map_err(|e| format!("无效的 LLM API URL 格式: {e}"))?;
+    let scheme = parsed.scheme();
+    if scheme != "http" && scheme != "https" {
+        return Err("安全拦截: LLM API URL 仅允许 http:// 或 https:// 协议".to_string());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("安全拦截: LLM API URL 禁止内嵌凭据".to_string());
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "无效的 LLM API URL: 缺少主机名".to_string())?
+        .to_string();
+    let port = parsed
+        .port_or_known_default()
+        .ok_or_else(|| "无效的 LLM API URL: 无法解析端口".to_string())?;
+
+    let mut builder = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(timeout_secs))
+        .redirect(reqwest::redirect::Policy::none());
+
+    // Fail-closed DNS / IP check to prevent SSRF & DNS Rebinding
+    let trimmed_host = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip_lit) = trimmed_host.parse::<IpAddr>() {
+        if is_disallowed_llm_ip(ip_lit) {
+            return Err(format!(
+                "安全拦截 (SSRF 防护): 禁止请求内网/链路本地/元数据地址 ({ip_lit})"
+            ));
+        }
+        if scheme == "http" && !ip_lit.is_loopback() {
+            return Err("安全拦截: 非本机回环 LLM 接口必须使用 https:// 加密传输".to_string());
+        }
+    } else {
+        let lower_host = host.to_ascii_lowercase();
+        if lower_host == "metadata.google.internal" || lower_host.ends_with(".internal") {
+            return Err("安全拦截 (SSRF 防护): 禁止访问云元数据内部域名".to_string());
+        }
+        let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
+            .await
+            .map_err(|e| format!("安全拦截: LLM 域名 DNS 解析失败 (Fail-Closed): {e}"))?
+            .collect();
+        if addrs.is_empty() {
+            return Err("安全拦截: LLM 域名未返回有效 IP 地址".to_string());
+        }
+        for sa in &addrs {
+            if is_disallowed_llm_ip(sa.ip()) {
+                return Err(format!(
+                    "安全拦截 (SSRF 防护): 域名 {host} 解析到受限内网/元数据地址 ({})",
+                    sa.ip()
+                ));
+            }
+            if scheme == "http" && !sa.ip().is_loopback() {
+                return Err("安全拦截: 远程 LLM 域名必须使用 https:// 加密传输".to_string());
+            }
+        }
+        builder = builder.resolve(&host, addrs[0]);
+    }
+
+    let client = builder
+        .build()
+        .map_err(|e| format!("HTTP Client 构造失败: {e}"))?;
+    Ok((client, parsed))
 }
 
 #[derive(Deserialize)]
@@ -1563,13 +1999,12 @@ async fn agent_models_handler(
         format!("{}/models", api_url.trim_end_matches('/'))
     };
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("HTTP Client 构造失败: {e}")))?;
+    let (client, safe_url) = build_safe_llm_client(&endpoint, 12)
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
 
     match client
-        .get(&endpoint)
+        .get(safe_url)
         .header("Authorization", format!("Bearer {api_key}"))
         .send()
         .await
@@ -1595,15 +2030,50 @@ async fn agent_models_handler(
 
 async fn call_linux_bridge(payload: &serde_json::Value) -> Result<serde_json::Value, String> {
     let py_script = PathBuf::from("scripts").join("linux_bridge.py");
-    let payload_str = serde_json::to_string(payload).map_err(|e| e.to_string())?;
+    let payload_bytes = serde_json::to_vec(payload).map_err(|e| e.to_string())?;
 
-    let output = tokio::process::Command::new("python")
-        .arg(&py_script)
-        .arg("--json")
-        .arg(&payload_str)
-        .output()
+    let py_bins: &[&str] = if cfg!(windows) {
+        &["python", "py"]
+    } else {
+        &["python3", "python"]
+    };
+
+    let mut child_opt = None;
+    let mut last_err = String::new();
+    for bin in py_bins {
+        let mut cmd = tokio::process::Command::new(bin);
+        cmd.arg(&py_script)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(windows)]
+        {
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        match cmd.spawn() {
+            Ok(c) => {
+                child_opt = Some(c);
+                break;
+            }
+            Err(e) => last_err = e.to_string(),
+        }
+    }
+
+    let mut child = child_opt.ok_or_else(|| format!("启动 python linux_bridge.py 失败: {last_err}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(&payload_bytes)
+            .await
+            .map_err(|e| format!("向 linux_bridge.py 写入管道失败: {e}"))?;
+        let _ = stdin.flush().await;
+        drop(stdin);
+    }
+
+    let output = child
+        .wait_with_output()
         .await
-        .map_err(|e| format!("启动 python linux_bridge.py 失败: {e}"))?;
+        .map_err(|e| format!("等待 linux_bridge.py 结束失败: {e}"))?;
 
     let stdout_str = String::from_utf8_lossy(&output.stdout);
     if let Ok(val) = serde_json::from_str::<serde_json::Value>(&stdout_str) {
@@ -1674,12 +2144,36 @@ async fn remote_exec_multiwfn_handler(
     }
 }
 
+fn strip_remote_server_secrets(mut val: serde_json::Value) -> serde_json::Value {
+    if let Some(servers) = val.get_mut("servers").and_then(|s| s.as_array_mut()) {
+        for srv in servers {
+            if let Some(obj) = srv.as_object_mut() {
+                obj.remove("password");
+                obj.remove("key_data");
+            }
+        }
+    }
+    if let Some(obj) = val.as_object_mut() {
+        obj.remove("password");
+        obj.remove("key_data");
+    }
+    val
+}
+
+fn remote_config_path() -> PathBuf {
+    PathBuf::from("config").join("remote_servers.json")
+}
+
+fn custom_templates_path() -> PathBuf {
+    PathBuf::from("config").join("custom_templates.json")
+}
+
 async fn remote_config_get_handler() -> impl IntoResponse {
-    let p = PathBuf::from("remote_servers.json");
+    let p = remote_config_path();
     if p.exists() {
         if let Ok(content) = fs::read_to_string(&p) {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                return Json(val);
+                return Json(strip_remote_server_secrets(val));
             }
         }
     }
@@ -1690,20 +2184,20 @@ async fn remote_config_get_handler() -> impl IntoResponse {
                 "name": "本地 WSL2 Ubuntu (原生极速)",
                 "host": "wsl",
                 "port": 0,
-                "username": "administrator",
-                "remote_work_dir": "/home/administrator/work/mwfn_cm5_test",
-                "remote_multiwfn_path": "/home/administrator/opt/Multiwfn/bin/Multiwfn",
+                "username": "ubuntu",
+                "remote_work_dir": "~/work",
+                "remote_multiwfn_path": "Multiwfn",
                 "is_wsl": true,
                 "distro": "Ubuntu"
             },
             {
                 "id": "cluster-1",
                 "name": "超算/课题组 Linux 计算节点",
-                "host": "192.168.1.100",
+                "host": "cluster.example.edu",
                 "port": 22,
                 "username": "calc",
-                "remote_work_dir": "/home/calc/jobs",
-                "remote_multiwfn_path": "/home/calc/bin/Multiwfn",
+                "remote_work_dir": "~/jobs",
+                "remote_multiwfn_path": "Multiwfn",
                 "is_wsl": false
             }
         ]
@@ -1713,8 +2207,13 @@ async fn remote_config_get_handler() -> impl IntoResponse {
 async fn remote_config_save_handler(
     Json(req): Json<serde_json::Value>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
-    let p = PathBuf::from("remote_servers.json");
-    let content = serde_json::to_string_pretty(&req)
+    let p = remote_config_path();
+    if let Some(parent) = p.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("创建配置目录失败: {e}")))?;
+    }
+    let clean = strip_remote_server_secrets(req);
+    let content = serde_json::to_string_pretty(&clean)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
     fs::write(&p, content)
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("保存配置失败: {e}")))?;
@@ -1722,7 +2221,7 @@ async fn remote_config_save_handler(
 }
 
 async fn custom_templates_get_handler() -> impl IntoResponse {
-    let p = PathBuf::from("custom_templates.json");
+    let p = custom_templates_path();
     if p.exists() {
         if let Ok(content) = fs::read_to_string(&p) {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
@@ -1736,7 +2235,11 @@ async fn custom_templates_get_handler() -> impl IntoResponse {
 async fn custom_templates_save_handler(
     Json(req): Json<serde_json::Value>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
-    let p = PathBuf::from("custom_templates.json");
+    let p = custom_templates_path();
+    if let Some(parent) = p.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("创建配置目录失败: {e}")))?;
+    }
     let content = serde_json::to_string_pretty(&req)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
     fs::write(&p, content)
@@ -1911,11 +2414,6 @@ async fn agent_chat_handler(
         serde_json::Value::String(user_msg)
     };
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(60))
-        .build()
-        .unwrap();
-
     let mut payload_map = serde_json::Map::new();
     payload_map.insert("model".into(), serde_json::json!(model));
     payload_map.insert(
@@ -1944,34 +2442,39 @@ async fn agent_chat_handler(
         format!("{}/chat/completions", api_url.trim_end_matches('/'))
     };
 
-    let (report_content, reasoning_trace) = match client
-        .post(&endpoint)
-        .header("Authorization", format!("Bearer {api_key}"))
-        .header("Content-Type", "application/json")
-        .json(&llm_payload)
-        .send()
-        .await
-    {
-        Ok(resp) => {
-            if resp.status().is_success() {
-                if let Ok(json_body) = resp.json::<serde_json::Value>().await {
-                    let c = json_body["choices"][0]["message"]["content"]
-                        .as_str()
-                        .unwrap_or("")
-                        .to_string();
-                    let r = json_body["choices"][0]["message"]["reasoning_content"]
-                        .as_str()
-                        .unwrap_or("")
-                        .to_string();
-                    (c, r)
+    let (report_content, reasoning_trace) = match build_safe_llm_client(&endpoint, 60).await {
+        Ok((client, safe_url)) => match client
+            .post(safe_url)
+            .header("Authorization", format!("Bearer {api_key}"))
+            .header("Content-Type", "application/json")
+            .json(&llm_payload)
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                if resp.status().is_success() {
+                    if let Ok(json_body) = resp.json::<serde_json::Value>().await {
+                        let c = json_body["choices"][0]["message"]["content"]
+                            .as_str()
+                            .unwrap_or("")
+                            .to_string();
+                        let r = json_body["choices"][0]["message"]["reasoning_content"]
+                            .as_str()
+                            .unwrap_or("")
+                            .to_string();
+                        (c, r)
+                    } else {
+                        (String::new(), String::new())
+                    }
                 } else {
                     (String::new(), String::new())
                 }
-            } else {
-                (String::new(), String::new())
             }
+            Err(_) => (String::new(), String::new()),
+        },
+        Err(ssrf_err) => {
+            return Err(err_resp(StatusCode::BAD_REQUEST, ssrf_err));
         }
-        Err(_) => (String::new(), String::new()),
     };
 
     if !reasoning_trace.is_empty() {
@@ -2086,22 +2589,49 @@ async fn main() {
     info!("Multiwfn 路径: {:?}", cfg.multiwfn_path);
     info!("示例目录: {:?}", cfg.examples_dir);
 
+    let session_token = Arc::new(format!(
+        "{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    ));
     let engine = Arc::new(MultiwfnEngine::new(cfg));
-    let state = AppState { engine };
+    let state = AppState {
+        engine,
+        session_token,
+        port,
+    };
+
+    let allowed_origins = [
+        format!("http://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
+        "http://127.0.0.1:5173".to_string(),
+        "http://localhost:5173".to_string(),
+    ]
+    .into_iter()
+    .filter_map(|o| HeaderValue::from_str(&o).ok())
+    .collect::<Vec<_>>();
 
     let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+        .allow_origin(AllowOrigin::list(allowed_origins))
+        .allow_methods([Method::GET, Method::POST, Method::DELETE, Method::OPTIONS])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            header::AUTHORIZATION,
+            header::HeaderName::from_static("x-wavecraft-token"),
+        ]);
 
     let api_routes = Router::new()
         .route("/health", get(health_handler))
+        .route("/session", get(session_handler))
         .route("/config", get(get_config_handler).post(update_config_handler))
         .route("/examples", get(examples_handler))
         .route("/menu-catalog", get(menu_catalog_handler))
         .route("/tasks", get(list_tasks_handler).delete(clear_tasks_handler))
-        .route("/upload", post(upload_handler))
-        .route("/dialog/open-file", get(dialog_open_file_handler).post(dialog_open_file_handler))
+        .route(
+            "/upload",
+            post(upload_handler).layer(DefaultBodyLimit::max(1024 * 1024 * 1024)),
+        )
+        .route("/dialog/open-file", post(dialog_open_file_handler))
         .route("/inspect", post(inspect_handler))
         .route("/charges", post(charges_handler))
         .route("/charges/compare", post(charges_compare_handler))
@@ -2123,7 +2653,7 @@ async fn main() {
         .route("/multipole", post(multipole_handler))
         .route("/planarity", post(planarity_handler))
         .route("/esp-surface", post(esp_surface_handler))
-        .route("/workflow/zmy-batch", post(zmy_batch_workflow_handler))
+        .route("/workflow/osc-batch", post(batch_workflow_handler))
         .route("/export", post(export_handler))
         .route("/export-save", post(export_save_handler))
         .route("/sobko/search", post(sobko_search_handler))
@@ -2137,12 +2667,15 @@ async fn main() {
         .route("/remote/config", get(remote_config_get_handler).post(remote_config_save_handler))
         .route("/menu/custom-templates", get(custom_templates_get_handler).post(custom_templates_save_handler))
         .route("/execute-raw", post(execute_raw_handler))
-        .route("/download", get(download_handler));
+        .route("/download", get(download_handler))
+        .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            api_security_middleware,
+        ));
 
-    let api_routes = api_routes.layer(DefaultBodyLimit::max(1024 * 1024 * 1024));
     let mut app = Router::new()
         .nest("/api", api_routes)
-        .layer(DefaultBodyLimit::max(1024 * 1024 * 1024))
         .with_state(state);
 
     if let Some(dist_dir) = find_frontend_dist() {
@@ -2174,4 +2707,144 @@ async fn main() {
     axum::serve(listener, app)
         .await
         .expect("WaveCraft HTTP 服务运行失败");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_local_host_and_origin_guards() {
+        assert!(is_allowed_local_host("127.0.0.1:18420"));
+        assert!(is_allowed_local_host("localhost:18420"));
+        assert!(is_allowed_local_host("[::1]:18420"));
+        assert!(is_allowed_local_host("127.0.0.1"));
+        assert!(!is_allowed_local_host("evil-rebind.example.com:18420"));
+        assert!(!is_allowed_local_host(&format!(
+            "{}:18420",
+            IpAddr::from([192, 168, 1, 50])
+        )));
+
+        assert!(is_allowed_local_origin("http://127.0.0.1:18420", 18420));
+        assert!(is_allowed_local_origin("http://localhost:5173", 18420));
+        assert!(!is_allowed_local_origin("null", 18420));
+        assert!(!is_allowed_local_origin("file://", 18420));
+        assert!(!is_allowed_local_origin("https://evil.example", 18420));
+    }
+
+    #[test]
+    fn test_multiwfn_executable_allowlist_blocks_arbitrary_shells() {
+        let tmp = env::temp_dir().join(format!("wavecraft_exec_guard_{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&tmp).unwrap();
+        let fake_shell = tmp.join("powershell.exe");
+        let valid_mwfn = tmp.join("Multiwfn_noGUI.exe");
+        fs::write(&fake_shell, b"fake").unwrap();
+        fs::write(&valid_mwfn, b"mwfn").unwrap();
+
+        assert!(validate_multiwfn_executable(fake_shell.to_str().unwrap()).is_err());
+        assert!(validate_multiwfn_executable(valid_mwfn.to_str().unwrap()).is_ok());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_download_sandbox_and_export_path_traversal_guards() {
+        let tmp = env::temp_dir().join(format!("wavecraft_dl_guard_{}", Uuid::new_v4().simple()));
+        let work_root = tmp.join("workspace_runs");
+        let outside = tmp.join("secret_outside.txt");
+        fs::create_dir_all(&work_root).unwrap();
+        let inside = work_root.join("wavecraft_export.xyz");
+        fs::write(&inside, b"1\nH\nH 0 0 0\n").unwrap();
+        fs::write(&outside, b"TOP_SECRET").unwrap();
+
+        assert!(verify_download_within_workdir(
+            work_root.to_str().unwrap(),
+            inside.to_str().unwrap()
+        )
+        .is_ok());
+        assert_eq!(
+            verify_download_within_workdir(
+                work_root.to_str().unwrap(),
+                outside.to_str().unwrap()
+            )
+            .unwrap_err(),
+            StatusCode::FORBIDDEN
+        );
+
+        assert!(sanitize_report_filename("benzene_report.md").is_ok());
+        assert!(sanitize_report_filename("../escape.md").is_err());
+        assert!(sanitize_report_filename("sub/escape.html").is_err());
+        assert!(sanitize_report_filename("payload.bat").is_err());
+
+        assert!(validate_export_target_dir(Path::new("./wavecraft_exports")).is_ok());
+        assert!(validate_export_target_dir(Path::new("../outside")).is_err());
+        assert!(validate_export_target_dir(Path::new("/home/user/.ssh")).is_err());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn test_llm_ssrf_and_server_key_isolation() {
+        // 1. Metadata & LAN IPs blocked; loopback allowed for local LLM proxy
+        assert!(is_disallowed_llm_ip(IpAddr::from([169, 254, 169, 254])));
+        assert!(is_disallowed_llm_ip(IpAddr::from([10, 0, 0, 5])));
+        assert!(is_disallowed_llm_ip(IpAddr::from([192, 168, 1, 1])));
+        assert!(is_disallowed_llm_ip(IpAddr::from([0, 0, 0, 0])));
+        assert!(!is_disallowed_llm_ip(IpAddr::from([127, 0, 0, 1])));
+
+        assert!(build_safe_llm_client("http://169.254.169.254/latest/meta-data/", 5)
+            .await
+            .is_err());
+        assert!(build_safe_llm_client("file:///etc/passwd", 5).await.is_err());
+        assert!(build_safe_llm_client("http://invalid.nonexistent.internal/v1/models", 5)
+            .await
+            .is_err());
+        assert!(build_safe_llm_client("http://127.0.0.1:8045/v1/models", 5)
+            .await
+            .is_ok());
+
+        // 2. Custom api_url must NEVER receive fallback server env API key
+        let cfg_file = env::temp_dir().join(format!("wc_llm_cfg_{}.json", Uuid::new_v4().simple()));
+        fs::write(
+            &cfg_file,
+            r#"{"base_url":"http://127.0.0.1:8045/v1","api_key":"server-secret-token"}"#,
+        )
+        .unwrap();
+        env::set_var("WAVECRAFT_LLM_CONFIG", &cfg_file);
+
+        let (_, same_key, _) = resolve_llm_defaults(None, None, None);
+        assert_eq!(same_key, "server-secret-token");
+
+        let (_, custom_url_key, _) =
+            resolve_llm_defaults(Some("https://attacker.example/v1"), None, None);
+        assert_eq!(custom_url_key, "");
+
+        env::remove_var("WAVECRAFT_LLM_CONFIG");
+        let _ = fs::remove_file(&cfg_file);
+    }
+
+    #[test]
+    fn test_remote_config_strips_passwords_and_keys() {
+        let raw = serde_json::json!({
+            "servers": [
+                {
+                    "id": "s1",
+                    "host": "cluster.example.edu",
+                    "password": "super_secret_password",
+                    "key_data": "mock_private_key_blob"
+                }
+            ]
+        });
+        let clean = strip_remote_server_secrets(raw);
+        let s0 = &clean["servers"][0];
+        assert!(s0.get("password").is_none());
+        assert!(s0.get("key_data").is_none());
+        assert_eq!(s0["host"], "cluster.example.edu");
+    }
+
+    #[test]
+    fn test_strip_matching_outer_quotes_preserves_5prime_filenames() {
+        assert_eq!(strip_matching_outer_quotes("5'-GMP.fchk"), "5'-GMP.fchk");
+        assert_eq!(strip_matching_outer_quotes("\"5'-GMP.fchk\""), "5'-GMP.fchk");
+    }
 }

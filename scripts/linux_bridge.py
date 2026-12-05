@@ -8,12 +8,14 @@ and native local WSL2 environments running Multiwfn.
 
 import sys
 import os
+import re
 import json
 import time
+import shlex
 import shutil
 import fnmatch
 import subprocess
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Sequence
 
 QUANTUM_EXTENSIONS = {
     ".fchk", ".chk", ".log", ".out", ".cub", ".cube", ".wfn", ".wfx",
@@ -26,11 +28,18 @@ def is_wsl_mode(config: Dict[str, Any]) -> bool:
     return bool(config.get("is_wsl")) or host in ("wsl", "localhost-wsl", "wsl-ubuntu", "wsl2")
 
 
+_DISTRO_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
 def get_wsl_distro(config: Dict[str, Any]) -> str:
-    return config.get("distro", "").strip() or config.get("wsl_distro", "").strip() or "Ubuntu"
+    distro = config.get("distro", "").strip() or config.get("wsl_distro", "").strip() or "Ubuntu"
+    if not _DISTRO_RE.match(distro) or distro.startswith("-"):
+        raise ValueError(f"非法 WSL 发行版名称: {distro}")
+    return distro
 
 
 def to_wsl_unc_path(linux_path: str, distro: str = "Ubuntu") -> str:
+    distro = get_wsl_distro({"distro": distro})
     clean = linux_path.replace("\\", "/").strip()
     if clean.startswith("/"):
         clean = clean[1:]
@@ -43,8 +52,22 @@ def to_wsl_unc_path(linux_path: str, distro: str = "Ubuntu") -> str:
     return unc1
 
 
+def run_wsl_argv(argv: Sequence[str], distro: str = "Ubuntu", timeout: int = 60, input_bytes: bytes = None):
+    distro = get_wsl_distro({"distro": distro})
+    args = ["wsl", "-d", distro, "--", *argv]
+    p = subprocess.Popen(
+        args,
+        stdin=subprocess.PIPE if input_bytes is not None else None,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    out, err = p.communicate(input=input_bytes, timeout=timeout)
+    return p.returncode, out, err
+
+
 def run_wsl_command(cmd: str, distro: str = "Ubuntu", timeout: int = 60, input_data: str = None):
-    args = ["wsl", "-d", distro, "bash", "-c", cmd]
+    distro = get_wsl_distro({"distro": distro})
+    args = ["wsl", "-d", distro, "--", "bash", "-c", cmd]
     p = subprocess.Popen(
         args,
         stdin=subprocess.PIPE if input_data is not None else None,
@@ -76,7 +99,17 @@ def create_ssh_client(config: Dict[str, Any]):
         raise ValueError("必须提供 host 与 username")
 
     client = paramiko.SSHClient()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    client.load_system_host_keys()
+    known_hosts = os.path.expanduser("~/.ssh/known_hosts")
+    if os.path.isfile(known_hosts):
+        try:
+            client.load_host_keys(known_hosts)
+        except Exception:
+            pass
+    if bool(config.get("trust_host_key")):
+        client.set_missing_host_key_policy(paramiko.WarningPolicy())
+    else:
+        client.set_missing_host_key_policy(paramiko.RejectPolicy())
 
     connect_kwargs = {
         "hostname": host,
@@ -107,8 +140,8 @@ def handle_test(payload: Dict[str, Any]) -> Dict[str, Any]:
         distro = get_wsl_distro(payload)
         test_cmd = (
             "uname -a; echo '---'; "
-            "which Multiwfn 2>/dev/null || which multiwfn 2>/dev/null || "
-            "(test -x /home/administrator/opt/Multiwfn/bin/Multiwfn && echo '/home/administrator/opt/Multiwfn/bin/Multiwfn') || true; "
+            "command -v Multiwfn 2>/dev/null || command -v Multiwfn_noGUI 2>/dev/null || command -v multiwfn 2>/dev/null || "
+            "(test -x \"$HOME/opt/Multiwfn/bin/Multiwfn\" && printf '%s\\n' \"$HOME/opt/Multiwfn/bin/Multiwfn\") || true; "
             "echo '---'; "
             "lscpu 2>/dev/null | grep 'Model name' | head -n 1 || true"
         )
@@ -126,7 +159,7 @@ def handle_test(payload: Dict[str, Any]) -> Dict[str, Any]:
             "message": f"本地 WSL2 ({distro}) 原生连接成功",
             "uname": uname,
             "cpu_model": cpu_model,
-            "remote_multiwfn_path": multiwfn_path if multiwfn_path else "/home/administrator/opt/Multiwfn/bin/Multiwfn",
+            "remote_multiwfn_path": multiwfn_path if multiwfn_path else "Multiwfn",
             "is_wsl": True,
             "distro": distro,
         }
@@ -202,14 +235,14 @@ def handle_list_files(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "is_wsl": True,
             }
 
-        # Fallback via wsl ls command
-        code, out, err = run_wsl_command(f"ls -la '{remote_dir}'", distro=distro)
+        # Fallback via wsl ls argv (no shell interpolation)
+        code, out_bytes, _err_bytes = run_wsl_argv(["ls", "-la", "--", remote_dir], distro=distro)
         return {
             "ok": code == 0,
             "current_dir": remote_dir,
             "count": 0,
             "files": [],
-            "raw_output": out,
+            "raw_output": out_bytes.decode("utf-8", errors="replace"),
             "is_wsl": True,
         }
 
@@ -267,19 +300,25 @@ def handle_fetch_file(payload: Dict[str, Any]) -> Dict[str, Any]:
     remote_path = payload.get("remote_path", "").strip()
     local_dir = payload.get("local_dir", "").strip() or "./uploads"
 
-    if not remote_path:
-        raise ValueError("必须提供 remote_path")
+    if not remote_path or "\x00" in remote_path:
+        raise ValueError("必须提供合法的 remote_path")
 
-    os.makedirs(local_dir, exist_ok=True)
-    filename = os.path.basename(remote_path)
-    local_path = os.path.abspath(os.path.join(local_dir, filename))
+    abs_local_dir = os.path.abspath(local_dir)
+    os.makedirs(abs_local_dir, exist_ok=True)
+    raw_name = os.path.basename(remote_path.rstrip("/\\"))
+    if not raw_name or raw_name in (".", "..") or "/" in raw_name or "\\" in raw_name or ":" in raw_name:
+        raise ValueError(f"非法的远端文件名: {remote_path}")
+    filename = raw_name
+    local_path = os.path.abspath(os.path.join(abs_local_dir, filename))
+    if os.path.commonpath([abs_local_dir, local_path]) != abs_local_dir:
+        raise ValueError("安全拦截: 本地保存路径越界")
 
     start_t = time.time()
 
     if is_wsl_mode(payload):
         distro = get_wsl_distro(payload)
         unc_path = to_wsl_unc_path(remote_path, distro=distro)
-        if os.path.exists(unc_path):
+        if os.path.exists(unc_path) and os.path.isfile(unc_path):
             shutil.copyfile(unc_path, local_path)
             duration = time.time() - start_t
             file_size = os.path.getsize(local_path)
@@ -292,11 +331,11 @@ def handle_fetch_file(payload: Dict[str, Any]) -> Dict[str, Any]:
                 "duration_seconds": round(duration, 3),
                 "message": f"成功从 WSL2 读取文件 {filename} ({round(file_size / 1024 / 1024, 2)} MB)",
             }
-        # Fallback to wsl cat or cp
-        code, out, err = run_wsl_command(f"cat '{remote_path}'", distro=distro)
+        # Fallback to binary wsl cat argv (no shell interpolation, preserves binary/GBK bytes)
+        code, out_bytes, _err_bytes = run_wsl_argv(["cat", "--", remote_path], distro=distro)
         if code == 0:
             with open(local_path, "wb") as f:
-                f.write(out.encode("utf-8", errors="replace"))
+                f.write(out_bytes)
             duration = time.time() - start_t
             file_size = os.path.getsize(local_path)
             return {
@@ -341,7 +380,7 @@ def handle_exec_cmd(payload: Dict[str, Any]) -> Dict[str, Any]:
     if not cmd:
         raise ValueError("必须提供 command")
 
-    full_cmd = f"cd '{work_dir}' && {cmd}" if work_dir else cmd
+    full_cmd = f"cd -- {shlex.quote(work_dir)} && {cmd}" if work_dir else cmd
 
     if is_wsl_mode(payload):
         distro = get_wsl_distro(payload)
@@ -384,13 +423,17 @@ def handle_exec_multiwfn(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     cmd_stream = "\n".join(commands) + "\n" if commands else ""
 
+    safe_dir = shlex.quote(work_dir)
+    safe_bin = shlex.quote(multiwfn_bin)
+    safe_file = shlex.quote(remote_file)
+    remote_cmd = (
+        f"cd -- {safe_dir} && "
+        f"export OMP_NUM_THREADS=$(nproc 2>/dev/null || echo 4); "
+        f"exec {safe_bin} {safe_file}"
+    )
+
     if is_wsl_mode(payload):
         distro = get_wsl_distro(payload)
-        remote_cmd = (
-            f"cd '{work_dir}' && "
-            f"export OMP_NUM_THREADS=$(nproc 2>/dev/null || echo 4); "
-            f"'{multiwfn_bin}' '{remote_file}'"
-        )
         code, out_text, err_text = run_wsl_command(
             remote_cmd, distro=distro, timeout=timeout, input_data=cmd_stream
         )
@@ -405,7 +448,6 @@ def handle_exec_multiwfn(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     client = create_ssh_client(payload)
     try:
-        remote_cmd = f"cd {work_dir} && export OMP_NUM_THREADS=$(nproc 2>/dev/null || echo 4); {multiwfn_bin} {remote_file}"
         stdin, stdout, stderr = client.exec_command(remote_cmd, timeout=timeout)
 
         if cmd_stream:

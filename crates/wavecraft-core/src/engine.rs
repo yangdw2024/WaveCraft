@@ -77,6 +77,17 @@ pub struct MultiwfnEngine {
     pub cube_cache: RwLock<HashMap<String, Arc<CubeData>>>,
 }
 
+fn strip_matching_quotes(s: &str) -> &str {
+    let t = s.trim();
+    if t.len() >= 2
+        && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')))
+    {
+        t[1..t.len() - 1].trim()
+    } else {
+        t
+    }
+}
+
 impl MultiwfnEngine {
     pub fn new(config: WaveCraftConfig) -> Self {
         Self {
@@ -126,7 +137,7 @@ impl MultiwfnEngine {
     }
 
     pub async fn inspect_molecule(&self, file_path: &str) -> Result<MoleculeInspection, String> {
-        let clean_path = file_path.trim().trim_matches('"').trim_matches('\'').trim();
+        let clean_path = strip_matching_quotes(file_path);
         let clean_path = clean_path.strip_prefix(r"\\?\").unwrap_or(clean_path);
         let path = Path::new(clean_path);
         if !path.exists() {
@@ -220,7 +231,7 @@ impl MultiwfnEngine {
         task_name: &str,
         timeout_secs: u64,
     ) -> Result<CalculationResult, String> {
-        let clean_input = input_file.trim().trim_matches('"').trim_matches('\'').trim();
+        let clean_input = strip_matching_quotes(input_file);
         let clean_input = clean_input.strip_prefix(r"\\?\").unwrap_or(clean_input);
         let cfg = self.config.read().await.clone();
         let mwfn_path = cfg

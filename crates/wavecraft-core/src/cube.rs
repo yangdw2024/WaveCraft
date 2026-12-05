@@ -1,3 +1,4 @@
+use encoding_rs::GBK;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
@@ -5,6 +6,8 @@ use std::path::Path;
 pub const BOHR_TO_ANGSTROM: f64 = 0.529_177_210_903;
 pub const HARTREE_TO_KCAL: f64 = 627.509_474_063_1;
 pub const HARTREE_TO_EV: f64 = 27.211_386_245_988;
+pub const MAX_CUBE_ATOMS: usize = 200_000;
+pub const MAX_CUBE_VOXELS: usize = 32_000_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CubeAtom {
@@ -247,11 +250,31 @@ fn parse_cube_float(tok: &str) -> Option<f64> {
     None
 }
 
+fn finite_or(val: f64, fallback: f64) -> f64 {
+    if val.is_finite() {
+        val
+    } else {
+        fallback
+    }
+}
+
 impl CubeData {
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self, String> {
-        let content = fs::read_to_string(path.as_ref())
-            .map_err(|e| format!("无法读取 Cube 文件: {e}"))?;
-        Self::parse(&content)
+        let p = path.as_ref();
+        let meta = fs::metadata(p).map_err(|e| format!("无法访问 Cube 文件: {e}"))?;
+        if !meta.is_file() {
+            return Err("指定的 Cube 路径不是普通文件".to_string());
+        }
+        if meta.len() > 1024 * 1024 * 1024 {
+            return Err("Cube 文件体积超过 1 GB 内存解析上限".to_string());
+        }
+        let bytes = fs::read(p).map_err(|e| format!("无法读取 Cube 文件: {e}"))?;
+        if let Ok(utf8_str) = std::str::from_utf8(&bytes) {
+            Self::parse(utf8_str)
+        } else {
+            let (cow, _, _) = GBK.decode(&bytes);
+            Self::parse(&cow)
+        }
     }
 
     pub fn parse(content: &str) -> Result<Self, String> {
@@ -266,12 +289,18 @@ impl CubeData {
         }
         let natoms_raw: i64 = p3[0].parse().map_err(|_| "Cube 原子数无效")?;
         let has_mo_header = natoms_raw < 0;
-        let natoms = natoms_raw.unsigned_abs() as usize;
+        let natoms_u64 = natoms_raw.unsigned_abs();
+        if natoms_u64 > MAX_CUBE_ATOMS as u64 {
+            return Err(format!(
+                "Cube 原子数 ({natoms_u64}) 超过安全上限 ({MAX_CUBE_ATOMS})"
+            ));
+        }
+        let natoms = natoms_u64 as usize;
 
         let mut origin_raw = [
-            parse_cube_float(p3[1]).unwrap_or(0.0),
-            parse_cube_float(p3[2]).unwrap_or(0.0),
-            parse_cube_float(p3[3]).unwrap_or(0.0),
+            finite_or(parse_cube_float(p3[1]).unwrap_or(0.0), 0.0),
+            finite_or(parse_cube_float(p3[2]).unwrap_or(0.0), 0.0),
+            finite_or(parse_cube_float(p3[3]).unwrap_or(0.0), 0.0),
         ];
 
         let mut dims = [0usize; 3];
@@ -289,17 +318,32 @@ impl CubeData {
             if i == 0 && axis_in_angstrom {
                 origin_in_angstrom = true;
             }
-            dims[i] = n_raw.unsigned_abs() as usize;
+            let dim_u64 = n_raw.unsigned_abs();
+            let dim_usize = usize::try_from(dim_u64).map_err(|_| "Cube 网格维数溢出")?;
+            dims[i] = dim_usize;
             let axis_scale = if axis_in_angstrom {
                 1.0
             } else {
                 BOHR_TO_ANGSTROM
             };
             axes[i] = [
-                parse_cube_float(parts[1]).unwrap_or(0.0) * axis_scale,
-                parse_cube_float(parts[2]).unwrap_or(0.0) * axis_scale,
-                parse_cube_float(parts[3]).unwrap_or(0.0) * axis_scale,
+                finite_or(parse_cube_float(parts[1]).unwrap_or(0.0) * axis_scale, 0.0),
+                finite_or(parse_cube_float(parts[2]).unwrap_or(0.0) * axis_scale, 0.0),
+                finite_or(parse_cube_float(parts[3]).unwrap_or(0.0) * axis_scale, 0.0),
             ];
+        }
+
+        let expected = dims[0]
+            .checked_mul(dims[1])
+            .and_then(|xy| xy.checked_mul(dims[2]))
+            .ok_or("Cube 网格总维数整数溢出")?;
+        if expected == 0 {
+            return Err("Cube 网格尺寸不能为 0".to_string());
+        }
+        if expected > MAX_CUBE_VOXELS {
+            return Err(format!(
+                "Cube 网格总点数 ({expected}) 超过安全上限 ({MAX_CUBE_VOXELS})"
+            ));
         }
 
         let origin_scale = if origin_in_angstrom {
@@ -308,10 +352,10 @@ impl CubeData {
             BOHR_TO_ANGSTROM
         };
         for v in &mut origin_raw {
-            *v *= origin_scale;
+            *v = finite_or(*v * origin_scale, 0.0);
         }
 
-        let mut atoms = Vec::with_capacity(natoms);
+        let mut atoms = Vec::with_capacity(natoms.min(4096));
         for idx in 0..natoms {
             let line = lines.next().ok_or("Cube 文件原子坐标行不足")?;
             let parts: Vec<&str> = line.split_whitespace().collect();
@@ -319,10 +363,10 @@ impl CubeData {
                 continue;
             }
             let z: u8 = parts[0].parse::<i64>().unwrap_or(0).clamp(0, 118) as u8;
-            let charge: f64 = parse_cube_float(parts[1]).unwrap_or(z as f64);
-            let x = parse_cube_float(parts[2]).unwrap_or(0.0) * origin_scale;
-            let y = parse_cube_float(parts[3]).unwrap_or(0.0) * origin_scale;
-            let z_coord = parse_cube_float(parts[4]).unwrap_or(0.0) * origin_scale;
+            let charge: f64 = finite_or(parse_cube_float(parts[1]).unwrap_or(z as f64), z as f64);
+            let x = finite_or(parse_cube_float(parts[2]).unwrap_or(0.0) * origin_scale, 0.0);
+            let y = finite_or(parse_cube_float(parts[3]).unwrap_or(0.0) * origin_scale, 0.0);
+            let z_coord = finite_or(parse_cube_float(parts[4]).unwrap_or(0.0) * origin_scale, 0.0);
             atoms.push(CubeAtom {
                 index: idx + 1,
                 atomic_number: z,
@@ -334,34 +378,29 @@ impl CubeData {
             });
         }
 
-        let expected = dims[0] * dims[1] * dims[2];
-        if expected == 0 {
-            return Err("Cube 网格尺寸不能为 0".to_string());
-        }
-
-        let mut remaining_tokens = Vec::with_capacity(expected + 16);
-        for line in lines {
-            for tok in line.split_whitespace() {
-                remaining_tokens.push(tok);
+        let mut token_iter = lines.flat_map(|line| line.split_whitespace());
+        if has_mo_header {
+            if let Some(first_tok) = token_iter.next() {
+                if let Ok(nmo) = first_tok.parse::<usize>() {
+                    for _ in 0..nmo.min(100_000) {
+                        if token_iter.next().is_none() {
+                            break;
+                        }
+                    }
+                }
             }
         }
 
-        let mut token_offset = 0usize;
-        if has_mo_header && !remaining_tokens.is_empty() {
-            if let Ok(nmo) = remaining_tokens[0].parse::<usize>() {
-                token_offset = (1 + nmo).min(remaining_tokens.len());
-            }
-        }
-
-        let mut values = Vec::with_capacity(expected);
+        let mut values = Vec::with_capacity(expected.min(1_048_576));
         let mut min_val = f64::INFINITY;
         let mut max_val = f64::NEG_INFINITY;
 
-        for tok in &remaining_tokens[token_offset..] {
+        for tok in token_iter {
             if values.len() >= expected {
                 break;
             }
-            if let Some(v) = parse_cube_float(tok) {
+            if let Some(raw_v) = parse_cube_float(tok) {
+                let v = finite_or(raw_v, 0.0);
                 if v < min_val {
                     min_val = v;
                 }
@@ -373,9 +412,15 @@ impl CubeData {
         }
 
         if values.len() < expected {
+            if expected > values.len() && 0.0 < min_val {
+                min_val = 0.0;
+            }
+            if expected > values.len() && 0.0 > max_val {
+                max_val = 0.0;
+            }
             values.resize(expected, 0.0);
         }
-        if !min_val.is_finite() {
+        if !min_val.is_finite() || !max_val.is_finite() {
             min_val = 0.0;
             max_val = 0.0;
         }
@@ -702,10 +747,14 @@ impl CubeData {
         color_mode: &str,
         custom_range: Option<[f64; 2]>,
     ) -> DualIsosurfaceResult {
-        let iso = isovalue.abs().max(1e-6);
+        let iso = if isovalue.is_finite() {
+            isovalue.abs().max(1e-6)
+        } else {
+            0.03
+        };
         let effective_range = if color_cube.is_some() {
-            if let Some(r) = custom_range {
-                Some(r)
+            if let Some([lo, hi]) = custom_range.filter(|r| r[0].is_finite() && r[1].is_finite() && r[1] > r[0]) {
+                Some([lo, hi])
             } else if color_mode.eq_ignore_ascii_case("bwr") {
                 Some([-0.04, 0.04])
             } else {

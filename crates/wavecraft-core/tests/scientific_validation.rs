@@ -526,3 +526,80 @@ fn test_cross_platform_multiwfn_directory_detection() {
 
     assert_eq!(detected.as_deref(), Some(dummy_bin.as_path()));
 }
+
+// ============================================================================
+// 5. Malicious / Fuzz Boundary Resilience (Zero Panic & Zero OOM)
+// ============================================================================
+
+#[test]
+fn test_malicious_cube_overflow_oom_and_nan_inf_resilience() {
+    // 1. Integer overflow dimensions must return Err immediately without panic or OOM
+    let overflow_cube = "Overflow\nTest\n1 0.0 0.0 0.0\n10000000 0.1 0.0 0.0\n10000000 0.0 0.1 0.0\n10000000 0.0 0.0 0.1\n6 6.0 0.0 0.0 0.0\n";
+    assert!(CubeData::parse(overflow_cube).is_err());
+
+    // 2. Voxel count exceeding MAX_CUBE_VOXELS (e.g. 2000^3 = 8B voxels) must fail closed in < 5ms
+    let huge_cube = "Huge\nTest\n1 0.0 0.0 0.0\n2000 0.1 0.0 0.0\n2000 0.0 0.1 0.0\n2000 0.0 0.0 0.1\n6 6.0 0.0 0.0 0.0\n";
+    assert!(CubeData::parse(huge_cube).is_err());
+
+    // 3. Huge atom count exceeding MAX_CUBE_ATOMS must fail closed without allocating Vec
+    let huge_atoms = "HugeAtoms\nTest\n9999999 0.0 0.0 0.0\n2 0.1 0.0 0.0\n2 0.0 0.1 0.0\n2 0.0 0.0 0.1\n";
+    assert!(CubeData::parse(huge_atoms).is_err());
+
+    // 4. NaN / Inf / Fortran overflow 1.0D+999 values must sanitize cleanly and serialize to valid JSON
+    let nan_cube = "SanitizedCube\nInfCheck\n1 0.0 0.0 0.0\n2 0.5 0.0 0.0\n2 0.0 0.5 0.0\n2 0.0 0.0 0.5\n6 6.0 0.0 0.0 0.0\nNaN Inf -Inf 1.0D+999 0.25 -0.25 0.0 0.1\n";
+    let parsed = CubeData::parse(nan_cube).expect("NaN/Inf cube should sanitize without failing");
+    assert!(parsed.min_value.is_finite());
+    assert!(parsed.max_value.is_finite());
+    assert!(parsed.values.iter().all(|v| v.is_finite()));
+    let iso = parsed.extract_dual_isosurface(f64::NAN);
+    let json_str = serde_json::to_string(&iso).expect("isosurface must serialize cleanly");
+    assert!(!json_str.contains("NaN"));
+}
+
+#[test]
+fn test_zero_byte_gbk_pdb_multibyte_and_weird_filenames() {
+    let tmp = std::env::temp_dir().join("wavecraft_fuzz_filenames_test");
+    let _ = fs::create_dir_all(&tmp);
+
+    // 1. 0-byte files across formats must never panic
+    for ext in ["fchk", "cube", "pdb", "wfn", "wfx", "xyz", "out"] {
+        let empty_file = tmp.join(format!("empty.{ext}"));
+        fs::write(&empty_file, b"").unwrap();
+        let (atoms, _, orbs) = quick_inspect_file(&empty_file);
+        assert!(atoms.is_empty());
+        assert!(orbs.is_empty());
+    }
+
+    // 2. Weird filenames with spaces, single quotes (5'-GMP), semicolons
+    let weird_fchk = tmp.join("5'-GMP; isomer 1 'test'.fchk");
+    let src_fchk = fixtures_dir().join("01_h2o_rhf_closed.fchk");
+    fs::copy(&src_fchk, &weird_fchk).unwrap();
+    let (atoms, summary, _) = quick_inspect_file(&weird_fchk);
+    assert_eq!(atoms.len(), 3);
+    assert_eq!(summary.formula.as_deref(), Some("H2O"));
+
+    // 3. PDB with multi-byte UTF-8 / GBK Chinese characters at column 30..54 must never panic
+    let tricky_pdb = tmp.join("multibyte_中文残基.pdb");
+    let pdb_content = "ATOM      1  C   中文残基分子测试字符串跨越三十到五十四字节边界   1.234   2.345   3.456  1.00  0.00           C\nEND\n";
+    fs::write(&tricky_pdb, pdb_content.as_bytes()).unwrap();
+    let (_pdb_atoms, _, _) = quick_inspect_file(&tricky_pdb);
+
+    // 4. GBK-encoded .cube file read via CubeData::from_file
+    let gbk_cube = tmp.join("gbk_title.cube");
+    let (gbk_title, _, _) = encoding_rs::GBK.encode("静电势网格_GBK编码测试\n备注行\n");
+    let mut raw_cube = gbk_title.into_owned();
+    raw_cube.extend_from_slice(
+        b"1 0.0 0.0 0.0\n2 0.5 0.0 0.0\n2 0.0 0.5 0.0\n2 0.0 0.0 0.5\n1 1.0 0.0 0.0 0.0\n0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8\n",
+    );
+    fs::write(&gbk_cube, &raw_cube).unwrap();
+    let parsed_gbk_cube = CubeData::from_file(&gbk_cube).expect("GBK cube must parse");
+    assert!(parsed_gbk_cube.title.contains("静电势网格"));
+
+    // 5. parse_fuzzy_lidi with multi-byte characters straddling byte 1500 must not panic
+    let mut fuzzy_out = String::from("Localization index:\n  1(C ): 3.912\n");
+    fuzzy_out.push_str(&"中文填充字符".repeat(200));
+    let fuzzy = wavecraft_core::parser::parse_fuzzy_lidi(&fuzzy_out);
+    assert_eq!(fuzzy.li_entries.len(), 1);
+
+    let _ = fs::remove_dir_all(&tmp);
+}

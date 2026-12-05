@@ -3,13 +3,16 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::BufRead;
+use std::io::{BufRead, Read};
 use std::path::Path;
 
 use crate::cube::{BOHR_TO_ANGSTROM, HARTREE_TO_EV};
 
+const MAX_LINE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_STREAM_ARRAY_ITEMS: usize = 2_000_000;
+
 /// Byte-level streaming line reader that handles both UTF-8 and GBK (Windows Chinese locales)
-/// without silently dropping non-UTF-8 lines.
+/// without silently dropping non-UTF-8 lines, while bounding maximum single-line allocation.
 struct LossyLines<R: BufRead> {
     reader: R,
     buf: Vec<u8>,
@@ -29,7 +32,8 @@ impl<R: BufRead> Iterator for LossyLines<R> {
 
     fn next(&mut self) -> Option<Self::Item> {
         self.buf.clear();
-        match self.reader.read_until(b'\n', &mut self.buf) {
+        let mut limited = (&mut self.reader).take(MAX_LINE_BYTES);
+        match limited.read_until(b'\n', &mut self.buf) {
             Ok(0) | Err(_) => None,
             Ok(_) => {
                 while matches!(self.buf.last(), Some(b'\n' | b'\r')) {
@@ -513,65 +517,116 @@ fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary
         } else if line.starts_with("Virial Ratio ") {
             summary.virial_ratio = line.split_whitespace().last().and_then(|s| s.parse().ok());
         } else if line.starts_with("Atomic numbers ") {
-            let count: usize = line.split_whitespace().last().and_then(|s| s.parse().ok()).unwrap_or(0);
+            let count: usize = line
+                .split_whitespace()
+                .last()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0)
+                .min(MAX_STREAM_ARRAY_ITEMS);
             while atomic_numbers.len() < count {
                 if let Some(l) = lines.next() {
+                    let prev_len = atomic_numbers.len();
                     for tok in l.split_whitespace() {
                         if let Ok(z) = tok.parse::<u8>() {
                             atomic_numbers.push(z);
                         }
+                    }
+                    if atomic_numbers.len() == prev_len {
+                        break;
                     }
                 } else {
                     break;
                 }
             }
         } else if line.starts_with("Nuclear charges ") {
-            let count: usize = line.split_whitespace().last().and_then(|s| s.parse().ok()).unwrap_or(0);
+            let count: usize = line
+                .split_whitespace()
+                .last()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0)
+                .min(MAX_STREAM_ARRAY_ITEMS);
             while nuclear_charges.len() < count {
                 if let Some(l) = lines.next() {
+                    let prev_len = nuclear_charges.len();
                     for tok in l.split_whitespace() {
                         if let Ok(v) = tok.parse::<f64>() {
-                            nuclear_charges.push(v);
+                            if v.is_finite() {
+                                nuclear_charges.push(v);
+                            }
                         }
+                    }
+                    if nuclear_charges.len() == prev_len {
+                        break;
                     }
                 } else {
                     break;
                 }
             }
         } else if line.starts_with("Current cartesian coordinates ") {
-            let count: usize = line.split_whitespace().last().and_then(|s| s.parse().ok()).unwrap_or(0);
+            let count: usize = line
+                .split_whitespace()
+                .last()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0)
+                .min(MAX_STREAM_ARRAY_ITEMS);
             while coords_bohr.len() < count {
                 if let Some(l) = lines.next() {
+                    let prev_len = coords_bohr.len();
                     for tok in l.split_whitespace() {
                         if let Ok(v) = tok.parse::<f64>() {
-                            coords_bohr.push(v);
+                            coords_bohr.push(if v.is_finite() { v } else { 0.0 });
                         }
+                    }
+                    if coords_bohr.len() == prev_len {
+                        break;
                     }
                 } else {
                     break;
                 }
             }
         } else if line.starts_with("Alpha Orbital Energies ") {
-            let count: usize = line.split_whitespace().last().and_then(|s| s.parse().ok()).unwrap_or(0);
+            let count: usize = line
+                .split_whitespace()
+                .last()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0)
+                .min(MAX_STREAM_ARRAY_ITEMS);
             while alpha_energies.len() < count {
                 if let Some(l) = lines.next() {
+                    let prev_len = alpha_energies.len();
                     for tok in l.split_whitespace() {
                         if let Ok(v) = tok.parse::<f64>() {
-                            alpha_energies.push(v);
+                            if v.is_finite() {
+                                alpha_energies.push(v);
+                            }
                         }
+                    }
+                    if alpha_energies.len() == prev_len {
+                        break;
                     }
                 } else {
                     break;
                 }
             }
         } else if line.starts_with("Beta Orbital Energies ") {
-            let count: usize = line.split_whitespace().last().and_then(|s| s.parse().ok()).unwrap_or(0);
+            let count: usize = line
+                .split_whitespace()
+                .last()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0)
+                .min(MAX_STREAM_ARRAY_ITEMS);
             while beta_energies.len() < count {
                 if let Some(l) = lines.next() {
+                    let prev_len = beta_energies.len();
                     for tok in l.split_whitespace() {
                         if let Ok(v) = tok.parse::<f64>() {
-                            beta_energies.push(v);
+                            if v.is_finite() {
+                                beta_energies.push(v);
+                            }
                         }
+                    }
+                    if beta_energies.len() == prev_len {
+                        break;
                     }
                 } else {
                     break;
@@ -700,7 +755,10 @@ fn parse_cube_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary
         return (Vec::new(), summary, Vec::new());
     }
 
-    let n_atoms: usize = parts3[0].parse::<i64>().map(|n| n.unsigned_abs() as usize).unwrap_or(0);
+    let n_atoms: usize = parts3[0]
+        .parse::<i64>()
+        .map(|n| (n.unsigned_abs() as usize).min(200_000))
+        .unwrap_or(0);
     let line4 = lines.next().unwrap_or_default();
     let nx_raw: i64 = line4
         .split_whitespace()
@@ -788,18 +846,41 @@ fn parse_pdb_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary,
 
     for line in LossyLines::new(reader) {
         if line.starts_with("ATOM  ") || line.starts_with("HETATM") {
-            if line.len() >= 54 {
-                let x = line[30..38].trim().parse::<f64>().unwrap_or(0.0);
-                let y = line[38..46].trim().parse::<f64>().unwrap_or(0.0);
-                let z = line[46..54].trim().parse::<f64>().unwrap_or(0.0);
-                let elem = if line.len() >= 78 && !line[76..78].trim().is_empty() {
-                    line[76..78].trim()
+            if let (Some(xs), Some(ys), Some(zs)) =
+                (line.get(30..38), line.get(38..46), line.get(46..54))
+            {
+                let x = xs.trim().parse::<f64>().ok().filter(|v| v.is_finite()).unwrap_or(0.0);
+                let y = ys.trim().parse::<f64>().ok().filter(|v| v.is_finite()).unwrap_or(0.0);
+                let z = zs.trim().parse::<f64>().ok().filter(|v| v.is_finite()).unwrap_or(0.0);
+                let elem = if let Some(es) = line.get(76..78).filter(|s| !s.trim().is_empty()) {
+                    es.trim()
+                } else if let Some(an) = line.get(12..16) {
+                    an.trim().trim_start_matches(|c: char| c.is_ascii_digit())
                 } else {
-                    let atom_name = line[12..16].trim();
-                    atom_name.trim_start_matches(|c: char| c.is_ascii_digit())
+                    "C"
                 };
                 let sym = elem.chars().take(2).collect::<String>();
                 atoms.push(make_atom(atoms.len() + 1, &sym, x, y, z));
+            } else {
+                // Non-ASCII / non-standard column fallback without UTF-8 byte-boundary panic
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                if parts.len() >= 8 {
+                    if let (Ok(x), Ok(y), Ok(z)) = (
+                        parts[5].parse::<f64>(),
+                        parts[6].parse::<f64>(),
+                        parts[7].parse::<f64>(),
+                    ) {
+                        if x.is_finite() && y.is_finite() && z.is_finite() {
+                            let raw_sym = parts.last().copied().unwrap_or(parts[2]);
+                            let clean_sym = raw_sym
+                                .trim_start_matches(|c: char| c.is_ascii_digit())
+                                .chars()
+                                .take(2)
+                                .collect::<String>();
+                            atoms.push(make_atom(atoms.len() + 1, &clean_sym, x, y, z));
+                        }
+                    }
+                }
             }
         } else if (line.starts_with("ENDMDL") || line.starts_with("END   ")) && !atoms.is_empty() {
             break;
@@ -1540,7 +1621,10 @@ pub fn parse_fuzzy_lidi(output: &str) -> FuzzyResult {
     let mut res = FuzzyResult::default();
     if let Some(idx) = output.find("Localization index:") {
         let slice = &output[idx..];
-        let end = slice.find("Total delocalization").unwrap_or(slice.len().min(1500));
+        let mut end = slice.find("Total delocalization").unwrap_or(slice.len().min(1500));
+        while end > 0 && !slice.is_char_boundary(end) {
+            end -= 1;
+        }
         let re = Regex::new(r"(\d+)\(([A-Za-z]+)\s*\):\s*([-+\d.]+)").unwrap();
         for caps in re.captures_iter(&slice[..end]) {
             if let (Ok(i), Ok(v)) = (caps[1].parse::<usize>(), caps[3].parse::<f64>()) {
