@@ -30,6 +30,9 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
   const [showContours, setShowContours] = useState(true);
 
   const [cubeId, setCubeId] = useState<string | null>(null);
+  const [colorCubeId, setColorCubeId] = useState<string | null>(null);
+  const [espMinAu, setEspMinAu] = useState<number>(-0.042);
+  const [espMaxAu, setEspMaxAu] = useState<number>(0.028);
   const [slice, setSlice] = useState<Slice2DData | null>(null);
   const [isosurface, setIsosurface] = useState<DualIsosurfaceResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -74,6 +77,7 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
         plane,
       });
       setCubeId(res.cube_id);
+      setColorCubeId(null);
       setSlice(res.slice_2d);
       setIsosurface(res.isosurface);
       setDurationMs(res.duration_ms);
@@ -84,6 +88,49 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
       setError(e.message || '实空间计算失败');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleComputeEspSurface = async () => {
+    if (!inspection) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.computeEspMappedSurface({
+        file_path: inspection.file_path,
+        grid_quality: gridQuality,
+        isovalue: 0.001,
+        color_min_au: espMinAu,
+        color_max_au: espMaxAu,
+      });
+      setCubeId(res.cube_id);
+      setColorCubeId(res.color_cube_id);
+      setIsovalue(0.001);
+      setSlice(res.slice_2d);
+      setIsosurface(res.isosurface);
+      setColormap('rdbu');
+      setDurationMs(res.duration_ms);
+    } catch (e: any) {
+      setError(e.message || 'ESP 映射表面计算失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleEspRangeUpdate = async (newMin: number, newMax: number) => {
+    setEspMinAu(newMin);
+    setEspMaxAu(newMax);
+    if (!cubeId || !colorCubeId || newMax <= newMin) return;
+    try {
+      const iso = await api.getCubeIsosurface(cubeId, isovalue, {
+        color_cube_id: colorCubeId,
+        color_mode: 'bwr',
+        color_min: newMin,
+        color_max: newMax,
+      });
+      setIsosurface(iso);
+    } catch {
+      // ignore
     }
   };
 
@@ -102,7 +149,18 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
     setIsovalue(val);
     if (!cubeId) return;
     try {
-      const iso = await api.getCubeIsosurface(cubeId, val);
+      const iso = await api.getCubeIsosurface(
+        cubeId,
+        val,
+        colorCubeId
+          ? {
+              color_cube_id: colorCubeId,
+              color_mode: 'bwr',
+              color_min: espMinAu,
+              color_max: espMaxAu,
+            }
+          : undefined
+      );
       setIsosurface(iso);
     } catch {
       // ignore
@@ -184,7 +242,50 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
             <span>{busy ? '正在生成三维网格...' : '计算 2D/3D 实空间场'}</span>
           </button>
+
+          <button
+            disabled={busy || !inspection}
+            onClick={handleComputeEspSurface}
+            className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-500 via-slate-200 to-rose-500 hover:opacity-90 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-md"
+            title="一键计算 ρ=0.001 a.u. 电子密度表面并映射 TotESP (VMD BWR 双单位色标)"
+          >
+            <span>ESP 映射表面 (BWR)</span>
+          </button>
         </div>
+
+        {/* ESP Dual-Unit BWR Range Controls */}
+        {colorCubeId && (
+          <div className="w-full pt-2 mt-1 border-t border-slate-800/80 flex flex-wrap items-center gap-2 text-[11px] font-mono text-slate-300">
+            <span className="text-sky-300 font-semibold">ESP BWR 色标范围 (a.u.):</span>
+            <input
+              type="number"
+              step={0.002}
+              value={espMinAu}
+              onChange={(e) => handleEspRangeUpdate(parseFloat(e.target.value) || -0.042, espMaxAu)}
+              className="w-20 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-blue-300"
+            />
+            <span>~</span>
+            <input
+              type="number"
+              step={0.002}
+              value={espMaxAu}
+              onChange={(e) => handleEspRangeUpdate(espMinAu, parseFloat(e.target.value) || 0.028)}
+              className="w-20 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-rose-300"
+            />
+            <button
+              onClick={() => handleEspRangeUpdate(-0.042, 0.028)}
+              className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 hover:border-sky-400 text-[10px] cursor-pointer"
+            >
+              OPV 标准 (-0.042~+0.028)
+            </button>
+            <button
+              onClick={() => handleEspRangeUpdate(-0.04, 0.04)}
+              className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 hover:border-sky-400 text-[10px] cursor-pointer"
+            >
+              对称 (±0.040)
+            </button>
+          </div>
+        )}
 
         {durationMs !== null && (
           <div className="text-xs font-mono text-emerald-300">

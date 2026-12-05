@@ -176,14 +176,50 @@ export const api = {
       body: JSON.stringify(params),
     }),
 
+  computeEspMappedSurface: (params: {
+    file_path: string;
+    grid_quality?: string;
+    isovalue?: number;
+    color_min_au?: number;
+    color_max_au?: number;
+  }) =>
+    reqJson<{
+      task_id: string;
+      cube_id: string | null;
+      color_cube_id: string | null;
+      slice_2d: Slice2DData | null;
+      isosurface: DualIsosurfaceResult | null;
+      color_range_au: [number, number];
+      duration_ms: number;
+      stdout: string;
+    }>('/realspace/esp-mapped', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
   getCubeSlice: (cube_id: string, plane: string, index?: number) => {
     const q = new URLSearchParams({ plane });
     if (index !== undefined) q.set('index', String(index));
     return reqJson<Slice2DData>(`/cube/${cube_id}/slice?${q.toString()}`);
   },
 
-  getCubeIsosurface: (cube_id: string, isovalue: number) =>
-    reqJson<DualIsosurfaceResult>(`/cube/${cube_id}/isosurface?isovalue=${isovalue}`),
+  getCubeIsosurface: (
+    cube_id: string,
+    isovalue: number,
+    opts?: {
+      color_cube_id?: string | null;
+      color_mode?: string;
+      color_min?: number;
+      color_max?: number;
+    }
+  ) => {
+    const q = new URLSearchParams({ isovalue: String(isovalue) });
+    if (opts?.color_cube_id) q.set('color_cube_id', opts.color_cube_id);
+    if (opts?.color_mode) q.set('color_mode', opts.color_mode);
+    if (opts?.color_min !== undefined) q.set('color_min', String(opts.color_min));
+    if (opts?.color_max !== undefined) q.set('color_max', String(opts.color_max));
+    return reqJson<DualIsosurfaceResult>(`/cube/${cube_id}/isosurface?${q.toString()}`);
+  },
 
   calculateDos: (params: {
     file_path: string;

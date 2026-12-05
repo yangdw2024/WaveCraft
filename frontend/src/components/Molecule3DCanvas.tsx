@@ -11,6 +11,7 @@ import {
   Compass,
   Copy,
   Crosshair,
+  Download,
   Eye,
   EyeOff,
   GripHorizontal,
@@ -31,6 +32,15 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import {
+  auToEv,
+  auToKcal,
+  drawPublicationColorbar,
+  formatSigned,
+  renderStandaloneColorbarPng,
+  type PublicationBgMode,
+  type SecondaryEspUnit,
+} from '../utils/publicationExport';
 import type {
   Atom3D,
   BondLink,
@@ -310,6 +320,11 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
   const [colorByCharge, setColorByCharge] = useState(false);
   const [showIso, setShowIso] = useState(true);
   const [isoWireframe, setIsoWireframe] = useState(false);
+  const [pubPanelOpen, setPubPanelOpen] = useState(false);
+  const [pubBgMode, setPubBgMode] = useState<PublicationBgMode>('transparent');
+  const [pubScale, setPubScale] = useState<number>(3);
+  const [pubIncludeColorbar, setPubIncludeColorbar] = useState(true);
+  const [espSecondaryUnit, setEspSecondaryUnit] = useState<SecondaryEspUnit>('a.u.');
   const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
   const undoStackRef = useRef<number[][]>([]);
   const redoStackRef = useRef<number[][]>([]);
@@ -591,7 +606,7 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
       renderer = new THREE.WebGLRenderer({
         antialias: true,
         preserveDrawingBuffer: true,
-        alpha: false,
+        alpha: true,
       });
     } catch {
       return;
@@ -1184,11 +1199,22 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
     ctrl.update();
   };
 
-  const exportSnapshot = () => {
+  const exportSnapshot = (
+    bgMode: PublicationBgMode = 'dark',
+    scaleFactor = 1,
+    includeColorbar = false
+  ) => {
     const renderer = rendererRef.current;
     const scene = sceneRef.current;
     const camera = cameraRef.current;
-    if (!renderer || !scene || !camera) return;
+    const container = containerRef.current;
+    if (!renderer || !scene || !camera || !container) return;
+
+    const origW = Math.max(container.clientWidth, 320);
+    const origH = Math.max(container.clientHeight, 260);
+    const origPixelRatio = renderer.getPixelRatio();
+    const origBg = scene.background;
+
     // Temporarily hide selection rings and reset selection emissive highlights so exported PNG is 100% pure
     const hiddenObjects: THREE.Object3D[] = [];
     const restoredEmissives: { mat: THREE.MeshStandardMaterial; intensity: number }[] = [];
@@ -1205,14 +1231,101 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
         }
       }
     });
+
+    if (bgMode === 'transparent') {
+      scene.background = null;
+      renderer.setClearColor(0x000000, 0);
+    } else if (bgMode === 'white') {
+      scene.background = new THREE.Color('#ffffff');
+      renderer.setClearColor(0xffffff, 1);
+    } else {
+      scene.background = new THREE.Color('#070b12');
+      renderer.setClearColor(0x070b12, 1);
+    }
+
+    const effectiveScale = Math.max(1, Math.min(4, scaleFactor));
+    renderer.setPixelRatio(effectiveScale);
+    renderer.setSize(origW, origH, false);
     renderer.render(scene, camera);
-    const dataUrl = renderer.domElement.toDataURL('image/png');
+
+    const hasMappedScale =
+      includeColorbar &&
+      (isosurface?.color_scale === 'bwr' || isosurface?.color_scale === 'bgr');
+
+    let finalDataUrl: string;
+    if (hasMappedScale) {
+      const renderW = renderer.domElement.width;
+      const renderH = renderer.domElement.height;
+      const footerH = Math.round(135 * effectiveScale);
+      const outCanvas = document.createElement('canvas');
+      outCanvas.width = renderW;
+      outCanvas.height = renderH + footerH;
+      const ctx = outCanvas.getContext('2d');
+      if (ctx) {
+        if (bgMode === 'white') {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+        } else if (bgMode === 'dark') {
+          ctx.fillStyle = '#070b12';
+          ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+        }
+        ctx.drawImage(renderer.domElement, 0, 0);
+        const barW = Math.round(renderW * 0.64);
+        const barX = Math.round((renderW - barW) / 2);
+        const barH = Math.round(22 * effectiveScale);
+        const barY = renderH + Math.round((footerH - barH) / 2);
+        const [minAu, maxAu] = isosurface?.color_range ??
+          (isosurface?.color_scale === 'bwr' ? [-0.042, 0.028] : [-0.04, 0.02]);
+        drawPublicationColorbar(ctx, {
+          x: barX,
+          y: barY,
+          width: barW,
+          barHeight: barH,
+          minAu,
+          maxAu,
+          colorScale: isosurface?.color_scale === 'bwr' ? 'bwr' : 'bgr',
+          secondaryUnit: espSecondaryUnit,
+          darkText: bgMode !== 'dark',
+          scaleFactor: effectiveScale,
+        });
+        finalDataUrl = outCanvas.toDataURL('image/png');
+      } else {
+        finalDataUrl = renderer.domElement.toDataURL('image/png');
+      }
+    } else {
+      finalDataUrl = renderer.domElement.toDataURL('image/png');
+    }
+
+    // Restore interactive viewport seamlessly
+    scene.background = origBg;
+    renderer.setClearColor(0x070b12, 1);
+    renderer.setPixelRatio(origPixelRatio);
+    renderer.setSize(origW, origH, false);
     for (const obj of hiddenObjects) obj.visible = true;
     for (const item of restoredEmissives) item.mat.emissiveIntensity = item.intensity;
     renderer.render(scene, camera);
+
+    const suffix =
+      bgMode === 'transparent'
+        ? `pub_${effectiveScale}x_transparent`
+        : bgMode === 'white'
+          ? `pub_${effectiveScale}x_white`
+          : `view_${effectiveScale}x`;
     const a = document.createElement('a');
-    a.href = dataUrl;
-    a.download = 'wavecraft_3d_view.png';
+    a.href = finalDataUrl;
+    a.download = `wavecraft_3d_${suffix}.png`;
+    a.click();
+  };
+
+  const exportStandaloneColorbar = () => {
+    const scaleType: 'bwr' | 'bgr' = isosurface?.color_scale === 'bgr' ? 'bgr' : 'bwr';
+    const [minAu, maxAu] = isosurface?.color_range ??
+      (scaleType === 'bwr' ? [-0.042, 0.028] : [-0.04, 0.02]);
+    const url = renderStandaloneColorbarPng(minAu, maxAu, scaleType, espSecondaryUnit, pubBgMode);
+    if (!url) return;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `wavecraft_${scaleType}_colorbar_kcal_${espSecondaryUnit.replace(/\./g, '')}.png`;
     a.click();
   };
 
@@ -1515,12 +1628,30 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
             </button>
           </Tooltip>
 
-          <Tooltip content="导出当前 3D 分子高保真透明 PNG 图像" title="高清截图" position="bottom">
+          <Tooltip content="快捷导出当前 3D 视口高保真 PNG" title="快捷截图" position="bottom">
             <button
-              onClick={exportSnapshot}
+              onClick={() => exportSnapshot('dark', 2, false)}
               className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-sky-300 transition cursor-pointer"
             >
               <Camera className="w-3.5 h-3.5" />
+            </button>
+          </Tooltip>
+
+          <Tooltip
+            content="导出 300-DPI 透明/纯白出版级论文插图，支持一键叠加双单位 BWR 色标 (kcal/mol & a.u./eV)"
+            title="出版级科研出图"
+            position="bottom"
+          >
+            <button
+              onClick={() => setPubPanelOpen((v) => !v)}
+              className={`px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer ${
+                pubPanelOpen
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                  : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-emerald-300 hover:border-emerald-500/40'
+              }`}
+            >
+              <Download className="w-3 h-3" />
+              <span>出版出图</span>
             </button>
           </Tooltip>
         </div>
@@ -1744,27 +1875,159 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
           </div>
         )}
 
-        {/* Floating Scientific BWR Colorbar (for ESP) */}
-        {isosurface?.color_scale === 'bwr' && (
-          <div className="absolute top-3 right-3 pointer-events-auto bg-slate-950/85 backdrop-blur-md border border-slate-700/60 rounded-xl p-2.5 shadow-xl flex flex-col gap-1.5 w-40">
-            <div className="flex items-center justify-between text-[10px] font-semibold text-slate-200">
-              <span>ESP 静电势色阶</span>
-              <span className="font-mono text-cyan-400 text-[9px]">a.u.</span>
+        {/* Publication-Grade High-DPI Export Popover */}
+        {pubPanelOpen && (
+          <div className="absolute top-3 right-3 z-30 pointer-events-auto w-68 max-w-[calc(100%-1.5rem)] bg-slate-950/95 backdrop-blur-xl border border-emerald-500/40 rounded-2xl p-3.5 shadow-2xl space-y-2.5 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+              <span className="font-bold text-emerald-300">出版级高 DPI 论文出图</span>
+              <button
+                onClick={() => setPubPanelOpen(false)}
+                className="text-slate-400 hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <div
-              className="h-3 rounded-full w-full border border-slate-700/50 shadow-inner"
-              style={{
-                background:
-                  'linear-gradient(to right, #2563eb 0%, #ffffff 50%, #ef4444 100%)',
-              }}
-            />
-            <div className="flex justify-between text-[9px] font-mono text-slate-400">
-              <span className="text-blue-400">-0.05</span>
-              <span className="text-slate-300">0.00</span>
-              <span className="text-rose-400">+0.05</span>
+            <div className="space-y-1">
+              <div className="text-[10px] text-slate-400">画布背景</div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    ['transparent', '透明背景'],
+                    ['white', '纯白底'],
+                    ['dark', '暗黑底'],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    onClick={() => setPubBgMode(mode)}
+                    className={`px-2 py-1 rounded-lg text-[11px] border cursor-pointer transition ${
+                      pubBgMode === mode
+                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 font-semibold'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] text-slate-400">超采样分辨率</span>
+              <div className="flex gap-1">
+                {[2, 3, 4].map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => setPubScale(s)}
+                    className={`px-2 py-0.5 rounded-md font-mono text-[10px] border cursor-pointer ${
+                      pubScale === s
+                        ? 'bg-sky-500/20 border-sky-400/50 text-sky-200 font-bold'
+                        : 'bg-slate-900 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {s}× {s === 3 ? '(300 DPI)' : ''}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={pubIncludeColorbar}
+                  onChange={(e) => setPubIncludeColorbar(e.target.checked)}
+                  className="accent-emerald-400"
+                />
+                <span>叠加双单位色标</span>
+              </label>
+              <div className="flex items-center gap-1 text-[10px] font-mono">
+                <span className="text-slate-500">kcal +</span>
+                {(['a.u.', 'eV'] as const).map((u) => (
+                  <button
+                    key={u}
+                    onClick={() => setEspSecondaryUnit(u)}
+                    className={`px-1.5 py-0.5 rounded border cursor-pointer ${
+                      espSecondaryUnit === u
+                        ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {u}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-1.5 pt-1">
+              <button
+                onClick={() => {
+                  exportSnapshot(pubBgMode, pubScale, pubIncludeColorbar);
+                  setPubPanelOpen(false);
+                }}
+                className="w-full py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-bold text-xs cursor-pointer"
+              >
+                一键导出出版级 PNG ({pubScale}×)
+              </button>
+              <button
+                onClick={exportStandaloneColorbar}
+                className="w-full py-1 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] cursor-pointer"
+              >
+                单独导出统一双单位 BWR 色标 PNG
+              </button>
             </div>
           </div>
         )}
+
+        {/* Floating Scientific Dual-Unit BWR Colorbar (for ESP) */}
+        {isosurface?.color_scale === 'bwr' && !pubPanelOpen && (() => {
+          const [minAu, maxAu] = isosurface.color_range ?? [-0.042, 0.028];
+          const midAu = 0.5 * (minAu + maxAu);
+          const secVal = (v: number) =>
+            espSecondaryUnit === 'eV' ? formatSigned(auToEv(v), 2) : formatSigned(v, 3);
+          return (
+            <div className="absolute top-3 right-3 pointer-events-auto bg-slate-950/90 backdrop-blur-md border border-slate-700/70 rounded-xl p-2.5 shadow-xl flex flex-col gap-1.5 w-56">
+              <div className="flex items-center justify-between text-[10px] font-semibold text-slate-200">
+                <span>ESP 静电势双单位 BWR</span>
+                <button
+                  onClick={() =>
+                    setEspSecondaryUnit((u) => (u === 'a.u.' ? 'eV' : 'a.u.'))
+                  }
+                  className="font-mono text-cyan-300 text-[9px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 hover:border-cyan-400 cursor-pointer"
+                  title="点击切换副单位: a.u. / eV"
+                >
+                  kcal/mol · {espSecondaryUnit}
+                </button>
+              </div>
+              {/* Primary ticks: kcal/mol */}
+              <div className="flex justify-between text-[9px] font-mono text-slate-200">
+                <span className="text-blue-300">{formatSigned(auToKcal(minAu), 1)}</span>
+                <span className="text-slate-200">{formatSigned(auToKcal(midAu), 1)}</span>
+                <span className="text-rose-300">{formatSigned(auToKcal(maxAu), 1)}</span>
+              </div>
+              <div
+                className="h-3 rounded-full w-full border border-slate-700/60 shadow-inner"
+                style={{
+                  background:
+                    'linear-gradient(to right, #1a1aff 0%, #ffffff 50%, #ff1a1a 100%)',
+                }}
+              />
+              {/* Secondary ticks: a.u. or eV */}
+              <div className="flex justify-between text-[9px] font-mono text-slate-400">
+                <span className="text-blue-400">{secVal(minAu)}</span>
+                <span className="text-slate-300">{secVal(midAu)}</span>
+                <span className="text-rose-400">{secVal(maxAu)}</span>
+              </div>
+              <div className="flex justify-between items-center text-[8.5px] text-slate-400 pt-0.5 border-t border-slate-800/80">
+                <span className="text-blue-300">富电子 (−)</span>
+                <button
+                  onClick={exportStandaloneColorbar}
+                  className="text-emerald-300 hover:underline cursor-pointer"
+                >
+                  导出色标
+                </button>
+                <span className="text-rose-300">缺电子 (+)</span>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Empty State */}
         {atoms.length === 0 && (

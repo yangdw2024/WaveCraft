@@ -102,6 +102,17 @@ struct IsoQuery {
     isovalue: Option<f64>,
     color_cube_id: Option<String>,
     color_mode: Option<String>,
+    color_min: Option<f64>,
+    color_max: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct EspMappedReq {
+    file_path: String,
+    grid_quality: Option<String>,
+    isovalue: Option<f64>,
+    color_min_au: Option<f64>,
+    color_max_au: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -247,7 +258,7 @@ async fn upload_handler(
     fs::create_dir_all(&upload_dir)
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("创建上传目录失败: {e}")))?;
 
-    while let Some(mut field) = multipart
+    if let Some(mut field) = multipart
         .next_field()
         .await
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("读取上传流失败: {e}")))?
@@ -332,8 +343,48 @@ if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
                 "cancelled": true,
             })))
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         {
+            let script = r#"POSIX path of (choose file with prompt "WaveCraft - Select quantum chemistry wavefunction file")"#;
+            if let Ok(out) = std::process::Command::new("osascript")
+                .args(["-e", script])
+                .output()
+            {
+                let clean = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !clean.is_empty() && Path::new(&clean).exists() {
+                    return Ok(Json(serde_json::json!({
+                        "file_path": clean,
+                        "cancelled": false,
+                    })));
+                }
+            }
+            Ok(Json(serde_json::json!({
+                "file_path": null,
+                "cancelled": true,
+            })))
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let output = std::process::Command::new("zenity")
+                .args([
+                    "--file-selection",
+                    "--title=WaveCraft - Select wavefunction file",
+                ])
+                .output()
+                .or_else(|_| {
+                    std::process::Command::new("kdialog")
+                        .args(["--getopenfilename", "."])
+                        .output()
+                });
+            if let Ok(out) = output {
+                let clean = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !clean.is_empty() && Path::new(&clean).exists() {
+                    return Ok(Json(serde_json::json!({
+                        "file_path": clean,
+                        "cancelled": false,
+                    })));
+                }
+            }
             Ok(Json(serde_json::json!({
                 "file_path": null,
                 "cancelled": true,
@@ -605,7 +656,72 @@ async fn cube_isosurface_handler(
         None
     };
     let mode = q.color_mode.unwrap_or_else(|| "bgr".to_string());
-    Ok(Json(cube.extract_mapped_isosurface(iso, color_cube.as_deref(), &mode)))
+    let custom_range = match (q.color_min, q.color_max) {
+        (Some(lo), Some(hi)) if hi > lo => Some([lo, hi]),
+        _ => None,
+    };
+    Ok(Json(cube.extract_mapped_isosurface_with_range(
+        iso,
+        color_cube.as_deref(),
+        &mode,
+        custom_range,
+    )))
+}
+
+async fn esp_mapped_surface_handler(
+    State(state): State<AppState>,
+    Json(req): Json<EspMappedReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    let grid = req.grid_quality.unwrap_or_else(|| "Medium".to_string());
+    let iso = req.isovalue.unwrap_or(0.001);
+    let min_au = req.color_min_au.unwrap_or(-0.042);
+    let max_au = req.color_max_au.unwrap_or(0.028);
+    let cmds = CommandGenerator::esp_mapped_surface_commands(&grid);
+
+    let res = state
+        .engine
+        .run_multiwfn(
+            &req.file_path,
+            &cmds,
+            &format!("ESP 映射表面 ({grid}, ρ={iso:.4} a.u.)"),
+            600,
+        )
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    let mut isosurface = None;
+    let mut slice_2d = None;
+    if let Some(ref cid) = res.cube_id {
+        if let Some(density_cube) = state.engine.get_cached_cube(cid).await {
+            let esp_cube = if let Some(ref ccid) = res.color_cube_id {
+                state.engine.get_cached_cube(ccid).await
+            } else {
+                None
+            };
+            if let Some(ref ec) = esp_cube {
+                slice_2d = Some(ec.extract_slice("xy", None));
+            } else {
+                slice_2d = Some(density_cube.extract_slice("xy", None));
+            }
+            isosurface = Some(density_cube.extract_mapped_isosurface_with_range(
+                iso,
+                esp_cube.as_deref(),
+                "bwr",
+                Some([min_au, max_au]),
+            ));
+        }
+    }
+
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "cube_id": res.cube_id,
+        "color_cube_id": res.color_cube_id,
+        "slice_2d": slice_2d,
+        "isosurface": isosurface,
+        "color_range_au": [min_au, max_au],
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+    })))
 }
 
 async fn dos_handler(
@@ -1301,18 +1417,20 @@ async fn sobko_search_handler(
     }
     let top_k = req.top_k.unwrap_or(4).min(10);
 
-    let chunks_path =
-        PathBuf::from(r"E:\YDW\Trae_Sob\Sobko_MCP_project-main\normalized\chunks.jsonl");
+    let chunks_path = env::var("WAVECRAFT_SOBKO_CHUNKS")
+        .ok()
+        .map(PathBuf::from)
+        .filter(|p| p.exists());
     let mut results: Vec<SobkoSnippet> = Vec::new();
 
-    if chunks_path.exists() {
+    if let Some(chunks_path) = chunks_path {
         let keywords: Vec<String> = q.split_whitespace().map(|s| s.to_lowercase()).collect();
         if let Ok(file) = std::fs::File::open(&chunks_path) {
             use std::io::{BufRead, BufReader};
             let reader = BufReader::new(file);
             let mut candidates: Vec<(i32, SobkoSnippet)> = Vec::new();
 
-            for line in reader.lines().flatten() {
+            for line in reader.lines().map_while(Result::ok) {
                 let lower = line.to_lowercase();
                 let mut score = 0;
                 for kw in &keywords {
@@ -1350,7 +1468,7 @@ async fn sobko_search_handler(
                     }
                 }
             }
-            candidates.sort_by(|a, b| b.0.cmp(&a.0));
+            candidates.sort_by_key(|a| std::cmp::Reverse(a.0));
             results = candidates.into_iter().take(top_k).map(|(_, s)| s).collect();
         }
     }
@@ -1386,35 +1504,42 @@ fn resolve_llm_defaults(
     let mut key = req_key.unwrap_or("").trim().to_string();
     let mut model = req_model.unwrap_or("").trim().to_string();
 
-    let config_path = std::path::PathBuf::from(r"E:\YDW\Trae_Chemdraw\MolForge_v8\user_data\settings\llm_config.json");
-    if let Ok(c) = std::fs::read_to_string(&config_path) {
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&c) {
-            if url.is_empty() {
-                if let Some(u) = v["base_url"].as_str() {
-                    url = u.to_string();
+    if let Ok(cfg_path) = env::var("WAVECRAFT_LLM_CONFIG") {
+        if let Ok(c) = std::fs::read_to_string(&cfg_path) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&c) {
+                if url.is_empty() {
+                    if let Some(u) = v["base_url"].as_str() {
+                        url = u.to_string();
+                    }
                 }
-            }
-            if key.is_empty() || key == "sk-c94f8f28c01d43dd84865a0cc8e0c9a3" {
-                if let Some(k) = v["api_key"].as_str() {
-                    key = k.to_string();
+                if key.is_empty() {
+                    if let Some(k) = v["api_key"].as_str() {
+                        key = k.to_string();
+                    }
                 }
-            }
-            if model.is_empty() {
-                if let Some(m) = v["model"].as_str() {
-                    model = m.to_string();
+                if model.is_empty() {
+                    if let Some(m) = v["model"].as_str() {
+                        model = m.to_string();
+                    }
                 }
             }
         }
     }
 
     if url.is_empty() {
-        url = "http://127.0.0.1:8045/v1".to_string();
+        url = env::var("WAVECRAFT_LLM_BASE_URL")
+            .or_else(|_| env::var("OPENAI_BASE_URL"))
+            .unwrap_or_else(|_| "http://127.0.0.1:8045/v1".to_string());
     }
-    if key.is_empty() || key == "sk-c94f8f28c01d43dd84865a0cc8e0c9a3" {
-        key = "sk-9baf34c57c4c47208685ef9751a51660".to_string();
+    if key.is_empty() {
+        key = env::var("WAVECRAFT_LLM_API_KEY")
+            .or_else(|_| env::var("OPENAI_API_KEY"))
+            .unwrap_or_default();
     }
     if model.is_empty() {
-        model = "gemini-3.8-flash".to_string();
+        model = env::var("WAVECRAFT_LLM_MODEL")
+            .or_else(|_| env::var("OPENAI_MODEL"))
+            .unwrap_or_else(|_| "gpt-4o-mini".to_string());
     }
 
     (url, key, model)
@@ -1700,7 +1825,7 @@ async fn agent_chat_handler(
     steps.push(serde_json::json!({
         "type": "tool_call",
         "title": "检索 Sobko 计算化学知识库 (Sobereva Multiwfn Manual)",
-        "detail": format!("检索关键词: IGMH 弱相互作用 二聚体堆积 范德华 判据标准")
+        "detail": "检索关键词: IGMH 弱相互作用 二聚体堆积 范德华 判据标准".to_string()
     }));
 
     let sobko_context = "【Sobko 知识库规范准则】：\n1. IGMH 分析二聚体堆积是当今最高精度的非共价相互作用定量方法。\n2. δg_inter 散点图以 sign(λ2)ρ 为横轴，峰值纵坐标直接量化分子间吸引作用强弱。\n3. 色阶对应：蓝色(<-0.015 a.u.)为强氢键/卤键；绿色(-0.015~0.015 a.u.)为范德华与π-π堆积接触面；红色(>0.015 a.u.)为原子位阻碰撞与排斥。\n4. 二聚体等值面推荐采用 isovalue = 0.005 a.u.，能够完整捕捉芳香分子共轭面之间的夹心包络层。";
@@ -1900,25 +2025,40 @@ fn find_frontend_dist() -> Option<PathBuf> {
 fn launch_desktop_browser(url: &str) {
     #[cfg(windows)]
     {
-        let edge_candidates = [
-            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-        ];
+        let mut edge_candidates: Vec<PathBuf> = Vec::new();
+        for env_key in ["PROGRAMFILES(X86)", "PROGRAMFILES"] {
+            if let Ok(root) = env::var(env_key) {
+                edge_candidates.push(
+                    PathBuf::from(root)
+                        .join("Microsoft")
+                        .join("Edge")
+                        .join("Application")
+                        .join("msedge.exe"),
+                );
+            }
+        }
         for edge in edge_candidates {
-            if Path::new(edge).exists() {
-                if std::process::Command::new(edge)
+            if edge.exists()
+                && std::process::Command::new(&edge)
                     .arg(format!("--app={url}"))
                     .arg("--window-size=1600,980")
                     .spawn()
                     .is_ok()
-                {
-                    return;
-                }
+            {
+                return;
             }
         }
         let _ = std::process::Command::new("cmd")
             .args(["/C", "start", "", url])
             .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
     }
 }
 
@@ -1969,6 +2109,7 @@ async fn main() {
         .route("/orbital/composition", post(orbital_comp_handler))
         .route("/orbital/cube", post(orbital_cube_handler))
         .route("/realspace", post(realspace_handler))
+        .route("/realspace/esp-mapped", post(esp_mapped_surface_handler))
         .route("/cube/{cube_id}/slice", get(cube_slice_handler))
         .route("/cube/{cube_id}/isosurface", get(cube_isosurface_handler))
         .route("/dos", post(dos_handler))
