@@ -5,3 +5,4 @@ npm/** linguist-vendored
 tests/scientific_validation/fixtures/** linguist-vendored
 *.bat linguist-generated
 *.json linguist-generated
+docs/** linguist-vendored
