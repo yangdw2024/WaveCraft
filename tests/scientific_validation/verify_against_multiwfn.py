@@ -107,7 +107,7 @@ def run_validate_cli(repo_root: Path, *cli_args: str) -> dict:
     exe = repo_root / "target" / "release" / "examples" / ("validate_cli.exe" if os.name == "nt" else "validate_cli")
     if not exe.exists():
         subprocess.run(
-            ["cargo", "build", "--release", "-p", "wavecraft-core", "--example", "validate_cli"],
+            ["cargo", "build", "--release", "-p", "wavecraft-qc-core", "--example", "validate_cli"],
             cwd=str(repo_root),
             check=True,
         )
@@ -131,7 +131,7 @@ def main() -> None:
 
     # Build validate_cli once
     subprocess.run(
-        ["cargo", "build", "--release", "-p", "wavecraft-core", "--example", "validate_cli"],
+        ["cargo", "build", "--release", "-p", "wavecraft-qc-core", "--example", "validate_cli"],
         cwd=str(repo_root),
         check=True,
     )

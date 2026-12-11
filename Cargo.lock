@@ -1689,11 +1689,11 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
- "wavecraft-core",
+ "wavecraft-qc-core",
 ]
 
 [[package]]
-name = "wavecraft-core"
+name = "wavecraft-qc-core"
 version = "4.0.10"
 dependencies = [
  "chrono",

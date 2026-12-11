@@ -2,9 +2,14 @@
 name = "wavecraft-app"
 version.workspace = true
 edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "WaveCraft Axum HTTP + WebGL backend serving f64 wavefunction iso-surfaces, BWR ESP maps, and Multiwfn 3.8 analysis."
 
 [dependencies]
-wavecraft-core = { path = "../wavecraft-core" }
+wavecraft-core = { package = "wavecraft-qc-core", path = "../wavecraft-core", version = "4.0.10" }
 axum = { version = "0.8", features = ["multipart"] }
 tower-http = { version = "0.6", features = ["cors", "fs", "trace"] }
 tokio = { version = "1.43", features = ["full"] }
