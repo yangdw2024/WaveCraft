@@ -9,6 +9,7 @@
 [![npm](https://img.shields.io/npm/v/@yangdw2024/wavecraft.svg)](https://www.npmjs.com/package/@yangdw2024/wavecraft)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24931956.svg)](https://doi.org/10.5281/zenodo.24931956)
+[![Release](https://img.shields.io/github/v/release/yangdw2024/WaveCraft?style=flat-square&color=2563eb&label=Release)](https://github.com/yangdw2024/WaveCraft/releases) [![Website](https://img.shields.io/badge/Website-Live_Portal-2563eb?style=flat-square&logo=githubpages&logoColor=white)](https://yangdw2024.github.io/WaveCraft/) [![Platform](https://img.shields.io/badge/platform-Windows_%7C_macOS_%7C_Linux-475569?style=flat-square)](https://yangdw2024.github.io/WaveCraft/)
 
 English | [简体中文](README_ZH.md) | [Scientific Validation Report](docs/VALIDATION.md)
 
@@ -112,3 +113,10 @@ Within this computational chemistry suite, each repository has a clear single re
 - **PyPI**: https://pypi.org/project/wavecraft-gui/
 - **npm**: https://www.npmjs.com/package/@yangdw2024/wavecraft
 - **Validation Report**: [docs/VALIDATION.md](docs/VALIDATION.md)
+
+---
+
+## Governance & Resources
+
+- **Interactive Website**: [https://yangdw2024.github.io/WaveCraft/](https://yangdw2024.github.io/WaveCraft/)
+- **Trust & Policies**: [Security Policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
