@@ -367,12 +367,17 @@ pub fn parse_spectrum_peaks(text: &str, spec_type: &str) -> Vec<SpectrumPeak> {
         }
     }
 
-    // 2. Gaussian Frequency / IR / Raman / VCD blocks
-    if st_upper.contains("IR") || st_upper.contains("RAMAN") || st_upper.contains("VCD") {
+    // 2. Gaussian Frequency / IR / Raman / VCD / ROA blocks
+    if st_upper.contains("IR")
+        || st_upper.contains("RAMAN")
+        || st_upper.contains("VCD")
+        || st_upper.contains("ROA")
+    {
         let mut freqs = Vec::new();
         let mut ir_ints = Vec::new();
         let mut raman_acts = Vec::new();
         let mut vcd_rots = Vec::new();
+        let mut roa_ints = Vec::new();
         for line in text.lines() {
             let trimmed = line.trim();
             if let Some(rest) = trimmed.strip_prefix("Frequencies --") {
@@ -399,10 +404,24 @@ pub fn parse_spectrum_peaks(text: &str, spec_type: &str) -> Vec<SpectrumPeak> {
                         vcd_rots.push(v);
                     }
                 }
+            } else if trimmed.starts_with("ROA1") && trimmed.contains("Fr= 1--") {
+                if let Some((_, rest)) = trimmed.split_once("--") {
+                    for tok in rest.split_whitespace() {
+                        if let Ok(v) = tok.parse::<f64>() {
+                            roa_ints.push(v);
+                        }
+                    }
+                }
             }
         }
         for (idx, &freq) in freqs.iter().enumerate() {
-            let inten = if st_upper.contains("VCD") {
+            let inten = if st_upper.contains("ROA") {
+                roa_ints
+                    .get(idx)
+                    .copied()
+                    .or_else(|| vcd_rots.get(idx).copied())
+                    .unwrap_or(0.0)
+            } else if st_upper.contains("VCD") {
                 vcd_rots
                     .get(idx)
                     .copied()
@@ -585,7 +604,10 @@ pub fn build_spectrum_curve(
     num_points: usize,
 ) -> SpectrumCurve {
     let st_upper = spec_type.to_uppercase();
-    let is_ir_like = st_upper.contains("IR") || st_upper.contains("RAMAN") || st_upper.contains("VCD");
+    let is_ir_like = st_upper.contains("IR")
+        || st_upper.contains("RAMAN")
+        || st_upper.contains("VCD")
+        || st_upper.contains("ROA");
     let default_fwhm = if is_ir_like { 25.0 } else { 18.0 };
     let w = if fwhm > 0.0 { fwhm } else { default_fwhm };
     let sigma = w / 2.354_820_045;
@@ -637,7 +659,9 @@ pub fn build_spectrum_curve(
         y_values.push(y);
     }
 
-    let (x_label, y_label) = if st_upper.contains("VCD") {
+    let (x_label, y_label) = if st_upper.contains("ROA") {
+        ("Wavenumber (cm⁻¹)".to_string(), "ROA Intensity (10⁴ K)".to_string())
+    } else if st_upper.contains("VCD") {
         ("Wavenumber (cm⁻¹)".to_string(), "Rotatory Strength R (10⁻⁴⁴ esu² cm²)".to_string())
     } else if st_upper.contains("RAMAN") {
         ("Wavenumber (cm⁻¹)".to_string(), "Raman Activity (Å⁴/amu)".to_string())

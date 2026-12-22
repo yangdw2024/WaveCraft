@@ -162,4 +162,10 @@ cargo test --workspace
 python tests/scientific_validation/verify_against_multiwfn.py \
   --multiwfn /path/to/Multiwfn \
   --examples /path/to/Multiwfn/examples
+
+# 3. Run broad 96-check multi-molecule functional matrix (31 molecules, 6 spectra, 8 charges, etc.)
+python tests/scientific_validation/full_functional_matrix.py \
+  --exe target/release/wavecraft-app \
+  --multiwfn /path/to/Multiwfn \
+  --out matrix_report.json
 ```
