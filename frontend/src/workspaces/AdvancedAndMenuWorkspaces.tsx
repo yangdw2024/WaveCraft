@@ -30,10 +30,14 @@ import {
 import { api } from '../api/client';
 import { autoSplitFragmentExpr } from '../utils/fragments';
 import type {
+  AimBondPath,
   AromaticityResult,
+  AromaticRingOverlay,
+  AtomScalarOverlay,
   BatchJobRecord,
   BatchJobSnapshot,
   CdftAtomEntry,
+  CdftMetric,
   CriticalPoint,
   CustomMenuTemplate,
   EspSurfaceResult,
@@ -56,6 +60,7 @@ import {
   type DipoleArrowStyleConfig,
   type PlanarityVisualConfig,
 } from '../components/Molecule3DCanvas';
+import { FuzzyDiHeatmap } from '../components/FuzzyDiHeatmap';
 import { FloatingPlotCard } from '../components/FloatingPlotCard';
 import { ExportToolbar } from '../components/ExportToolbar';
 import { ExpandableConsole } from '../components/ExpandableConsole';
@@ -70,9 +75,19 @@ export const AdvancedToolsWorkspace: React.FC<{
   onReusedPayloadConsumed?: () => void;
 }> = ({ inspection, reusedPayload, onReusedPayloadConsumed }) => {
   const [cps, setCps] = useState<CriticalPoint[]>([]);
+  const [bondPaths, setBondPaths] = useState<AimBondPath[]>([]);
+  const [showAimPaths, setShowAimPaths] = useState(true);
   const [aromMethod, setAromMethod] = useState('HOMA');
   const [ringAtoms, setRingAtoms] = useState('1,2,3,4,5,6');
   const [aromRes, setAromRes] = useState<AromaticityResult | null>(null);
+  const [aromaticRings, setAromaticRings] = useState<AromaticRingOverlay[]>([]);
+  const [showAromaticRings, setShowAromaticRings] = useState(true);
+  const [fuzzyView, setFuzzyView] = useState<'heatmap' | 'table'>('heatmap');
+  const [highlightedAtoms, setHighlightedAtoms] = useState<number[]>([]);
+  const [highlightLabel, setHighlightLabel] = useState<string>('');
+  const [cdftMetric, setCdftMetric] = useState<CdftMetric>('dual_descriptor');
+  const [show3dCdft, setShow3dCdft] = useState(false);
+  const [showCdftLabels, setShowCdftLabels] = useState(false);
   const [exportFmt, setExportFmt] = useState('xyz');
   const [exportedInfo, setExportedInfo] = useState<{
     filename: string;
@@ -367,6 +382,9 @@ echo "All molecules completed."
       setEspRes(data as EspSurfaceResult);
     } else if (kind === 'aim_json' && Array.isArray(data.critical_points)) {
       setCps(data.critical_points as CriticalPoint[]);
+      if (Array.isArray(data.bond_paths)) {
+        setBondPaths(data.bond_paths as AimBondPath[]);
+      }
     }
     setReuseBanner(`已直接复用历史结果：${source_name}（零重算，已同步载入图表与 3D 视口）`);
     const t = window.setTimeout(() => setReuseBanner(null), 5000);
@@ -547,6 +565,96 @@ echo "All molecules completed."
     }
   };
 
+  const prevMolPathRef = useRef<string | null>(null);
+  useEffect(() => {
+    const cur = inspection?.file_path || null;
+    if (prevMolPathRef.current && prevMolPathRef.current !== cur) {
+      setCps([]);
+      setBondPaths([]);
+      setAromRes(null);
+      setAromaticRings([]);
+      setFuzzyRes(null);
+      setCdftEntries([]);
+      setShow3dCdft(false);
+      setHighlightedAtoms([]);
+      setHighlightLabel('');
+      setMultipoleRes(null);
+      setFragDipoleRes(null);
+      setPlanarityRes(null);
+      setShow3dPlanarity(false);
+    }
+    prevMolPathRef.current = cur;
+  }, [inspection?.file_path]);
+
+  const cdftOverlay = useMemo<AtomScalarOverlay | null>(() => {
+    if (!show3dCdft || cdftEntries.length === 0) return null;
+    const vals: { atom_index: number; value: number }[] = [];
+    for (const e of cdftEntries) {
+      const v =
+        cdftMetric === 'f_plus'
+          ? e.f_plus
+          : cdftMetric === 'f_minus'
+            ? e.f_minus
+            : cdftMetric === 'f_zero'
+              ? e.f_zero
+              : e.dual_descriptor;
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        vals.push({ atom_index: e.index, value: v });
+      }
+    }
+    if (vals.length === 0) return null;
+    const nums = vals.map((v) => v.value);
+    const min = Math.min(...nums);
+    const max = Math.max(...nums);
+    if (cdftMetric === 'dual_descriptor') {
+      return {
+        title: 'CDFT 双描述符 Δf',
+        unit: 'f⁺ − f⁻',
+        mode: 'diverging',
+        values: vals,
+        min,
+        max,
+        negLabel: '亲电进攻 (f⁻)',
+        posLabel: '亲核进攻 (f⁺)',
+        showValues: showCdftLabels,
+      };
+    }
+    if (cdftMetric === 'f_plus') {
+      return {
+        title: 'Fukui 函数 f⁺',
+        unit: '亲核位点',
+        mode: 'f_plus',
+        values: vals,
+        min: Math.min(0, min),
+        max: Math.max(0.01, max),
+        posLabel: '强亲核进攻',
+        showValues: showCdftLabels,
+      };
+    }
+    if (cdftMetric === 'f_minus') {
+      return {
+        title: 'Fukui 函数 f⁻',
+        unit: '亲电位点',
+        mode: 'f_minus',
+        values: vals,
+        min: Math.min(0, min),
+        max: Math.max(0.01, max),
+        negLabel: '强亲电进攻',
+        showValues: showCdftLabels,
+      };
+    }
+    return {
+      title: 'Fukui 函数 f⁰',
+      unit: '自由基位点',
+      mode: 'f_zero',
+      values: vals,
+      min: Math.min(0, min),
+      max: Math.max(0.01, max),
+      posLabel: '强自由基反应',
+      showValues: showCdftLabels,
+    };
+  }, [show3dCdft, cdftEntries, cdftMetric, showCdftLabels]);
+
   const runCdftAndMultipole = async () => {
     if (!inspection) return;
     setBusy(true);
@@ -557,6 +665,10 @@ echo "All molecules completed."
         api.calculateMultipole(inspection.file_path),
       ]);
       setCdftEntries(cRes.entries);
+      if (cRes.entries.length > 0) {
+        setShow3dCdft(true);
+        setShow3dPlanarity(false);
+      }
       setMultipoleRes(mRes.multipole);
       setStdout(cRes.stdout + '\n\n' + mRes.stdout);
     } catch (e: unknown) {
@@ -573,6 +685,8 @@ echo "All molecules completed."
     try {
       const res = await api.calculateAim(inspection.file_path);
       setCps(res.critical_points);
+      setBondPaths(res.bond_paths || []);
+      setShowAimPaths(true);
       setStdout(res.stdout);
     } catch (e: unknown) {
       setError(getErrorMessage(e) || 'AIM 拓扑分析失败');
@@ -597,6 +711,37 @@ echo "All molecules completed."
       );
       setAromRes(res.aromaticity);
       setStdout(res.stdout);
+      // Add 3D shaded ring overlay for atom-based indices
+      if (aromMethod !== 'Shannon') {
+        const parsedIdx = ringAtoms
+          .split(/[,\s，;]+/)
+          .map((s) => parseInt(s.trim(), 10))
+          .filter((n) => Number.isFinite(n) && n >= 1);
+        const ar = res.aromaticity;
+        const val =
+          aromMethod === 'HOMA'
+            ? ar.homa
+            : aromMethod === 'Bird'
+              ? ar.bird
+              : aromMethod === 'PDI'
+                ? ar.pdi
+                : aromMethod === 'FLU'
+                  ? ar.flu
+                  : aromMethod === 'MCI'
+                    ? ar.mci
+                    : null;
+        if (parsedIdx.length >= 3 && typeof val === 'number' && Number.isFinite(val)) {
+          setAromaticRings([
+            {
+              atomIndices: parsedIdx,
+              method: aromMethod,
+              value: val,
+              label: `${aromMethod} = ${val.toFixed(3)}`,
+            },
+          ]);
+          setShowAromaticRings(true);
+        }
+      }
     } catch (e: unknown) {
       setError(getErrorMessage(e) || '芳香性计算失败');
     } finally {
@@ -697,7 +842,10 @@ echo "All molecules completed."
                     <input
                       type="checkbox"
                       checked={show3dPlanarity}
-                      onChange={(e) => setShow3dPlanarity(e.target.checked)}
+                      onChange={(e) => {
+                        setShow3dPlanarity(e.target.checked);
+                        if (e.target.checked) setShow3dCdft(false);
+                      }}
                       className="accent-cyan-400"
                     />
                     <span>3D 平面性 BWR 着色 (MPP={planarityRes.mpp_angstrom?.toFixed(3)} Å)</span>
@@ -711,6 +859,92 @@ echo "All molecules completed."
                     <span>平面性 VMD 样式</span>
                   </button>
                 </>
+              )}
+              {bondPaths.length > 0 && (
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showAimPaths}
+                    onChange={(e) => setShowAimPaths(e.target.checked)}
+                    className="accent-orange-400"
+                  />
+                  <span>3D AIM 键径 ({bondPaths.length} 条)</span>
+                </label>
+              )}
+              {aromaticRings.length > 0 && (
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showAromaticRings}
+                    onChange={(e) => setShowAromaticRings(e.target.checked)}
+                    className="accent-emerald-400"
+                  />
+                  <span>3D 芳香性环面 ({aromaticRings[0].label})</span>
+                </label>
+              )}
+              {cdftEntries.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={show3dCdft}
+                      onChange={(e) => {
+                        setShow3dCdft(e.target.checked);
+                        if (e.target.checked) setShow3dPlanarity(false);
+                      }}
+                      className="accent-violet-400"
+                    />
+                    <span>3D CDFT 着色</span>
+                  </label>
+                  {show3dCdft && (
+                    <>
+                      {(
+                        [
+                          ['dual_descriptor', 'Δf'],
+                          ['f_plus', 'f⁺'],
+                          ['f_minus', 'f⁻'],
+                          ['f_zero', 'f⁰'],
+                        ] as [CdftMetric, string][]
+                      ).map(([k, lbl]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => setCdftMetric(k)}
+                          className={`px-2 py-0.5 rounded-md border text-[11px] font-semibold cursor-pointer ${
+                            cdftMetric === k
+                              ? 'bg-violet-500/25 border-violet-400/60 text-violet-100'
+                              : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setShowCdftLabels((v) => !v)}
+                        className={`px-2 py-0.5 rounded-md border text-[10.5px] cursor-pointer ${
+                          showCdftLabels
+                            ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                            : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        数值: {showCdftLabels ? '开' : '关'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+              {highlightedAtoms.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHighlightedAtoms([]);
+                    setHighlightLabel('');
+                  }}
+                  className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/40 text-amber-200 cursor-pointer"
+                >
+                  清除高亮 ({highlightLabel})
+                </button>
               )}
             </div>
 
@@ -1033,6 +1267,11 @@ echo "All molecules completed."
               atoms={inspection?.atoms || []}
               bonds={inspection?.bonds || []}
               criticalPoints={cps}
+              aimBondPaths={showAimPaths ? bondPaths : undefined}
+              aromaticRings={showAromaticRings ? aromaticRings : undefined}
+              scalarOverlay={cdftOverlay}
+              highlightedAtoms={highlightedAtoms}
+              highlightLabel={highlightLabel}
               dipoleVector={
                 show3dDipole && multipoleRes?.dipole_xyz_debye
                   ? {
@@ -1071,7 +1310,7 @@ echo "All molecules completed."
               atomDeviations={show3dPlanarity ? planarityRes?.atom_deviations : undefined}
               planeEquation={show3dPlanarity ? planarityRes?.plane_equation : undefined}
               planarityStyle={planarityStyle}
-              title={`3D 高级量子图谱 (${cps.length} 个临界点${show3dDipole && multipoleRes?.dipole_xyz_debye ? ' · 偶极矢量' : ''}${show3dDipole && fragDipoleRes?.fragments?.length ? ` · ${fragDipoleRes.fragments.length}片段偶极` : ''}${show3dPlanarity && planarityRes ? ' · MPP BWR着色' : ''})`}
+              title={`3D 高级量子图谱 (${cps.length} CP${showAimPaths && bondPaths.length ? ` · ${bondPaths.length} 键径` : ''}${showAromaticRings && aromaticRings.length ? ` · ${aromaticRings[0].label}` : ''}${show3dCdft && cdftOverlay ? ` · ${cdftOverlay.title}` : ''}${show3dDipole && multipoleRes?.dipole_xyz_debye ? ' · 偶极矢量' : ''}${show3dPlanarity && planarityRes ? ' · MPP BWR' : ''})`}
               heightClass="h-[420px]"
             />
 
@@ -1281,8 +1520,8 @@ echo "All molecules completed."
         left={
           <ResizablePanel
             storageKey="adv_fuzzy_panel"
-            defaultHeight={360}
-            minHeight={200}
+            defaultHeight={620}
+            minHeight={220}
             header={
               <div className="flex items-center justify-between gap-2 flex-wrap w-full">
                 <h3 className="text-sm font-bold text-slate-100">
@@ -1321,31 +1560,69 @@ echo "All molecules completed."
                   ))}
                 </div>
                 {fuzzyRes.di_matrix.length > 0 && (
-                  <div className="overflow-auto rounded-xl border border-slate-800">
-                    <table className="w-full text-[11px] font-mono">
-                      <thead className="bg-slate-900 text-slate-400 sticky top-0">
-                        <tr>
-                          <th className="py-1 px-2 text-left">DI 矩阵</th>
-                          {fuzzyRes.di_matrix[0].map((_, j) => (
-                            <th key={j} className="py-1 px-2 text-right">
-                              #{j + 1}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800/60">
-                        {fuzzyRes.di_matrix.map((row, i) => (
-                          <tr key={i}>
-                            <td className="py-1 px-2 text-slate-400">#{i + 1}</td>
-                            {row.map((val, j) => (
-                              <td key={j} className="py-1 px-2 text-right text-slate-200">
-                                {val.toFixed(3)}
-                              </td>
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => setFuzzyView('heatmap')}
+                        className={`px-2.5 py-1 rounded-lg border cursor-pointer font-semibold ${
+                          fuzzyView === 'heatmap'
+                            ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        矩阵热图 (出版级)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFuzzyView('table')}
+                        className={`px-2.5 py-1 rounded-lg border cursor-pointer font-semibold ${
+                          fuzzyView === 'table'
+                            ? 'bg-cyan-500/20 border-cyan-400/50 text-cyan-200'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        数值明细表
+                      </button>
+                    </div>
+                    {fuzzyView === 'heatmap' ? (
+                      <FuzzyDiHeatmap
+                        liEntries={fuzzyRes.li_entries}
+                        diMatrix={fuzzyRes.di_matrix}
+                        moleculeName={inspection?.file_name}
+                        onSelectPair={(a1, a2, di) => {
+                          setHighlightedAtoms([a1, a2]);
+                          setHighlightLabel(`DI(${a1}-${a2}) = ${di.toFixed(3)}`);
+                        }}
+                      />
+                    ) : (
+                      <div className="overflow-auto rounded-xl border border-slate-800">
+                        <table className="w-full text-[11px] font-mono">
+                          <thead className="bg-slate-900 text-slate-400 sticky top-0">
+                            <tr>
+                              <th className="py-1 px-2 text-left">DI 矩阵</th>
+                              {fuzzyRes.di_matrix[0].map((_, j) => (
+                                <th key={j} className="py-1 px-2 text-right">
+                                  #{j + 1}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/60">
+                            {fuzzyRes.di_matrix.map((row, i) => (
+                              <tr key={i}>
+                                <td className="py-1 px-2 text-slate-400">#{i + 1}</td>
+                                {row.map((val, j) => (
+                                  <td key={j} className="py-1 px-2 text-right text-slate-200">
+                                    {val.toFixed(3)}
+                                  </td>
+                                ))}
+                              </tr>
                             ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1359,8 +1636,8 @@ echo "All molecules completed."
         right={
           <ResizablePanel
             storageKey="adv_cdft_dipole_panel"
-            defaultHeight={360}
-            minHeight={220}
+            defaultHeight={620}
+            minHeight={240}
             header={
               <div className="flex items-center justify-between gap-2 flex-wrap w-full">
                 <h3 className="text-sm font-bold text-slate-100">

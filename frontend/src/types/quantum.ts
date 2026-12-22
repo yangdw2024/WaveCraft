@@ -332,6 +332,33 @@ export interface SpectrumCurve {
   spectrum_type: string;
 }
 
+export interface AimBondPath {
+  index: number;
+  points: [number, number, number][];
+}
+
+export interface AromaticRingOverlay {
+  atomIndices: number[];
+  method: string;
+  value: number;
+  label: string;
+  color?: string;
+}
+
+export type CdftMetric = 'dual_descriptor' | 'f_plus' | 'f_minus' | 'f_zero';
+
+export interface AtomScalarOverlay {
+  title: string;
+  unit: string;
+  mode: 'diverging' | 'f_plus' | 'f_minus' | 'f_zero';
+  values: { atom_index: number; value: number }[];
+  min: number;
+  max: number;
+  negLabel?: string;
+  posLabel?: string;
+  showValues?: boolean;
+}
+
 export interface CriticalPoint {
   index: number;
   cp_type_code: number;

@@ -113,7 +113,7 @@ export function createAtomLabelSprite(
   const mat = new THREE.SpriteMaterial({
     map: tex,
     transparent: true,
-    depthTest: true,
+    depthTest: false,
     depthWrite: false,
   });
   const sprite = new THREE.Sprite(mat);
@@ -127,7 +127,21 @@ export function createAtomLabelSprite(
 /**
  * Renders a floating badge sprite used for measurement labels, critical points, and dipole readouts.
  */
-export function makeTextBadgeSprite(text: string, bgHex: string, fgHex = '#ffffff'): THREE.Sprite {
+export function makeTextBadgeSprite(text: string, bgHex: string, fgHex?: string): THREE.Sprite {
+  const autoFg = (() => {
+    if (fgHex) return fgHex;
+    const hex = bgHex.replace('#', '');
+    if (hex.length === 6) {
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        return lum > 0.58 ? '#0b1220' : '#ffffff';
+      }
+    }
+    return '#ffffff';
+  })();
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   if (ctx) {
@@ -144,7 +158,7 @@ export function makeTextBadgeSprite(text: string, bgHex: string, fgHex = '#fffff
     ctx.strokeStyle = 'rgba(255,255,255,0.45)';
     ctx.lineWidth = 2;
     ctx.stroke();
-    ctx.fillStyle = fgHex;
+    ctx.fillStyle = autoFg;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1);

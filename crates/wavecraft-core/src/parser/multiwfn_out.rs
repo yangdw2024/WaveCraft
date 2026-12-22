@@ -91,6 +91,76 @@ pub fn parse_wfn_info(output: &str) -> WavefunctionSummary {
 
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AimBondPath {
+    pub index: usize,
+    pub points: Vec<[f64; 3]>,
+}
+
+/// Parse Multiwfn Menu 2 -> 8 -> -5 -> 4 (`paths.txt`) into Ångström polylines.
+pub fn parse_aim_paths(content: &str) -> Vec<AimBondPath> {
+    let mut paths: Vec<AimBondPath> = Vec::new();
+    let mut current_idx: Option<usize> = None;
+    let mut current_pts: Vec<[f64; 3]> = Vec::new();
+    let mut expected_remaining: Option<usize> = None;
+
+    let flush = |idx: &mut Option<usize>, pts: &mut Vec<[f64; 3]>, out: &mut Vec<AimBondPath>| {
+        if let Some(i) = idx.take() {
+            if pts.len() >= 2 {
+                out.push(AimBondPath {
+                    index: i,
+                    points: std::mem::take(pts),
+                });
+            } else {
+                pts.clear();
+            }
+        }
+    };
+
+    for raw in content.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("Path index:") {
+            flush(&mut current_idx, &mut current_pts, &mut paths);
+            current_idx = rest.trim().parse::<usize>().ok();
+            expected_remaining = None;
+            continue;
+        }
+        if current_idx.is_none() {
+            continue;
+        }
+        if expected_remaining.is_none() {
+            if let Ok(n) = line.parse::<usize>() {
+                expected_remaining = Some(n);
+                continue;
+            }
+        }
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() >= 3 {
+            if let (Ok(xb), Ok(yb), Ok(zb)) = (
+                parts[0].parse::<f64>(),
+                parts[1].parse::<f64>(),
+                parts[2].parse::<f64>(),
+            ) {
+                if xb.is_finite() && yb.is_finite() && zb.is_finite() {
+                    current_pts.push([
+                        xb * BOHR_TO_ANGSTROM,
+                        yb * BOHR_TO_ANGSTROM,
+                        zb * BOHR_TO_ANGSTROM,
+                    ]);
+                    if let Some(rem) = expected_remaining.as_mut() {
+                        *rem = rem.saturating_sub(1);
+                    }
+                }
+            }
+        }
+    }
+    flush(&mut current_idx, &mut current_pts, &mut paths);
+    paths
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LinePoint {
     pub x_angstrom: f64,
     pub y_angstrom: f64,
@@ -211,19 +281,77 @@ pub fn parse_fuzzy_lidi(output: &str) -> FuzzyResult {
     }
     if let Some(idx) = output.find("Total delocalization index matrix") {
         let slice = &output[idx..];
-        for line in slice.lines().skip(2) {
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() >= 2 && parts[0].parse::<usize>().is_ok() {
-                let row: Vec<f64> = parts[1..]
+        let mut current_cols: Vec<usize> = Vec::new();
+        let mut entries: std::collections::BTreeMap<usize, std::collections::BTreeMap<usize, f64>> =
+            std::collections::BTreeMap::new();
+        let mut max_dim: usize = 0;
+
+        for line in slice.lines().skip(1) {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                if !entries.is_empty() {
+                    break;
+                }
+                continue;
+            }
+            let parts: Vec<&str> = trimmed.split_whitespace().collect();
+            if parts.is_empty() {
+                continue;
+            }
+            // Stop at next section banner or summary line
+            if trimmed.starts_with('*') || trimmed.starts_with("Note:") || trimmed.starts_with("Total ") {
+                if !entries.is_empty() {
+                    break;
+                }
+                continue;
+            }
+            // Wrapped column header row (all pure integers: e.g. "1  2  3  4  5" or "6  7  8  9  10")
+            if parts.iter().all(|p| p.parse::<usize>().is_ok()) {
+                let cols: Vec<usize> = parts.iter().filter_map(|p| p.parse::<usize>().ok()).collect();
+                if !cols.is_empty() {
+                    for &c in &cols {
+                        max_dim = max_dim.max(c);
+                    }
+                    current_cols = cols;
+                }
+                continue;
+            }
+            // Data row: "<row_idx> <val1> <val2> ..."
+            if let Ok(row_idx) = parts[0].parse::<usize>() {
+                let vals: Vec<f64> = parts[1..]
                     .iter()
                     .filter_map(|s| s.parse::<f64>().ok())
                     .collect();
-                if !row.is_empty() {
-                    res.di_matrix.push(row);
+                if !vals.is_empty() && row_idx >= 1 {
+                    max_dim = max_dim.max(row_idx);
+                    let row_map = entries.entry(row_idx).or_default();
+                    for (k, v) in vals.into_iter().enumerate() {
+                        let col_idx = if k < current_cols.len() {
+                            current_cols[k]
+                        } else {
+                            k + 1
+                        };
+                        max_dim = max_dim.max(col_idx);
+                        row_map.insert(col_idx, v);
+                    }
                 }
-            } else if !res.di_matrix.is_empty() && line.trim().is_empty() {
+            } else if !entries.is_empty() {
                 break;
             }
+        }
+
+        if max_dim > 0 && !entries.is_empty() {
+            let mut mat = vec![vec![0.0_f64; max_dim]; max_dim];
+            for (r, cols) in entries {
+                if r >= 1 && r <= max_dim {
+                    for (c, v) in cols {
+                        if c >= 1 && c <= max_dim {
+                            mat[r - 1][c - 1] = v;
+                        }
+                    }
+                }
+            }
+            res.di_matrix = mat;
         }
     }
     res

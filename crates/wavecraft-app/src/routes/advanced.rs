@@ -5,9 +5,9 @@ use std::path::Path;
 use wavecraft_core::commands::CommandGenerator;
 use wavecraft_core::engine::MultiwfnEngine;
 use wavecraft_core::parser::{
-    parse_aromaticity, parse_bond_orders, parse_cdft_fukui, parse_charges, parse_critical_points,
-    parse_esp_surface, parse_fuzzy_fragment_multipole, parse_fuzzy_lidi, parse_line_txt,
-    parse_mpp_planarity, parse_multipole,
+    parse_aim_paths, parse_aromaticity, parse_bond_orders, parse_cdft_fukui, parse_charges,
+    parse_critical_points, parse_esp_surface, parse_fuzzy_fragment_multipole, parse_fuzzy_lidi,
+    parse_line_txt, parse_mpp_planarity, parse_multipole,
 };
 
 use crate::state::{err_resp, resolve_multiwfn_timeout, ApiError, AppState};
@@ -31,6 +31,7 @@ pub(crate) async fn aim_handler(
 
     let mut cps_txt: Option<String> = None;
     let mut cpprop_txt: Option<String> = None;
+    let mut paths_txt: Option<String> = None;
     for gf in &res.generated_files {
         let fname = Path::new(gf)
             .file_name()
@@ -41,11 +42,17 @@ pub(crate) async fn aim_handler(
             cps_txt = fs::read_to_string(gf).ok();
         } else if fname.ends_with("cpprop.txt") {
             cpprop_txt = fs::read_to_string(gf).ok();
+        } else if fname == "paths.txt" {
+            paths_txt = fs::read_to_string(gf).ok();
         }
     }
 
     let critical_points =
         parse_critical_points(&res.stdout, cps_txt.as_deref(), cpprop_txt.as_deref());
+    let bond_paths = paths_txt
+        .as_deref()
+        .map(parse_aim_paths)
+        .unwrap_or_default();
     if !critical_points.is_empty() {
         let mut csv = String::from("index,type_code,type_label,x,y,z,rho,laplacian,elf\n");
         for cp in &critical_points {
@@ -62,6 +69,10 @@ pub(crate) async fn aim_handler(
                 cp.elf.map(|v| format!("{v:.6}")).unwrap_or_default()
             ));
         }
+        let aim_json = serde_json::json!({
+            "critical_points": critical_points,
+            "bond_paths": bond_paths,
+        });
         persist_task_structured_artifacts(
             &state.engine,
             &res.task_id,
@@ -69,7 +80,7 @@ pub(crate) async fn aim_handler(
             &req.file_path,
             "aim_critical_points",
             Some(&csv),
-            None,
+            Some(&aim_json),
         )
         .await;
     }
@@ -77,6 +88,7 @@ pub(crate) async fn aim_handler(
     Ok(Json(serde_json::json!({
         "task_id": res.task_id,
         "critical_points": critical_points,
+        "bond_paths": bond_paths,
         "duration_ms": res.duration_ms,
         "stdout": res.stdout,
     })))

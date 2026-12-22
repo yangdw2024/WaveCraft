@@ -56,6 +56,45 @@ export const ChargeAnalysisWorkspace: React.FC<{
   const [durationMs, setDurationMs] = useState<number | null>(null);
   const [highlightedChargeAtom, setHighlightedChargeAtom] = useState<number[]>([]);
   const [highlightedChargeLabel, setHighlightedChargeLabel] = useState<string>('');
+  const [fragExpr, setFragExpr] = useState<string>('');
+
+  const fragChargeSummary = useMemo(() => {
+    if (!charges.length || !fragExpr.trim()) return [] as { label: string; expr: string; count: number; sum: number }[];
+    const qMap = new Map(charges.map((c) => [c.index, c.charge]));
+    const total = inspection?.atoms.length || charges.length;
+    const expand = (expr: string): number[] => {
+      const ids: number[] = [];
+      for (const tok of expr.split(/[\s,]+/).filter(Boolean)) {
+        const mr = /^(\d+)-(\d+)$/.exec(tok);
+        const ms = /^(\d+)$/.exec(tok);
+        if (mr) {
+          const a = Number(mr[1]);
+          const b = Number(mr[2]);
+          for (let k = Math.max(1, a); k <= Math.min(total, b); k++) ids.push(k);
+        } else if (ms) {
+          const a = Number(ms[1]);
+          if (a >= 1 && a <= total) ids.push(a);
+        }
+      }
+      return Array.from(new Set(ids));
+    };
+    const parts = fragExpr.split(/[;|\n]+/).map((s) => s.trim()).filter(Boolean);
+    const used = new Set<number>();
+    const out: { label: string; expr: string; count: number; sum: number }[] = [];
+    parts.forEach((p, i) => {
+      if (p.toLowerCase() === 'c') return;
+      const ids = expand(p);
+      ids.forEach((id) => used.add(id));
+      const sum = ids.reduce((acc, id) => acc + (qMap.get(id) ?? 0), 0);
+      if (ids.length) out.push({ label: `片段 ${i + 1}`, expr: p, count: ids.length, sum });
+    });
+    const compIds = Array.from({ length: total }, (_, i) => i + 1).filter((id) => !used.has(id));
+    if (used.size > 0 && compIds.length > 0 && (parts.length === 1 || parts.some((p) => p.toLowerCase() === 'c'))) {
+      const sum = compIds.reduce((acc, id) => acc + (qMap.get(id) ?? 0), 0);
+      out.push({ label: '互补集 c', expr: `${compIds.length} 原子`, count: compIds.length, sum });
+    }
+    return out;
+  }, [charges, fragExpr, inspection]);
 
   const methodMeta = CHARGE_METHODS.find((m) => m.id === method);
 
@@ -182,6 +221,59 @@ export const ChargeAnalysisWorkspace: React.FC<{
               title={`3D 静电电荷着色模型 (${method})`}
               heightClass="h-[460px]"
             />
+
+            {/* Publication-grade Fragment Net Charge (Donor/Acceptor Δq) Calculator */}
+            <div className="glass-panel rounded-2xl p-4 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+                    片段净电荷与电荷转移 (Δq)
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    用于给体 D / 受体 A 净电荷求和（如 <code className="text-sky-300">1-6; 7-8</code> 或 <code className="text-sky-300">1-4; c</code>）
+                  </p>
+                </div>
+                {inspection && inspection.atoms.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const n = inspection.atoms.length;
+                      setFragExpr(`1-${Math.floor(n / 2)}; c`);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-sky-200 cursor-pointer"
+                  >
+                    快速对半划分
+                  </button>
+                )}
+              </div>
+              <input
+                value={fragExpr}
+                onChange={(e) => setFragExpr(e.target.value)}
+                placeholder="输入片段原子序号（如 1-4; 5 或 1-6; c）"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 font-mono text-xs text-slate-100 focus:outline-none focus:border-sky-500/60"
+              />
+              {fragChargeSummary.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+                  {fragChargeSummary.map((f) => (
+                    <div
+                      key={f.label + f.expr}
+                      className="px-3 py-2 rounded-xl bg-slate-950/90 border border-slate-800 flex flex-col gap-0.5"
+                    >
+                      <span className="text-[10px] text-slate-400">
+                        {f.label} ({f.count} 原子)
+                      </span>
+                      <span
+                        className={`text-sm font-mono font-bold ${
+                          f.sum > 0.005 ? 'text-sky-300' : f.sum < -0.005 ? 'text-rose-300' : 'text-slate-200'
+                        }`}
+                      >
+                        {f.sum >= 0 ? `+${f.sum.toFixed(4)}` : f.sum.toFixed(4)} e
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         }
         right={

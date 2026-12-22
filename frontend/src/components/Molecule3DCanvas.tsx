@@ -49,7 +49,10 @@ import {
 } from '../utils/publicationExport';
 import { exportCanvasFigure, type ExportFigureFormat } from '../utils/figureExport';
 import type {
+  AimBondPath,
+  AromaticRingOverlay,
   Atom3D,
+  AtomScalarOverlay,
   BondLink,
   BondOrderEntry,
   ChargeEntry,
@@ -68,6 +71,8 @@ import {
   updateMeshColors,
   chargeToHexColor,
   deviationToBwrHex,
+  scalarToOverlayHex,
+  aromaticValueToHex,
   formatAtomSelectionRanges,
   pointInPolygon,
 } from './canvas/canvasHelpers';
@@ -103,6 +108,9 @@ interface Molecule3DCanvasProps {
   bondOrders?: BondOrderEntry[];
   isosurface?: DualIsosurfaceResult | null;
   criticalPoints?: CriticalPoint[];
+  aimBondPaths?: AimBondPath[];
+  scalarOverlay?: AtomScalarOverlay | null;
+  aromaticRings?: AromaticRingOverlay[];
   dipoleVector?: { x: number; y: number; z: number; total?: number } | null;
   fragmentDipoles?: FragmentDipoleVector[];
   dipoleStyle?: DipoleArrowStyleConfig;
@@ -149,6 +157,9 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
   bondOrders,
   isosurface,
   criticalPoints,
+  aimBondPaths,
+  scalarOverlay,
+  aromaticRings,
   dipoleVector,
   fragmentDipoles,
   dipoleStyle,
@@ -281,6 +292,7 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
   const labelsRef = useRef<{ sprite: THREE.Sprite; atomIndex: number; pos: THREE.Vector3; radius: number }[]>([]);
   const pickableObjectsRef = useRef<THREE.Object3D[]>([]);
   const [colorByCharge, setColorByCharge] = useState(false);
+  const [showChargeValues, setShowChargeValues] = useState(false);
   const [showIso, setShowIso] = useState(true);
   const [isoWireframe, setIsoWireframe] = useState(false);
   const [antiClip, setAntiClip] = useState(true);
@@ -831,6 +843,12 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
     }
     const devLimit = effPlanarity.autoLimit ? maxAbsDev : Math.max(0.05, effPlanarity.limitAngstrom);
     const hasPlanarityColor = Boolean(atomDeviations && atomDeviations.length > 0);
+    const scalarMap = new Map<number, number>();
+    if (scalarOverlay && scalarOverlay.values.length > 0) {
+      for (const sv of scalarOverlay.values) {
+        scalarMap.set(sv.atom_index, sv.value);
+      }
+    }
     const outlineMat =
       hasPlanarityColor && effPlanarity.vmdOutline
         ? new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.BackSide })
@@ -860,16 +878,19 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
 
       const q = chargeMap.get(atom.index);
       const dev = devMap.get(atom.index);
+      const scVal = scalarMap.get(atom.index);
       const fs = fragStyleMap.get(atom.index);
       const atomOpacity = fs ? fs.opacity : 1.0;
       const colorHex =
         dev !== undefined
           ? deviationToBwrHex(dev, devLimit, effPlanarity.overflowBlack)
-          : colorByCharge && q !== undefined
-            ? chargeToHexColor(q)
-            : fs?.color
-              ? new THREE.Color(fs.color).getHex()
-              : new THREE.Color(atom.color || '#94a3b8').getHex();
+          : scVal !== undefined && scalarOverlay
+            ? scalarToOverlayHex(scVal, scalarOverlay.min, scalarOverlay.max, scalarOverlay.mode)
+            : colorByCharge && q !== undefined
+              ? chargeToHexColor(q)
+              : fs?.color
+                ? new THREE.Color(fs.color).getHex()
+                : new THREE.Color(atom.color || '#94a3b8').getHex();
 
       const isSelected = selectedIndices.includes(atom.index);
       const item: AtomInstance = {
@@ -1097,7 +1118,7 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
       }
     }
 
-    // Critical Points (AIM Topology)
+    // Critical Points & Curved QTAIM Gradient Bond Paths (AIM Topology)
     if (criticalPoints && criticalPoints.length > 0) {
       const cpGeo = new THREE.SphereGeometry(0.11, 20, 16);
       for (const cp of criticalPoints) {
@@ -1118,6 +1139,90 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
         const m = new THREE.Mesh(cpGeo, cpMat);
         m.position.set(cp.x - center.x, cp.y - center.y, cp.z - center.z);
         group.add(m);
+      }
+    }
+
+    if (aimBondPaths && aimBondPaths.length > 0) {
+      const pathMat = new THREE.MeshStandardMaterial({
+        color: 0xfb923c,
+        emissive: 0xea580c,
+        emissiveIntensity: 0.55,
+        roughness: 0.3,
+        metalness: 0.1,
+      });
+      for (const bp of aimBondPaths) {
+        if (!bp.points || bp.points.length < 2) continue;
+        const vecs = bp.points.map(
+          (p) => new THREE.Vector3(p[0] - center.x, p[1] - center.y, p[2] - center.z)
+        );
+        const curve = new THREE.CatmullRomCurve3(vecs);
+        const segs = Math.max(8, Math.min(48, vecs.length));
+        const tubeGeo = new THREE.TubeGeometry(curve, segs, 0.032, 8, false);
+        const mesh = new THREE.Mesh(tubeGeo, pathMat);
+        mesh.renderOrder = 3;
+        group.add(mesh);
+      }
+    }
+
+    // Aromaticity Shaded Ring Plane + Perimeter + Centroid Score Badge
+    if (aromaticRings && aromaticRings.length > 0 && atoms.length > 0) {
+      const atomMap = new Map(atoms.map((a) => [a.index, a]));
+      for (const ring of aromaticRings) {
+        const ringPts = ring.atomIndices
+          .map((idx) => atomMap.get(idx))
+          .filter((a): a is Atom3D => Boolean(a))
+          .map((a) => new THREE.Vector3(a.x - center.x, a.y - center.y, a.z - center.z));
+        if (ringPts.length < 3) continue;
+        const centroid = new THREE.Vector3();
+        for (const p of ringPts) centroid.add(p);
+        centroid.divideScalar(ringPts.length);
+
+        const colHex = ring.color || aromaticValueToHex(ring.method, ring.value);
+        const colNum = new THREE.Color(colHex).getHex();
+
+        // Translucent polygon fan from centroid
+        const verts: number[] = [];
+        for (let i = 0; i < ringPts.length; i++) {
+          const p1 = ringPts[i];
+          const p2 = ringPts[(i + 1) % ringPts.length];
+          verts.push(
+            centroid.x, centroid.y, centroid.z,
+            p1.x, p1.y, p1.z,
+            p2.x, p2.y, p2.z,
+          );
+        }
+        const fanGeo = new THREE.BufferGeometry();
+        fanGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+        fanGeo.computeVertexNormals();
+        const fanMat = new THREE.MeshBasicMaterial({
+          color: colNum,
+          transparent: true,
+          opacity: 0.32,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const fanMesh = new THREE.Mesh(fanGeo, fanMat);
+        fanMesh.renderOrder = 4;
+        group.add(fanMesh);
+
+        // Glowing perimeter ring tube
+        const ringCurve = new THREE.CatmullRomCurve3(ringPts, true, 'catmullrom', 0.08);
+        const perimGeo = new THREE.TubeGeometry(ringCurve, Math.max(24, ringPts.length * 8), 0.048, 8, true);
+        const perimMat = new THREE.MeshStandardMaterial({
+          color: colNum,
+          emissive: colNum,
+          emissiveIntensity: 0.65,
+          roughness: 0.25,
+        });
+        group.add(new THREE.Mesh(perimGeo, perimMat));
+
+        // Floating centroid score pill badge
+        const badge = makeTextBadgeSprite(ring.label, colHex, '#0b1220');
+        if (badge) {
+          badge.position.copy(centroid).add(new THREE.Vector3(0, 0.25, 0));
+          badge.renderOrder = 25;
+          group.add(badge);
+        }
       }
     }
 
@@ -1175,7 +1280,13 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
     }
 
     // Native WebGL Sprite Atom Labels (Zero lag, dual-color crisp pill, camera-facing anchor)
-    const shouldRenderLabels = (showSymbols || showIndices || (colorByCharge && chargeMap.size > 0)) && atoms.length > 0;
+    const showScalarLabels = Boolean(scalarOverlay?.showValues && scalarMap.size > 0);
+    const shouldRenderLabels =
+      (showSymbols ||
+        showIndices ||
+        showScalarLabels ||
+        (colorByCharge && showChargeValues && chargeMap.size > 0)) &&
+      atoms.length > 0;
     if (shouldRenderLabels) {
       const labeledAtoms = atoms.filter((a) => {
         if (labelScope === 'selected') {
@@ -1189,9 +1300,13 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
 
       for (const a of labeledAtoms) {
         const q = chargeMap.get(a.index);
-        const chargeText = colorByCharge && q !== undefined
-          ? `${q >= 0 ? '+' : ''}${q.toFixed(2)}`
-          : undefined;
+        const scVal = scalarMap.get(a.index);
+        const chargeText =
+          showScalarLabels && scVal !== undefined
+            ? `${scVal >= 0 ? '+' : ''}${scVal.toFixed(3)}`
+            : colorByCharge && showChargeValues && q !== undefined
+              ? `${q >= 0 ? '+' : ''}${q.toFixed(2)}`
+              : undefined;
         const isSelected = selectedIndices.includes(a.index);
         const sprite = createAtomLabelSprite(
           a.symbol,
@@ -1456,6 +1571,7 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
     bonds,
     style,
     colorByCharge,
+    showChargeValues,
     chargeMap,
     bondOrderMap,
     selectedIndices,
@@ -1478,6 +1594,9 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
     unitCell,
     fragmentStyles,
     criticalPoints,
+    aimBondPaths,
+    scalarOverlay,
+    aromaticRings,
     showSymbols,
     showIndices,
     labelScope,
@@ -1950,18 +2069,34 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
           ))}
 
           {charges && charges.length > 0 && (
-            <Tooltip content="按原子电荷量为原子渲染色阶 (负电荷暖红，正电荷冷蓝)" title="原子电荷着色">
-              <button
-                onClick={() => setColorByCharge((v) => !v)}
-                className={`px-2 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-                  colorByCharge
-                    ? 'bg-rose-500/20 text-rose-200 border border-rose-400/40'
-                    : 'bg-slate-900 text-slate-400 border border-slate-800'
-                }`}
-              >
-                电荷着色
-              </button>
-            </Tooltip>
+            <>
+              <Tooltip content="按原子电荷量为原子渲染红-白-蓝色阶 (负电荷暖红，正电荷冷蓝)" title="原子电荷着色">
+                <button
+                  onClick={() => setColorByCharge((v) => !v)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                    colorByCharge
+                      ? 'bg-rose-500/20 text-rose-200 border border-rose-400/40'
+                      : 'bg-slate-900 text-slate-400 border border-slate-800'
+                  }`}
+                >
+                  电荷着色
+                </button>
+              </Tooltip>
+              {colorByCharge && (
+                <Tooltip content="切换 3D 原子球上的电荷数值标签（顶刊论文配图推荐关闭，搭配右上角色标）" title="显示/隐藏电荷数值">
+                  <button
+                    onClick={() => setShowChargeValues((v) => !v)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                      showChargeValues
+                        ? 'bg-sky-500/20 text-sky-200 border border-sky-400/40'
+                        : 'bg-slate-900 text-slate-400 border border-slate-800'
+                    }`}
+                  >
+                    {showChargeValues ? '数值: 开' : '数值: 关'}
+                  </button>
+                </Tooltip>
+              )}
+            </>
           )}
 
           {isosurface && (
@@ -2840,6 +2975,83 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
             </div>
           );
         })()}
+
+        {/* CDFT / Atom Scalar Overlay Colorbar */}
+        {scalarOverlay && scalarOverlay.values.length > 0 && !(atomDeviations && atomDeviations.length > 0) && !pubPanelOpen && (
+          <div className="absolute top-3 right-3 pointer-events-none bg-[#0a101e]/94 border border-slate-700/85 rounded-xl p-2.5 shadow-xl flex flex-col gap-1.5 w-56">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-100">
+              <span>{scalarOverlay.title}</span>
+              <span className="font-mono text-violet-300 text-[10px]">{scalarOverlay.unit}</span>
+            </div>
+            <div className="flex justify-between text-[10px] font-mono">
+              <span className={scalarOverlay.mode === 'diverging' ? 'text-rose-300' : 'text-slate-300'}>
+                {scalarOverlay.mode === 'diverging'
+                  ? `-${Math.max(Math.abs(scalarOverlay.min), Math.abs(scalarOverlay.max)).toFixed(3)}`
+                  : scalarOverlay.min.toFixed(3)}
+              </span>
+              {scalarOverlay.mode === 'diverging' && <span className="text-slate-100">0.000</span>}
+              <span
+                className={
+                  scalarOverlay.mode === 'f_plus'
+                    ? 'text-emerald-300'
+                    : scalarOverlay.mode === 'f_minus'
+                      ? 'text-rose-300'
+                      : scalarOverlay.mode === 'f_zero'
+                        ? 'text-violet-300'
+                        : 'text-sky-300'
+                }
+              >
+                {scalarOverlay.mode === 'diverging'
+                  ? `+${Math.max(Math.abs(scalarOverlay.min), Math.abs(scalarOverlay.max)).toFixed(3)}`
+                  : scalarOverlay.max.toFixed(3)}
+              </span>
+            </div>
+            <div
+              className="h-2.5 rounded-full w-full border border-slate-700/60"
+              style={{
+                background:
+                  scalarOverlay.mode === 'diverging'
+                    ? 'linear-gradient(to right, #f22938 0%, #f2f2f5 50%, #2470f5 100%)'
+                    : scalarOverlay.mode === 'f_plus'
+                      ? 'linear-gradient(to right, #f0f5f2 0%, #10b981 100%)'
+                      : scalarOverlay.mode === 'f_minus'
+                        ? 'linear-gradient(to right, #f5f0f0 0%, #e11d48 100%)'
+                        : 'linear-gradient(to right, #f2f0f7 0%, #7c3aed 100%)',
+              }}
+            />
+            {(scalarOverlay.negLabel || scalarOverlay.posLabel) && (
+              <div className="flex justify-between text-[10px] text-slate-300">
+                <span className="text-rose-300">{scalarOverlay.negLabel || ''}</span>
+                <span className="text-sky-300">{scalarOverlay.posLabel || ''}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Atomic Charge RWB Colorbar Overlay (publication-ready, matches chargeToHexColor) */}
+        {colorByCharge && charges && charges.length > 0 && !scalarOverlay && !(atomDeviations && atomDeviations.length > 0) && !pubPanelOpen && (
+          <div className="absolute top-3 right-3 pointer-events-none bg-[#0a101e]/94 border border-slate-700/85 rounded-xl p-2.5 shadow-xl flex flex-col gap-1.5 w-52">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-100">
+              <span>原子净电荷 q</span>
+              <span className="font-mono text-cyan-300 text-[10px]">e (RWB)</span>
+            </div>
+            <div className="flex justify-between text-[10px] font-mono">
+              <span className="text-rose-300">-1.00</span>
+              <span className="text-slate-100">0.00</span>
+              <span className="text-sky-300">+1.00</span>
+            </div>
+            <div
+              className="h-2.5 rounded-full w-full border border-slate-700/60"
+              style={{
+                background: 'linear-gradient(to right, #eb4d42 0%, #ebebf0 50%, #3d8ff2 100%)',
+              }}
+            />
+            <div className="flex justify-between text-[10px] text-slate-300">
+              <span className="text-rose-300">富电子 (−)</span>
+              <span className="text-sky-300">缺电子 (+)</span>
+            </div>
+          </div>
+        )}
 
         {/* Empty State */}
         {atoms.length === 0 && (

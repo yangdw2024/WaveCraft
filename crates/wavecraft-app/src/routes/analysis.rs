@@ -31,15 +31,21 @@ pub(crate) async fn charges_handler(
     require_wavefunction_file(&req.file_path, &format!("原子电荷分析 ({})", req.method))?;
     let cmds = CommandGenerator::charge_commands(&req.method)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
-    if CommandGenerator::charge_requires_2026_12(&req.method) {
+    if CommandGenerator::charge_requires_2026_12(&req.method) || req.method == "AIM" {
         let ver = state.engine.probe_multiwfn_version().await;
         if ver.version.is_some() && !ver.supports_2026_12_charges() {
+            let hint = if req.method == "AIM" {
+                "旧版 Multiwfn 3.8 请在「全功能菜单」中使用 Menu 17 盆分析计算 AIM 电荷，或切换至 Multiwfn 2026.12.11+（已内置 Menu 7→14 一键 AIM 电荷）"
+            } else {
+                "旧版 Menu 7 仅支持至 20 MBIS，请在引擎设置中切换至 Multiwfn 2026.12.11+"
+            };
             return Err(err_resp(
                 StatusCode::BAD_REQUEST,
                 format!(
-                    "当前 Multiwfn 版本 ({}) 不支持 {} 电荷（需要 Multiwfn 2026.12 或更高版本；旧版 Menu 7 仅支持至 20 MBIS）。请在引擎设置中切换至 Multiwfn 2026.12.11+。",
+                    "当前 Multiwfn 版本 ({}) 不支持一键 {} 电荷：{}。",
                     ver.display_label(),
-                    req.method
+                    req.method,
+                    hint
                 ),
             ));
         }

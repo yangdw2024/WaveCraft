@@ -1558,4 +1558,58 @@ FINAL SINGLE POINT ENERGY      -40.5123456789
         assert!(summary.homo_index.is_none());
         assert!(summary.lumo_index.is_none());
     }
+
+    #[test]
+    fn test_parse_aim_paths_bohr_to_angstrom() {
+        let sample = "\
+        2
+
+Path index:         1
+        2
+  0.0000000000E+00  0.0000000000E+00  0.0000000000E+00
+  1.0000000000E+00  0.0000000000E+00  0.0000000000E+00
+
+Path index:         2
+        2
+  0.0  1.0  0.0
+  0.0  2.0  0.0
+";
+        let paths = parse_aim_paths(sample);
+        assert_eq!(paths.len(), 2);
+        assert_eq!(paths[0].index, 1);
+        assert_eq!(paths[0].points.len(), 2);
+        assert!((paths[0].points[1][0] - BOHR_TO_ANGSTROM).abs() < 1e-6);
+        assert!((paths[1].points[1][1] - 2.0 * BOHR_TO_ANGSTROM).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_parse_fuzzy_lidi_wrapped_matrix() {
+        let sample = "\
+Localization index:
+  1(C ): 4.240   2(C ): 4.240   3(C ): 4.240   4(C ): 4.240   5(C ): 4.240   6(C ): 4.240
+ Total delocalization index matrix *********************
+             1             2             3             4             5
+     1    4.240    1.469    0.106    0.105    0.106
+     2    1.469    4.240    1.469    0.106    0.105
+     3    0.106    1.469    4.240    1.469    0.106
+     4    0.105    0.106    1.469    4.240    1.469
+     5    0.106    0.105    0.106    1.469    4.240
+     6    1.469    0.106    0.105    0.106    1.469
+             6
+     1    1.469
+     2    0.106
+     3    0.105
+     4    0.106
+     5    1.469
+     6    4.240
+
+";
+        let res = parse_fuzzy_lidi(sample);
+        assert_eq!(res.li_entries.len(), 6);
+        assert_eq!(res.di_matrix.len(), 6);
+        assert_eq!(res.di_matrix[0].len(), 6);
+        assert!((res.di_matrix[0][5] - 1.469).abs() < 1e-6);
+        assert!((res.di_matrix[5][0] - 1.469).abs() < 1e-6);
+        assert!((res.di_matrix[5][5] - 4.240).abs() < 1e-6);
+    }
 }

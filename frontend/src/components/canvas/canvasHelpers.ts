@@ -110,6 +110,67 @@ export function pointInPolygon(x: number, y: number, poly: { x: number; y: numbe
   return inside;
 }
 
+export function scalarToOverlayHex(
+  value: number,
+  min: number,
+  max: number,
+  mode: 'diverging' | 'f_plus' | 'f_minus' | 'f_zero',
+): number {
+  const c = new THREE.Color();
+  if (mode === 'diverging') {
+    const absMax = Math.max(1e-6, Math.abs(min), Math.abs(max));
+    const t = Math.max(-1, Math.min(1, value / absMax));
+    // Standard CDFT Dual Descriptor: red = negative (electrophilic attack site, f- dominates), white = 0, blue = positive (nucleophilic attack site, f+ dominates)
+    if (t < 0) {
+      const a = -t;
+      c.setRGB(0.95, 0.95 * (1 - a) + 0.16 * a, 0.96 * (1 - a) + 0.22 * a);
+    } else {
+      const a = t;
+      c.setRGB(0.95 * (1 - a) + 0.14 * a, 0.95 * (1 - a) + 0.44 * a, 0.96);
+    }
+    return c.getHex();
+  }
+  const span = Math.max(1e-6, max - min);
+  const t = Math.max(0, Math.min(1, (value - min) / span));
+  if (mode === 'f_plus') {
+    // White -> Emerald
+    c.setRGB(0.94 * (1 - t) + 0.06 * t, 0.96 * (1 - t) + 0.72 * t, 0.95 * (1 - t) + 0.50 * t);
+  } else if (mode === 'f_minus') {
+    // White -> Rose
+    c.setRGB(0.96 * (1 - t) + 0.88 * t, 0.94 * (1 - t) + 0.11 * t, 0.94 * (1 - t) + 0.28 * t);
+  } else {
+    // White -> Violet (f0 radical)
+    c.setRGB(0.95 * (1 - t) + 0.49 * t, 0.94 * (1 - t) + 0.23 * t, 0.97 * (1 - t) + 0.93 * t);
+  }
+  return c.getHex();
+}
+
+export function aromaticValueToHex(method: string, value: number): string {
+  const m = method.toUpperCase();
+  if (m === 'HOMA') {
+    if (value >= 0.75) return '#10b981'; // strong aromatic (emerald)
+    if (value >= 0.35) return '#f59e0b'; // weak/moderate (amber)
+    return '#f43f5e'; // non-/anti-aromatic (rose)
+  }
+  if (m === 'BIRD') {
+    if (value >= 60) return '#10b981';
+    if (value >= 30) return '#f59e0b';
+    return '#f43f5e';
+  }
+  if (m === 'FLU') {
+    // Lower FLU = more aromatic
+    if (value <= 0.015) return '#10b981';
+    if (value <= 0.04) return '#f59e0b';
+    return '#f43f5e';
+  }
+  if (m === 'PDI') {
+    if (value >= 0.07) return '#10b981';
+    if (value >= 0.03) return '#f59e0b';
+    return '#f43f5e';
+  }
+  return '#38bdf8';
+}
+
 export function deviationToBwrHex(ds: number, limit: number, overflowBlack = false): number {
   const safeLim = Math.max(0.05, limit);
   if (overflowBlack && Math.abs(ds) > safeLim) {

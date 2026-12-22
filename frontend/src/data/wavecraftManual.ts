@@ -227,7 +227,8 @@ export const WAVECRAFT_MANUAL_SECTIONS: ManualSection[] = [
     summary:
       '电荷工作区支持 Hirshfeld / ADCH / CM5 / RESP 等方案；键级工作区支持 Mayer / Wiberg / Fuzzy / IBSI，并支持表格行与 3D 模型联动高亮。Advanced 工作区覆盖 AIM 拓扑、芳香性、平面性（MPP/SDP）、CDFT 等。',
     steps: [
-      '原子电荷：选择方案后运行 Multiwfn，表格显示元素/原子序号/电荷；支持导出 CSV 与复制脚本。电荷数值随所选方案与波函数质量变化，请勿混用不同方案的阈值。',
+      '原子电荷（支持全部 20 种方案，分 3 大类按场景选型）：① 密度划分/偶极校正类（推荐用于分析分子内电荷分布、给受体推拉电子 Δq 与化学直觉）：ADCH（物理意义最优、严格重现偶极矩，综合首选）、CM5（极快、基组依赖小）、Hirshfeld / Hirshfeld-I（内置 atmrad 径向密度，无需调用外部 Gaussian）、MBIS、VDD、Becke、AIM（2026.12+ 支持 Menu 7→14 一键计算）；② 静电势拟合类（推荐用于 GROMACS / AMBER / GAFF 分子动力学力场参数化）：RESP、CHELPG、MK、HLY（2026.12+）；③ 半经验/力场/基函数类：MMFF94 / AM1-BCC / ABCG2（2026.12+，极速）、EEM、Gasteiger、Mulliken / Lowdin / SCPA（仅作快速定性参考，大基组/含弥散函数下基组依赖极强，请勿直接用于定量结论）。',
+      '顶刊论文电荷出图规范：3D 视口已拆分为「电荷着色」与「电荷数值」两个独立开关——投稿图建议开启「电荷着色」+ 关闭「电荷数值」（配右上角红-白-蓝色标，避免数字遮挡球棍），或使用右侧「片段净电荷 Δq」汇总给体 D / 受体 A 电荷转移并导出 600 DPI 柱状图与 .chg 文件。',
       '键级：运行后可查看原子对键级并排序；点击表格行或原子可高亮 3D 视图中的对应原子/键，方便核对。',
       '平面性：MPP/SDP 按原子坐标计算，输出每个原子偏离平面的距离；结果可直接用于讨论共轭骨架的扭曲程度。',
       'AIM 拓扑：显示临界点（BCP/RCP 等）与对应路径数据；芳香性模块提供 NICS、HOMA、BIRD、MCI、PDI、Shannon 指数等输出。',

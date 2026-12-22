@@ -629,6 +629,7 @@ async fn main() {
     }
 
     tracing_subscriber::fmt()
+        .with_ansi(!cfg!(windows))
         .with_env_filter(
             env::var("RUST_LOG").unwrap_or_else(|_| "wavecraft_app=info,wavecraft_core=info".into()),
         )

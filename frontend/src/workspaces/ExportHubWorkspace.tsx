@@ -414,67 +414,105 @@ export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({
               恢复分子同目录
             </button>
           </div>
+          <div className="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800 text-[11px] text-slate-400 leading-relaxed">
+            <span className="text-emerald-300 font-semibold">复用用法（3 步）：</span>
+            ① 先在任意分析模块计算并在本页勾选导出保存到一个文件夹（生成 <code className="text-cyan-300">.json / .csv</code>）；
+            ② 下次打开软件选择该文件夹，点击 <span className="text-emerald-200 font-semibold">「扫描并复用已有结果」</span>；
+            ③ 对带 <span className="text-sky-200 font-semibold">「载入复用（免重算）」</span> 按钮的 JSON 结果直接点击，即可零耗时恢复数据与 3D 着色，无需重跑 Multiwfn。
+          </div>
           {scanNotice && (
             <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200">
               {scanNotice}
             </div>
           )}
-          {existingItems.length > 0 && (
-            <div className="space-y-1.5 pt-1 min-h-[100px] max-h-[45vh] resize-y overflow-y-auto pr-1">
-              {existingItems.map((item) => {
-                const canReuseToUi =
-                  item.reusable_json &&
-                  (item.kind === 'planarity_json' ||
-                    item.kind === 'multipole_json' ||
-                    item.kind === 'fragment_dipole_json' ||
-                    item.kind === 'esp_surface_json' ||
-                    item.kind === 'aim_json');
-                return (
-                  <div
-                    key={item.path}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/85 border border-slate-800 text-xs"
-                  >
-                    <div className="min-w-0 flex-1 flex items-center gap-2 flex-wrap">
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span className="font-mono text-slate-100 truncate">{item.name}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 font-mono shrink-0">
-                        {item.kind}
-                      </span>
-                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                        {(item.size_bytes / 1024).toFixed(1)} KB
-                      </span>
+          {existingItems.length > 0 && (() => {
+            const reusableItems = existingItems.filter(
+              (item) =>
+                item.reusable_json &&
+                (item.kind === 'planarity_json' ||
+                  item.kind === 'multipole_json' ||
+                  item.kind === 'fragment_dipole_json' ||
+                  item.kind === 'esp_surface_json' ||
+                  item.kind === 'aim_json')
+            );
+            const otherItems = existingItems.filter((item) => !reusableItems.includes(item));
+            return (
+              <div className="space-y-2.5 pt-1 min-h-[100px] max-h-[45vh] resize-y overflow-y-auto pr-1">
+                {reusableItems.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-sky-300">
+                      可直接复用分析结果（{reusableItems.length} 项 · 免重算）
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {canReuseToUi && onReuseAnalysis && (
+                    {reusableItems.map((item) => (
+                      <div
+                        key={item.path}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/90 border border-sky-500/35 text-xs"
+                      >
+                        <div className="min-w-0 flex-1 flex items-center gap-2 flex-wrap">
+                          <FileSpreadsheet className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                          <span className="font-mono text-slate-100 truncate">{item.name}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900 border border-sky-700/60 text-sky-300 font-mono shrink-0">
+                            {item.kind}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                            {(item.size_bytes / 1024).toFixed(1)} KB
+                          </span>
+                        </div>
+                        {onReuseAnalysis && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onReuseAnalysis({
+                                kind: item.kind as ReusedAnalysisPayload['kind'],
+                                source_path: item.path,
+                                source_name: item.name,
+                                data: item.reusable_json!,
+                              })
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-100 text-[11px] font-semibold cursor-pointer shrink-0"
+                          >
+                            载入复用（免重算）
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {otherItems.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-slate-400">
+                      目录中的其他本地文件（{otherItems.length} 项 · 已在本地磁盘，无需重复下载）
+                    </div>
+                    {otherItems.map((item) => (
+                      <div
+                        key={item.path}
+                        className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-950/60 border border-slate-800 text-xs"
+                      >
+                        <div className="min-w-0 flex-1 flex items-center gap-2 flex-wrap">
+                          <FileText className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                          <span className="font-mono text-slate-300 truncate">{item.name}</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-400 font-mono shrink-0">
+                            {item.kind}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                            {(item.size_bytes / 1024).toFixed(1)} KB
+                          </span>
+                        </div>
                         <button
                           type="button"
-                          onClick={() =>
-                            onReuseAnalysis({
-                              kind: item.kind as ReusedAnalysisPayload['kind'],
-                              source_path: item.path,
-                              source_name: item.name,
-                              data: item.reusable_json!,
-                            })
-                          }
-                          className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 text-[11px] font-semibold cursor-pointer"
+                          onClick={() => navigator.clipboard?.writeText(item.path)}
+                          className="px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px] cursor-pointer shrink-0"
+                          title="复制本地绝对路径（避免外部目录触发下载权限拦截）"
                         >
-                          载入复用（免重算）
+                          复制路径
                         </button>
-                      )}
-                      <a
-                        href={api.downloadUrl(item.path)}
-                        download={item.name}
-                        className="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[11px] flex items-center gap-1"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>下载</span>
-                      </a>
-                    </div>
+                      </div>
+                    ))}
                   </div>
-                );
-              })}
-            </div>
-          )}
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
 

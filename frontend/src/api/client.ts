@@ -470,6 +470,7 @@ export const api = {
     reqJson<{
       task_id: string;
       critical_points: CriticalPoint[];
+      bond_paths?: import('../types/quantum').AimBondPath[];
       duration_ms: number;
       stdout: string;
     }>('/aim', {

@@ -116,10 +116,17 @@ def run_wsl_argv(argv: Sequence[str], distro: str = "Ubuntu", timeout: int = 60,
 
 def run_wsl_command(cmd: str, distro: str = "Ubuntu", timeout: int = 60, input_data: str = None):
     distro = get_wsl_distro({"distro": distro})
-    args = ["wsl", "-d", distro, "--", "bash", "-c", cmd]
+    # Pass script over stdin (`bash -s`) when no custom stdin is provided so Windows/WSL
+    # never prematurely expands `$cand` / `$f` variables in an outer shell.
+    if input_data is None:
+        args = ["wsl", "-d", distro, "--", "bash", "-s"]
+        send_stdin = cmd
+    else:
+        args = ["wsl", "-d", distro, "--", "bash", "-c", cmd]
+        send_stdin = input_data
     p = subprocess.Popen(
         args,
-        stdin=subprocess.PIPE if input_data is not None else None,
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -127,7 +134,7 @@ def run_wsl_command(cmd: str, distro: str = "Ubuntu", timeout: int = 60, input_d
         errors="replace",
         creationflags=_WIN_NO_WINDOW,
     )
-    out, err = p.communicate(input=input_data, timeout=timeout)
+    out, err = p.communicate(input=send_stdin, timeout=timeout)
     return p.returncode, out, err
 
 
@@ -159,7 +166,10 @@ _MULTIWFN_PROBE_RAW = (
     "\"$HOME\"/*/Multiwfn*/Multiwfn_noGUI \"$HOME\"/*/Multiwfn*/Multiwfn "
     "\"$HOME\"/software/*/Multiwfn* \"$HOME\"/apps/*/Multiwfn* "
     "\"$HOME\"/opt/Multiwfn*/Multiwfn_noGUI \"$HOME\"/opt/Multiwfn*/Multiwfn "
+    "\"$HOME\"/opt/Multiwfn*/Multiwfn*/Multiwfn_noGUI \"$HOME\"/opt/Multiwfn*/Multiwfn*/Multiwfn "
+    "\"$HOME\"/opt/*/Multiwfn*/Multiwfn_noGUI \"$HOME\"/opt/*/Multiwfn*/Multiwfn "
     "/opt/Multiwfn*/Multiwfn_noGUI /opt/Multiwfn*/Multiwfn "
+    "/opt/Multiwfn*/Multiwfn*/Multiwfn_noGUI /opt/Multiwfn*/Multiwfn*/Multiwfn "
     "/opt/soft/Multiwfn*/Multiwfn_noGUI /opt/soft/Multiwfn*/Multiwfn "
     "/opt/soft/multiwfn*/Multiwfn_noGUI /opt/soft/multiwfn*/Multiwfn "
     "/opt/soft/*/Multiwfn*/Multiwfn_noGUI /opt/soft/*/Multiwfn*/Multiwfn "
@@ -169,9 +179,10 @@ _MULTIWFN_PROBE_RAW = (
     "  [ -f \"$cand\" ] && [ -x \"$cand\" ] && echo \"$cand\"; "
     "done | awk '!seen[$0]++' | head -n 6; "
     "( command -v timeout >/dev/null 2>&1 && "
-    "  timeout 4 find \"$HOME\" /opt /usr/local /usr/share -maxdepth 4 -type f "
-    "  \\( -name 'Multiwfn_noGUI' -o -name 'Multiwfn' -o -name 'multiwfn' \\) "
-    "  -perm -u+x 2>/dev/null || true ) | head -n 8 "
+    "  timeout 4 find \"$HOME\" /opt /usr/local /usr/share -maxdepth 4 "
+    "  \\( -name miniconda3 -o -name miniforge3 -o -name .cache -o -name .rustup -o -name .cargo -o -name .local -o -name .vscode-server -o -name cp2k-build -o -name node_modules \\) -prune -o "
+    "  -type f \\( -name 'Multiwfn_noGUI' -o -name 'Multiwfn' -o -name 'multiwfn' \\) "
+    "  -perm -u+x -print 2>/dev/null || true ) | head -n 8 "
     "| while read -r f; do echo \"$f\"; done | awk '!seen[$0]++' | head -n 10"
 )
 

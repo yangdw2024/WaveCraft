@@ -893,6 +893,22 @@ impl MultiwfnEngine {
         Ok(())
     }
 
+    /// Recursively copy a small directory (e.g. Multiwfn `examples/atmrad` for Hirshfeld-I).
+    fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+        fs::create_dir_all(dst)?;
+        for entry in fs::read_dir(src)? {
+            let entry = entry?;
+            let ty = entry.file_type()?;
+            let to = dst.join(entry.file_name());
+            if ty.is_dir() {
+                Self::copy_dir_recursive(&entry.path(), &to)?;
+            } else if ty.is_file() {
+                fs::copy(entry.path(), to)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Prune oldest `run_*` working directories beyond `keep_latest` to prevent disk bloat.
     fn prune_old_run_dirs(work_dir_root: &str, keep_latest: usize) {
         let Ok(entries) = fs::read_dir(work_dir_root) else {
@@ -980,6 +996,29 @@ impl MultiwfnEngine {
         let run_dir = PathBuf::from(&cfg.work_dir_root).join(format!("run_{task_id}"));
         fs::create_dir_all(&run_dir).map_err(|e| format!("无法创建计算工作目录: {e}"))?;
         Self::prune_old_run_dirs(&cfg.work_dir_root, 50);
+
+        // Hirshfeld-I (Menu 7 -> 15) requires `examples/atmrad/` in cwd to avoid calling Gaussian interactively.
+        if commands.len() >= 2 && commands[0] == "7" && commands[1] == "15" {
+            let mut atmrad_src = cfg
+                .examples_dir
+                .as_deref()
+                .map(|e| PathBuf::from(e).join("atmrad"))
+                .filter(|p| p.is_dir());
+            if atmrad_src.is_none() {
+                if let Some(parent) = Path::new(mwfn_path).parent() {
+                    let cand = parent.join("examples").join("atmrad");
+                    if cand.is_dir() {
+                        atmrad_src = Some(cand);
+                    }
+                }
+            }
+            if let Some(src) = atmrad_src {
+                let dst = run_dir.join("atmrad");
+                if !dst.exists() {
+                    let _ = Self::copy_dir_recursive(&src, &dst);
+                }
+            }
+        }
 
         let started_at = Utc::now().to_rfc3339();
         let task_record = TaskRecord {

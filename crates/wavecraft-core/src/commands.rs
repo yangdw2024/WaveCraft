@@ -164,9 +164,10 @@ impl CommandGenerator {
             "ADCH" => vec!["7", "11", "1", "y", "0", "q"],
             "CHELPG" => vec!["7", "12", "1", "y", "0", "0", "q"],
             "MK" => vec!["7", "13", "1", "y", "0", "0", "q"],
-            // AIM basin charges via Menu 17 -> 1 (electron density basins) -> 1 -> 2 (integrate & print charges)
-            "AIM" => vec!["17", "1", "1", "1", "2", "0", "-10", "q"],
-            "Hirshfeld-I" => vec!["7", "15", "1", "1", "y", "0", "q"],
+            // Multiwfn 2026.12+ built-in Menu 7 -> 14 AIM atomic charge (legacy 3.8 uses Menu 17 basin analysis)
+            "AIM" => vec!["7", "14", "1", "y", "0", "q"],
+            // Requires `atmrad/` directory in run_dir (staged automatically by MultiwfnEngine)
+            "Hirshfeld-I" => vec!["7", "15", "1", "y", "0", "q"],
             "CM5" => vec!["7", "16", "1", "y", "0", "q"],
             "EEM" => vec!["7", "17", "g", "0", "y", "-1", "0", "q"],
             "RESP" => vec!["7", "18", "1", "y", "0", "0", "q"],
@@ -333,6 +334,10 @@ impl CommandGenerator {
             "2".into(),
             "3".into(),
             "7".into(),
+            "0".into(),
+            "8".into(),
+            "-5".into(),
+            "4".into(),
             "0".into(),
             "-4".into(),
             "4".into(),

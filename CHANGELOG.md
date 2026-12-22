@@ -2,6 +2,24 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.0.40] - 2026-12-22
+
+- **P0 Atomic Charge, Launcher, WSL2 & Export Reuse Fixes**:
+  - Fixed `Hirshfeld-I` (`Menu 7 -> 15`) on both `Multiwfn 3.8` and `2026.12.11` by staging `<examples>/atmrad/` into `run_dir` automatically.
+  - Added `Multiwfn 2026.12.11+` built-in `AIM` atomic charge (`Menu 7 -> 14`) with clear fail-closed guidance on legacy `3.8` (`Menu 17`). All **20/20** atomic charge models verified on `CH3Cl.fchk`.
+  - Fixed 3D charge label clipping (`depthTest: false`), decoupled `电荷着色` from independent `数值: 关/开` toggle (default OFF for publication-grade red-white-blue coloring), added RWB colorbar and fragment net charge / charge-transfer (`Δq`) calculator.
+  - Expanded in-app WaveCraft manual (`wavecraftManual.ts`) with full 20-model atomic charge selection guide and top-journal plotting norms.
+  - Fixed WSL2 Ubuntu Multiwfn auto-detection in `scripts/linux_bridge.py` (`bash -s` stdin script passing + nested `opt/Multiwfn*` discovery + pruning `miniconda3`/`miniforge3`/`.cache`/`.rustup`).
+  - Added silent no-console Windows launcher (`start_wavecraft_silent.vbs`) and disabled Windows ANSI escape sequences (`with_ansi(!cfg!(windows))`) in `tracing_subscriber`.
+  - Improved `ExportHubWorkspace` reuse workflow with a 3-step guide and separated reusable `.json` results (`载入复用（免重算）`) from other local files (`复制路径`, avoiding `403` download errors on external directories).
+- **P1 Publication-Grade Quantum Visualizations**:
+  - **AIM QTAIM Curved Gradient Bond Paths**: Updated `aim_topology_commands()` (`2 -> 2 -> 3 -> 7 -> 0 -> 8 -> -5 -> 4 -> 0 -> -4 -> 4 -> 0 -> -10 -> q`), added `parse_aim_paths()` (`paths.txt` Bohr → Ångström), persisted `aim_json` for zero-recompute reuse, and rendered glowing 3D curved `TubeGeometry` bond paths alongside critical points.
+  - **Fuzzy DI Wrapped Matrix Fix + Interactive Publication Heatmap**: Fixed `parse_fuzzy_lidi()` to reassemble Multiwfn 5-column wrapped blocks into exact `N×N` symmetric matrices (e.g. `benzene.fch` `12×12` instead of truncated `38×5`), and added `FuzzyDiHeatmap.tsx` (`Viridis` / `Plasma` / `Blues` / `Ice-Cyan`, white/dark canvas, hover tooltip, click-to-highlight atom pair in 3D, SVG/PNG export).
+  - **CDFT 3D Reactivity Coloring**: Mapped `Δf` (diverging RWB), `f⁺` (emerald), `f⁻` (rose), and `f⁰` (violet) directly onto 3D atoms with colorbars and optional value badges (default OFF).
+  - **Aromaticity 3D Shaded Ring Overlay**: Rendered translucent shaded ring polygons, glowing perimeter tubes, and high-contrast centroid score badges (`HOMA = 0.987`, `Bird`, `PDI`, `FLU`, `MCI`).
+  - Auto-selected high-contrast dark/light ink in `makeTextBadgeSprite()` based on background luminance (fixes white-on-amber `μ = 2.08 D` dipole badge readability).
+  - Raised default height of `adv_fuzzy_panel` and `adv_cdft_dipole_panel` to `620 px` so the full `12×12` heatmap fits cleanly above the fold.
+
 ## [v4.0.36] - 2026-12-21
 
 - **Community PR #1 Merged (`@Stardust0831`)**:
