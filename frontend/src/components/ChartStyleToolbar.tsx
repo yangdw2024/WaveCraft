@@ -69,7 +69,7 @@ export const ChartStyleToolbar: React.FC<ChartStyleToolbarProps> = ({
         className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md border font-semibold transition-colors ${
           openMenu === 'style'
             ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50'
-            : 'bg-white/95 text-slate-900 border-slate-300 hover:bg-white'
+            : 'bg-[#ffffff] text-[#0f172a] border-[#cbd5e1] hover:bg-[#f1f5f9]'
         }`}
         title="自定义出版背景色（含透明无底）、字体、字号与粗体预设"
       >

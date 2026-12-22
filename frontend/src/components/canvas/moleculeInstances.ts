@@ -82,7 +82,11 @@ export function createMoleculeTransforms(
       const b = atoms[idx2].position;
       dir.subVectors(b, a);
       const len = dir.length();
-      dir.normalize();
+      if (len > 1e-6) {
+        dir.divideScalar(len);
+      } else {
+        dir.copy(up);
+      }
       const target = mesh ?? transform;
       target.quaternion.setFromUnitVectors(up, dir);
       target.position.lerpVectors(a, b, 0.5 + dashFrac);

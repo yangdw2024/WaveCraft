@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { WorkspaceVisibilityContext } from './contexts/WorkspaceVisibilityContext';
 import { api } from './api/client';
 import type {
   ActiveTaskProgress,
@@ -304,140 +305,168 @@ export function App() {
 
           {visitedWorkspaces.has('file-hub') && (
             <div style={{ display: activeWorkspace === 'file-hub' ? 'block' : 'none' }}>
-              <FileHubWorkspace
-                health={health}
-                config={config}
-                examples={examples}
-                inspection={inspection}
-                loading={loading}
-                onSelectFile={loadFile}
-                onUploadFile={handleUploadFile}
-                onSaveConfig={handleSaveConfig}
-                onRefreshEngineState={refreshEngineState}
-              />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'file-hub'}>
+                <FileHubWorkspace
+                  health={health}
+                  config={config}
+                  examples={examples}
+                  inspection={inspection}
+                  loading={loading}
+                  onSelectFile={loadFile}
+                  onUploadFile={handleUploadFile}
+                  onSaveConfig={handleSaveConfig}
+                  onRefreshEngineState={refreshEngineState}
+                />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
 
           {visitedWorkspaces.has('structure-orbital') && (
             <div style={{ display: activeWorkspace === 'structure-orbital' ? 'block' : 'none' }}>
-              <StructureOrbitalWorkspace
-                key={inspection?.file_path || 'none'}
-                inspection={inspection}
-              />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'structure-orbital'}>
+                <StructureOrbitalWorkspace
+                  key={inspection?.file_path || 'none'}
+                  inspection={inspection}
+                />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
 
           {visitedWorkspaces.has('realspace') && (
             <div style={{ display: activeWorkspace === 'realspace' ? 'block' : 'none' }}>
-              <RealSpaceWorkspace
-                key={inspection?.file_path || 'none'}
-                inspection={inspection}
-                functions={realspaceFunctions}
-              />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'realspace'}>
+                <RealSpaceWorkspace
+                  key={inspection?.file_path || 'none'}
+                  inspection={inspection}
+                  functions={realspaceFunctions}
+                />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
 
           {visitedWorkspaces.has('charges') && (
             <div style={{ display: activeWorkspace === 'charges' ? 'block' : 'none' }}>
-              <ChargeAnalysisWorkspace
-                key={inspection?.file_path || 'none'}
-                inspection={inspection}
-              />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'charges'}>
+                <ChargeAnalysisWorkspace
+                  key={inspection?.file_path || 'none'}
+                  inspection={inspection}
+                />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
 
           {visitedWorkspaces.has('bonds') && (
             <div style={{ display: activeWorkspace === 'bonds' ? 'block' : 'none' }}>
-              <BondOrderWorkspace
-                key={inspection?.file_path || 'none'}
-                inspection={inspection}
-              />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'bonds'}>
+                <BondOrderWorkspace
+                  key={inspection?.file_path || 'none'}
+                  inspection={inspection}
+                />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
 
           {visitedWorkspaces.has('orbitals') && (
             <div style={{ display: activeWorkspace === 'orbitals' ? 'block' : 'none' }}>
-              <OrbitalAnalysisWorkspace inspection={inspection} />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'orbitals'}>
+                <OrbitalAnalysisWorkspace inspection={inspection} />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
 
           {visitedWorkspaces.has('dos') && (
             <div style={{ display: activeWorkspace === 'dos' ? 'block' : 'none' }}>
-              <DosWorkspace
-                key={inspection?.file_path || 'none'}
-                inspection={inspection}
-              />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'dos'}>
+                <DosWorkspace
+                  key={inspection?.file_path || 'none'}
+                  inspection={inspection}
+                />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
 
           {visitedWorkspaces.has('spectrum') && (
             <div style={{ display: activeWorkspace === 'spectrum' ? 'block' : 'none' }}>
-              <SpectrumWorkspace
-                inspection={inspection}
-                examples={examples}
-                onSelectFile={loadFile}
-              />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'spectrum'}>
+                <SpectrumWorkspace
+                  inspection={inspection}
+                  examples={examples}
+                  onSelectFile={loadFile}
+                />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
 
           {visitedWorkspaces.has('weak-interaction') && (
             <div style={{ display: activeWorkspace === 'weak-interaction' ? 'block' : 'none' }}>
-              <WeakInteractionWorkspace
-                key={inspection?.file_path || 'none'}
-                inspection={inspection}
-              />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'weak-interaction'}>
+                <WeakInteractionWorkspace
+                  key={inspection?.file_path || 'none'}
+                  inspection={inspection}
+                />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
 
           {visitedWorkspaces.has('ai-agent') && (
             <div style={{ display: activeWorkspace === 'ai-agent' ? 'block' : 'none' }}>
-              <AiAgentWorkspace inspection={inspection} />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'ai-agent'}>
+                <AiAgentWorkspace inspection={inspection} />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
 
           {visitedWorkspaces.has('export-hub') && (
             <div style={{ display: activeWorkspace === 'export-hub' ? 'block' : 'none' }}>
-              <ExportHubWorkspace
-                inspection={inspection}
-                tasks={tasks}
-                onReuseAnalysis={(payload) => {
-                  setReusedPayload(payload);
-                  setActiveWorkspace('advanced');
-                }}
-              />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'export-hub'}>
+                <ExportHubWorkspace
+                  inspection={inspection}
+                  tasks={tasks}
+                  onReuseAnalysis={(payload) => {
+                    setReusedPayload(payload);
+                    setActiveWorkspace('advanced');
+                  }}
+                />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
 
           {visitedWorkspaces.has('linux-server') && (
             <div style={{ display: activeWorkspace === 'linux-server' ? 'block' : 'none' }}>
-              <LinuxServerWorkspace
-                inspection={inspection}
-                onSelectFile={loadFile}
-              />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'linux-server'}>
+                <LinuxServerWorkspace
+                  inspection={inspection}
+                  onSelectFile={loadFile}
+                />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
 
           {visitedWorkspaces.has('advanced') && (
             <div style={{ display: activeWorkspace === 'advanced' ? 'block' : 'none' }}>
-              <AdvancedToolsWorkspace
-                key={inspection?.file_path || 'none'}
-                inspection={inspection}
-                reusedPayload={reusedPayload}
-                onReusedPayloadConsumed={() => setReusedPayload(null)}
-              />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'advanced'}>
+                <AdvancedToolsWorkspace
+                  key={inspection?.file_path || 'none'}
+                  inspection={inspection}
+                  reusedPayload={reusedPayload}
+                  onReusedPayloadConsumed={() => setReusedPayload(null)}
+                />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
 
           {visitedWorkspaces.has('menu-explorer') && (
             <div style={{ display: activeWorkspace === 'menu-explorer' ? 'block' : 'none' }}>
-              <FunctionMenuWorkspace
-                inspection={inspection}
-                categories={categories}
-                tasks={tasks}
-                selectedTemplate={selectedMenuTemplate}
-                onSelectTemplate={setSelectedMenuTemplate}
-                onRefreshTasks={refreshTasks}
-              />
+              <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'menu-explorer'}>
+                <FunctionMenuWorkspace
+                  inspection={inspection}
+                  categories={categories}
+                  tasks={tasks}
+                  selectedTemplate={selectedMenuTemplate}
+                  onSelectTemplate={setSelectedMenuTemplate}
+                  onRefreshTasks={refreshTasks}
+                />
+              </WorkspaceVisibilityContext.Provider>
             </div>
           )}
         </main>

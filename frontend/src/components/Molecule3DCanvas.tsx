@@ -1,6 +1,7 @@
 import { batchOpaque, createMoleculeTransforms, disposeObject, type AtomInstance, type BondInstance } from './canvas/moleculeInstances';
 import type { ColorStops } from '../utils/isosurfaceColoring';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { WorkspaceVisibilityContext } from '../contexts/WorkspaceVisibilityContext';
 import * as THREE from 'three';
 import { MolecularControls } from './MolecularControls';
 import { InteractiveHtmlButton } from './canvas/InteractiveHtmlButton';
@@ -284,7 +285,7 @@ function makeTextBadgeSprite(text: string, bgHex: string, fgHex = '#ffffff'): TH
   return sp;
 }
 
-export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
+const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
   atoms,
   bonds,
   charges,
@@ -3143,4 +3144,19 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
       />
     </div>
   );
+};
+
+export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = (props) => {
+  const isWorkspaceActive = useContext(WorkspaceVisibilityContext);
+  // Release WebGLRenderer contexts whenever a keep-alive workspace is hidden
+  // so browsing all 14 tabs never exceeds browser WebGL context caps (8-16).
+  if (!isWorkspaceActive) {
+    return (
+      <div
+        className={`rounded-2xl border border-slate-800 bg-[#06090f] ${props.heightClass || 'h-[420px]'}`}
+        aria-hidden="true"
+      />
+    );
+  }
+  return <Molecule3DCanvasInner {...props} />;
 };

@@ -341,7 +341,7 @@ export const FileHubWorkspace: React.FC<FileHubWorkspaceProps> = ({
               <div className="pt-3 border-t border-slate-800/80 space-y-2.5 min-w-0">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-slate-300 flex items-center gap-1.5 whitespace-nowrap">
-                    <Cpu className="w-3.5 h-3.5 text-cyan-400 shrink-0" /> Multiwfn 3.8 核心配置
+                    <Cpu className="w-3.5 h-3.5 text-cyan-400 shrink-0" /> Multiwfn {health?.multiwfn_version || '3.8'} 核心配置
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
                     <span

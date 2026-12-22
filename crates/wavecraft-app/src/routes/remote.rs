@@ -8,6 +8,7 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use wavecraft_core::config::WaveCraftConfig;
 use wavecraft_core::parser::{atomic_symbol, compute_bonds, make_atom};
@@ -61,7 +62,8 @@ async fn call_linux_bridge(payload: &serde_json::Value) -> Result<serde_json::Va
             .env("PYTHONUTF8", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
         #[cfg(windows)]
         {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -86,9 +88,10 @@ async fn call_linux_bridge(payload: &serde_json::Value) -> Result<serde_json::Va
         drop(stdin);
     }
 
-    let output = child
-        .wait_with_output()
+    let bridge_timeout = Duration::from_secs(120);
+    let output = tokio::time::timeout(bridge_timeout, child.wait_with_output())
         .await
+        .map_err(|_| format!("远程桥接操作超时（>{}s），已中止子进程", bridge_timeout.as_secs()))?
         .map_err(|e| format!("等待 linux_bridge.py 结束失败: {e}"))?;
 
     let stdout_str = String::from_utf8_lossy(&output.stdout);
@@ -154,7 +157,11 @@ pub(crate) async fn remote_cube_handler(
     if let Some(projected) = result["projected_atoms"].as_array_mut() {
         for atom in projected {
             if let Some(z) = atom["atomic_number"].as_u64() {
-                atom["symbol"] = atomic_symbol(z as u8).into();
+                if z <= 118 {
+                    atom["symbol"] = atomic_symbol(z as u8).into();
+                } else {
+                    atom["symbol"] = "X".into();
+                }
             }
         }
     }

@@ -34,3 +34,26 @@ it('keeps opaque and individual atoms connected while vibrating and resetting', 
   expect(selected.position.x).toBe(2);
   disposeObject(group);
 });
+
+it('avoids NaN quaternions when two bonded atoms coincide', () => {
+  const group = new THREE.Group();
+  const atoms = [0, 1].map((i) => ({
+    index: i + 1,
+    color: 0xffffff,
+    radius: 0.4,
+    dispIndex: i,
+    base: new THREE.Vector3(1, 2, 3),
+    position: new THREE.Vector3(1, 2, 3),
+  }));
+  const bonds = [{
+    idx1: 0, idx2: 1, offset: 0, dashFrac: 0, lenScale: 1, radius: 0.1, color: 0xffffff,
+  }];
+  const spheres = batchOpaque(group, new THREE.SphereGeometry(), {}, atoms)!;
+  const cylinders = batchOpaque(group, new THREE.CylinderGeometry(), {}, bonds)!;
+  const update = createMoleculeTransforms(atoms, bonds, spheres, cylinders);
+  update(null, 0);
+  const matrix = new THREE.Matrix4();
+  cylinders.getMatrixAt(0, matrix);
+  expect(matrix.elements.every(Number.isFinite)).toBe(true);
+  disposeObject(group);
+});

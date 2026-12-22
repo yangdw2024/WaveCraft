@@ -163,26 +163,26 @@ export const TopBar: React.FC<TopBarProps> = ({
         {/* Active Molecule Pill */}
         {inspection ? (
           <div className="hidden xl:flex items-center gap-2 ml-2 px-2.5 py-1 rounded-xl bg-slate-900/90 border border-slate-700/70 text-xs whitespace-nowrap min-w-0 max-w-[560px] overflow-hidden">
-            <span className="px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 font-semibold border border-cyan-500/25">
+            <span className="px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 font-semibold border border-cyan-500/25 shrink-0">
               {summary?.formula || inspection.file_name}
             </span>
-            <span className="text-slate-300 font-mono truncate max-w-[240px]" title={inspection.file_path}>
+            <span className="text-slate-300 font-mono truncate max-w-[200px] 2xl:max-w-[240px]" title={inspection.file_path}>
               {inspection.file_name}
             </span>
             {summary?.point_group && (
-              <span className="hidden xl:inline text-slate-400 border-l border-slate-700 pl-2">
+              <span className="hidden 2xl:inline text-slate-400 border-l border-slate-700 pl-2 shrink-0">
                 点群 <b className="text-slate-200">{summary.point_group}</b>
               </span>
             )}
             {summary?.total_energy_hartree !== undefined &&
               summary?.total_energy_hartree !== null && (
-                <span className="text-slate-400 border-l border-slate-700 pl-2 font-mono">
+                <span className="hidden 2xl:inline text-slate-400 border-l border-slate-700 pl-2 font-mono shrink-0">
                   E = <b className="text-emerald-300">{summary.total_energy_hartree.toFixed(4)}</b> Ha
                 </span>
               )}
             {summary?.homo_lumo_gap_ev !== undefined &&
               summary?.homo_lumo_gap_ev !== null && (
-                <span className="hidden xl:inline text-slate-400 border-l border-slate-700 pl-2 font-mono">
+                <span className="hidden 2xl:inline text-slate-400 border-l border-slate-700 pl-2 font-mono shrink-0">
                   Gap = <b className="text-violet-300">{summary.homo_lumo_gap_ev.toFixed(2)}</b> eV
                 </span>
               )}
@@ -454,7 +454,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <AlertTriangle className="w-3.5 h-3.5" />
             )}
             <span className="hidden lg:inline font-medium">
-              {loading ? '计算中...' : health?.multiwfn_found ? 'Multiwfn 3.8 就绪' : '未配置内核'}
+              {loading ? '计算中...' : health?.multiwfn_found ? `Multiwfn ${health.multiwfn_version || '3.8'} 就绪` : '未配置内核'}
             </span>
             <Cpu className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-sky-400' : ''}`} />
           </div>
