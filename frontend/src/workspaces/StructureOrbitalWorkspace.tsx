@@ -78,8 +78,8 @@ export const StructureOrbitalWorkspace: React.FC<Props> = ({ inspection }) => {
         nc,
       });
       setSupercellData(res);
-    } catch (e: any) {
-      setError(e.message || '构建超胞失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || '构建超胞失败');
     } finally {
       setScBusy(false);
     }
@@ -104,8 +104,8 @@ export const StructureOrbitalWorkspace: React.FC<Props> = ({ inspection }) => {
       setCubeId(res.cube_id);
       setIsosurface(res.isosurface);
       setDurationMs(res.duration_ms);
-    } catch (e: any) {
-      setError(e.message || '计算轨道等值面失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || '计算轨道等值面失败');
     } finally {
       setBusy(false);
     }

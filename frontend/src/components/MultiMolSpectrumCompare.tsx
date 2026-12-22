@@ -97,8 +97,8 @@ export const MultiMolSpectrumCompare: React.FC<{
           curve: res.curve,
         },
       ]);
-    } catch (e: any) {
-      setError(e?.message || `加载光谱失败: ${fileName}`);
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || `加载光谱失败: ${fileName}`);
     } finally {
       setBusy(false);
     }
@@ -110,8 +110,8 @@ export const MultiMolSpectrumCompare: React.FC<{
       if (dlg.cancelled || !dlg.file_path) return;
       const name = dlg.file_path.split(/[\\/]/).pop() || dlg.file_path;
       await addFile(dlg.file_path, name);
-    } catch (e: any) {
-      setError(e?.message || '打开文件选择框失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || '打开文件选择框失败');
     }
   };
 

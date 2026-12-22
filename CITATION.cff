@@ -4,6 +4,7 @@ type: software
 title: "WaveCraft: High-Performance Rust + WebGL Wavefunction Visualization Workbench"
 version: "4.0.37"
 date-released: "2026-12-22"
+doi: "10.5281/zenodo.24931956"
 license: "MIT"
 repository-code: "https://github.com/yangdw2024/WaveCraft"
 url: "https://github.com/yangdw2024/WaveCraft"

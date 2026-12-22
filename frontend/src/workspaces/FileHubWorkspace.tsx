@@ -121,8 +121,8 @@ export const FileHubWorkspace: React.FC<FileHubWorkspaceProps> = ({
       if (!res.cancelled && res.file_path) {
         setMwfnPathInput(res.file_path);
       }
-    } catch (e: any) {
-      setAutoDetectError(e?.message || '打开系统文件选择框失败，请手动输入 Multiwfn 路径');
+    } catch (e: unknown) {
+      setAutoDetectError((e instanceof Error ? e.message : String(e)) || '打开系统文件选择框失败，请手动输入 Multiwfn 路径');
     }
   };
 
@@ -150,8 +150,8 @@ export const FileHubWorkspace: React.FC<FileHubWorkspaceProps> = ({
       if (res.applied && onRefreshEngineState) {
         await onRefreshEngineState();
       }
-    } catch (e: any) {
-      setAutoDetectError(e?.message || '自动扫描 Multiwfn 失败，请检查后端日志或手动填写路径');
+    } catch (e: unknown) {
+      setAutoDetectError((e instanceof Error ? e.message : String(e)) || '自动扫描 Multiwfn 失败，请检查后端日志或手动填写路径');
     } finally {
       setAutoDetectBusy(false);
     }
@@ -254,8 +254,8 @@ export const FileHubWorkspace: React.FC<FileHubWorkspaceProps> = ({
                       if (res.file_path && !res.cancelled) {
                         onSelectFile(res.file_path);
                       }
-                    } catch (e: any) {
-                      setDialogError(e?.message || '系统文件窗口繁忙，已自动切换为浏览器文件选择器');
+                    } catch (e: unknown) {
+                      setDialogError((e instanceof Error ? e.message : String(e)) || '系统文件窗口繁忙，已自动切换为浏览器文件选择器');
                       nativeFallbackInputRef.current?.click();
                     }
                   }}

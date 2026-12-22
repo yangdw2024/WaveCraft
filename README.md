@@ -91,12 +91,12 @@ npx @yangdw2024/wavecraft
 ```
 Downloads the prebuilt `windows-x86_64`, `linux-x86_64`, or `macos-arm64` archive from GitHub Releases with strict `SHA256SUMS.txt` verification (no system Python / PEP 668 issues). Falls back gracefully to the PEP-668-aware Python launcher if unavailable.
 
-### Option 2: PyPI
+### Option 2: PyPI (Auto-downloads SHA-256-verified 3-OS native binary)
 ```bash
 pip install -U wavecraft-gui
 wavecraft
 ```
-*(On PEP 668 systems such as Debian 12 / Ubuntu 24.04 / Homebrew macOS, use `pipx install wavecraft-gui` or `uv tool install wavecraft-gui`.)*
+*(Same 3-OS prebuilt archive fetch + SHA-256 verification as `npx` — works out-of-the-box on Windows x64, Linux x64, and macOS arm64. On PEP 668 systems such as Debian 12 / Ubuntu 24.04 / Homebrew macOS, use `pipx install wavecraft-gui` or `uv tool install wavecraft-gui`.)*
 
 ### Option 3: GitHub Releases Portable Archives
 Download the archive for your OS from [Releases](https://github.com/yangdw2024/WaveCraft/releases), extract, and run `wavecraft-app` (`wavecraft-app.exe` on Windows).
@@ -139,6 +139,27 @@ Default URL: `http://127.0.0.1:18420` (supports `--port <PORT>`, `--no-open`, `-
 - **Large Grid Striding**: Volumetric cubes with `max(nx, ny, nz) > 160` stride by 2 during real-time WebGL Marching Cubes rendering; use Multiwfn Menu 12 outputs for exact quantitative surface descriptors.
 - **Periodic Systems (`Experimental`)**: `crates/wavecraft-core/src/pbc.rs` provides experimental parsing for `.cif`, VASP `POSCAR`/`DOSCAR`/`EIGENVAL`, and CP2K `.pdos` plus supercell expansion (with `|det(lattice)| > 1e-8` guards); periodic wavefunctions and external solid-state benchmark parity are not yet validated.
 - **External Binary**: WaveCraft does not bundle Multiwfn; install [Multiwfn](http://sobereva.com/multiwfn/) separately and place it on `PATH` or set `Multiwfnpath`.
+
+## Module Boundaries: Core vs. Extended
+
+- **Core (Primary focus)**: File Hub, 3D Structure & Orbitals, Real-Space & Universal ESP Suite, Atomic Charges, Bond Orders, Orbital Composition & Multi-Mol HOMO/LUMO, DOS, Spectra & 3D Vibration Sync, Weak Interactions (NCI/IGM/IGMH/IRI/DORI), Publication Export & Standalone 3D HTML.
+- **Extended (Maintenance mode / optional)**: `AI Quantum Agent`, `Linux HPC Center` (incl. remote Cube streaming), and `Experimental` periodic parsing (`.cif` / VASP / CP2K).
+
+## Citation & Acknowledgements
+
+WaveCraft relies on **Multiwfn** (free & open-source Fortran 95 software by **Prof. Tian Lu / sobereva**). **If you use Multiwfn (directly or via WaveCraft) in published research, you must cite both core Multiwfn papers** (plus any method-specific papers prompted by Multiwfn, e.g. MPI/IGMH/ESP):
+
+1. Tian Lu, Feiwu Chen, *Multiwfn: A multifunctional wavefunction analyzer*, *J. Comput. Chem.* **2012**, *33*, 580–592. DOI: [`10.1002/jcc.22885`](https://doi.org/10.1002/jcc.22885)
+2. Tian Lu, *A comprehensive electron wavefunction analysis toolbox for chemists, Multiwfn*, *J. Chem. Phys.* **2024**, *161*, 082503. DOI: [`10.1063/5.0216272`](https://doi.org/10.1063/5.0216272)
+
+If WaveCraft's GUI, ESP Suite, or publication export workflows also helped your work, citing WaveCraft's permanent **Zenodo Concept DOI** (always resolves to the latest release) is appreciated *(optional; never replaces the two Multiwfn citations above)*:
+
+- **WaveCraft**: `yangdw2024/WaveCraft`, Zenodo Concept DOI: [`10.5281/zenodo.24931956`](https://doi.org/10.5281/zenodo.24931956) (see [`CITATION.cff`](CITATION.cff))
+
+**Community Acknowledgements**:
+- Heartfelt thanks to **[@Stardust0831](https://github.com/Stardust0831) (Jiacheng Xu)** for contributing **PR #1** (ESP polarity & BGR colorbar consistency), **PR #2** (indexed Marching Cubes, `WCISO001` binary streaming, decoupled ESP recoloring & `InstancedMesh` batching), **PR #3** (standalone gzip-compressed offline 3D HTML export), and **PR #4** (remote HPC Cube streaming over SSH/WSL).
+- Key visualization and streaming patterns in PR #2/#3/#4 are inspired by and adapted from **[`janosh/matterviz`](https://github.com/janosh/matterviz)** (rolling edge-cache Marching Cubes, gzip standalone HTML export, and remote volume streaming protocol).
+- Thanks to the **Computational Chemistry Commune (`bbs.keinsci.com`)** users for real-world bug reports and feedback.
 
 ## Links
 

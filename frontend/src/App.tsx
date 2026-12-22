@@ -108,8 +108,8 @@ export function App() {
         const updatedCfg = await api.getConfig();
         setConfig(updatedCfg);
         await refreshTasks();
-      } catch (e: any) {
-        setGlobalError(e.message || `加载文件失败: ${filePath}`);
+      } catch (e: unknown) {
+        setGlobalError((e instanceof Error ? e.message : String(e)) || `加载文件失败: ${filePath}`);
       } finally {
         setLoading(false);
       }
@@ -124,8 +124,8 @@ export function App() {
       try {
         const uploaded = await api.uploadFile(file);
         await loadFile(uploaded.file_path);
-      } catch (e: any) {
-        setGlobalError(e.message || '上传失败');
+      } catch (e: unknown) {
+        setGlobalError((e instanceof Error ? e.message : String(e)) || '上传失败');
         setLoading(false);
       }
     },
@@ -170,9 +170,9 @@ export function App() {
         if (defaultEx) {
           await loadFile(defaultEx.path);
         }
-      } catch (e: any) {
+      } catch (e: unknown) {
         setGlobalError(
-          e.message || '无法连接 WaveCraft Rust 核心后端，请确认服务已启动'
+          (e instanceof Error ? e.message : String(e)) || '无法连接 WaveCraft Rust 核心后端，请确认服务已启动'
         );
       }
     })();

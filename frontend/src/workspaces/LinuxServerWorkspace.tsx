@@ -375,8 +375,9 @@ export const LinuxServerWorkspace: React.FC<LinuxServerWorkspaceProps> = ({
         }
       }
 
-      const detectedDistros: string[] = Array.isArray((hpcRes as any)?.wsl_distros)
-        ? (hpcRes as any).wsl_distros
+      const rawDistros = (hpcRes as { wsl_distros?: unknown })?.wsl_distros;
+      const detectedDistros: string[] = Array.isArray(rawDistros)
+        ? rawDistros.filter((d): d is string => typeof d === 'string')
         : [];
       for (const distro of detectedDistros) {
         const wslId = `wsl-${distro.toLowerCase()}`;
@@ -2084,7 +2085,7 @@ export const LinuxServerWorkspace: React.FC<LinuxServerWorkspaceProps> = ({
                     </select>
                     <select
                       value={jobSchedulerOverride}
-                      onChange={(e) => setJobSchedulerOverride(e.target.value as any)}
+                      onChange={(e) => setJobSchedulerOverride(e.target.value as 'auto' | 'slurm' | 'sge' | 'pbs')}
                       className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-slate-200 font-mono"
                       title="调度器类型 (连接/探针自动识别，可手动覆盖)"
                     >

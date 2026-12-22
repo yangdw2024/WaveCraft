@@ -147,8 +147,8 @@ export const MultiMolEnergyDiagram: React.FC<{
         return;
       }
       setItems((prev) => [...prev, item]);
-    } catch (e: any) {
-      setError(e?.message || '读取分子文件失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || '读取分子文件失败');
     } finally {
       setBusy(false);
     }

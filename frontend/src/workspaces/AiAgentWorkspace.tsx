@@ -295,9 +295,9 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
         timeout_secs: timeout,
       });
       setBridgeTestResult(res);
-    } catch (e: any) {
+    } catch (e: unknown) {
       setBridgeTestError(
-        e?.message || '测试官方 CLI 桥接失败：无法连接 WaveCraft 本地后端，请确认服务仍在运行。'
+        (e instanceof Error ? e.message : String(e)) || '测试官方 CLI 桥接失败：无法连接 WaveCraft 本地后端，请确认服务仍在运行。'
       );
     } finally {
       setBridgeTestBusy(false);
@@ -350,7 +350,7 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
   }, [isMaximized]);
 
   // Dispatch 3D Actions and return executed action names
-  const dispatch3DAction = (action: string, value?: any, label?: string): string => {
+  const dispatch3DAction = (action: string, value?: unknown, label?: string): string => {
     window.dispatchEvent(
       new CustomEvent('wavecraft-3d-action', {
         detail: { action, value },
@@ -433,8 +433,8 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
         setActionToast('⚠️ 上游接口未返回模型列表，可直接在输入框手动填写模型 ID');
         setTimeout(() => setActionToast(null), 3000);
       }
-    } catch (e: any) {
-      setActionToast(`❌ 同步模型失败: ${e?.message || '请检查 API 地址与密钥'}`);
+    } catch (e: unknown) {
+      setActionToast(`❌ 同步模型失败: ${(e instanceof Error ? e.message : String(e)) || '请检查 API 地址与密钥'}`);
       setTimeout(() => setActionToast(null), 3500);
     } finally {
       setLoadingModels(false);
@@ -462,8 +462,8 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
       ]);
       setActionToast('📸 成功捕获 3D 分子视口高清快照');
       setTimeout(() => setActionToast(null), 2500);
-    } catch (e: any) {
-      alert(`截取 3D 画布失败: ${e.message}`);
+    } catch (e: unknown) {
+      alert(`截取 3D 画布失败: ${(e instanceof Error ? e.message : String(e))}`);
     }
   };
 
@@ -559,9 +559,9 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
-    } catch (e: any) {
+    } catch (e: unknown) {
       const baseMsg =
-        e.message || '调用模型超时或网络连接失败，请检查模型 API 地址与密钥。';
+        (e instanceof Error ? e.message : String(e)) || '调用模型超时或网络连接失败，请检查模型 API 地址与密钥。';
       const modeHint =
         providerMode === 'cli_bridge'
           ? `\n\n**排查建议：** 点击上方「测试桥接」查看具体退出码与 stderr；若为 ${cliProvider} 个人账号/目录信任/登录态问题，可切换为 Codex / Claude / Ollama / Prompt 接力。CLI 超时上限当前为 ${cliTimeoutSecs}s（展开设置可调）。`
@@ -671,7 +671,7 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
             {reasoningEnabled && (
               <select
                 value={reasoningEffort}
-                onChange={(e) => setReasoningEffort(e.target.value as any)}
+                onChange={(e) => setReasoningEffort(e.target.value as 'low' | 'medium' | 'high')}
                 className="bg-transparent text-[10px] text-slate-300 font-mono px-1 border-none focus:outline-none"
               >
                 <option value="low">轻度</option>
@@ -810,7 +810,7 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
               <div className="flex items-center gap-2 flex-wrap">
                 <select
                   value={cliProvider}
-                  onChange={(e) => setCliProvider(e.target.value as any)}
+                  onChange={(e) => setCliProvider(e.target.value as 'gemini' | 'codex' | 'claude' | 'local_browser_gemini')}
                   className="bg-slate-900 border border-cyan-500/40 rounded-lg px-2 py-1 text-[11px] text-cyan-200 font-mono"
                 >
                   {(['gemini', 'codex', 'claude', 'local_browser_gemini'] as const).map((id) => {

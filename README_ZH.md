@@ -8,6 +8,7 @@
 [![PyPI](https://img.shields.io/pypi/v/wavecraft-gui.svg)](https://pypi.org/project/wavecraft-gui/)
 [![npm](https://img.shields.io/npm/v/@yangdw2024/wavecraft.svg)](https://www.npmjs.com/package/@yangdw2024/wavecraft)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24931956.svg)](https://doi.org/10.5281/zenodo.24931956)
 
 [English](README.md) | 简体中文 | [完整实战教程](docs/TUTORIAL.md) | [科学验证报告](docs/VALIDATION.md)
 
@@ -97,12 +98,12 @@ npx @yangdw2024/wavecraft
 ```
 > 自带 `release.yml` 三端原生预编译矩阵（`windows-x86_64`、`linux-x86_64`、`macos-arm64`）与 `SHA256SUMS.txt` 严格校验，**摆脱系统 Python / PEP 668 限制**；若离线或旧版本无预编译包则自动回退至 PEP-668 友好的 Python 启动器。
 
-### 方式二：PyPI 安装
+### 方式二：PyPI 安装（同样支持三端预编译 SHA-256 自动拉取）
 ```bash
 pip install -U wavecraft-gui
 wavecraft
 ```
-*(Debian 12 / Ubuntu 24.04 / Homebrew macOS 可使用 `pipx install wavecraft-gui` 或 `uv tool install wavecraft-gui`)*
+*(Windows x64 / Linux x64 / macOS arm64 均自动从 GitHub Release 拉取并校验原生二进制；Debian 12 / Ubuntu 24.04 / Homebrew macOS 可使用 `pipx install wavecraft-gui` 或 `uv tool install wavecraft-gui`)*
 
 ### 方式三：GitHub Releases 绿色便携包
 前往 [Releases](https://github.com/yangdw2024/WaveCraft/releases) 下载对应系统压缩包，解压后直接运行 `wavecraft-app`（或 `wavecraft-app.exe`）。
@@ -140,6 +141,27 @@ cargo run --release --bin wavecraft-app -- --port 18420
 - **超大网格降采样**：当 Cube 任一维 > 160 时，WebGL 实时等值面按步长 2 抽稀；定量表面指标请始终以 Multiwfn Menu 12 为准。
 - **周期性体系（实验性）**：`crates/wavecraft-core/src/pbc.rs` 提供的 `.cif`、VASP `POSCAR`/`DOSCAR`/`EIGENVAL`、CP2K `.pdos` 解析及超胞扩展仍属 **Experimental / 尚未纳入外部基准验证**。
 - **外部引擎依赖**：WaveCraft 不内置分发 Multiwfn 本体，请从 [Multiwfn 官网](http://sobereva.com/multiwfn/) 下载。
+
+## 模块分层：核心主线 vs 扩展维护态
+
+- **核心主线**：波函数中心、3D 结构与轨道、实空间分析与通用 ESP 出版级套件、原子电荷、键级、轨道成分与多分子 HOMO/LUMO、DOS、光谱与 3D 振动联动、弱相互作用（NCI/IGM/IGMH/IRI/DORI）、出版出图与离线交互式 3D HTML 导出。
+- **扩展/维护态**：`AI 量子智能体`、`Linux 智算中心`（含远程 Cube 流式切片）、以及实验性周期性体系解析（`.cif` / VASP / CP2K）。
+
+## 引用规范与致谢
+
+WaveCraft 的量子化学计算核心调用了由 **卢天老师（Prof. Tian Lu / sobereva）** 开发的免费开源软件 **Multiwfn**。**使用 Multiwfn（无论命令行还是经由 WaveCraft）发表论文时，请务必按官方要求在正文中引用以下两篇核心论文**（若使用了 MPI、IGMH、ESP 等专题分析，请一并引用对应方法文献）：
+
+1. Tian Lu, Feiwu Chen, *Multiwfn: A multifunctional wavefunction analyzer*, *J. Comput. Chem.* **2012**, *33*, 580–592. DOI: [`10.1002/jcc.22885`](https://doi.org/10.1002/jcc.22885)
+2. Tian Lu, *A comprehensive electron wavefunction analysis toolbox for chemists, Multiwfn*, *J. Chem. Phys.* **2024**, *161*, 082503. DOI: [`10.1063/5.0216272`](https://doi.org/10.1063/5.0216272)
+
+如果 WaveCraft 的工作台、ESP 套件或出版级出图流程对你的研究有所助益，也欢迎在支撑材料或致谢/参考文献中可选引用 WaveCraft 的 **Zenodo 永久概念 DOI**（自动指向最新版本，**不替代**上述 Multiwfn 必引论文）：
+
+- **WaveCraft**：`yangdw2024/WaveCraft`，Zenodo Concept DOI: [`10.5281/zenodo.24931956`](https://doi.org/10.5281/zenodo.24931956)（见 [`CITATION.cff`](CITATION.cff)）
+
+**社区与上游致谢**：
+- 衷心感谢 **[@Stardust0831](https://github.com/Stardust0831)（Jiacheng Xu）** 连续贡献 **PR #1**（ESP 切片极性与 BGR 色标一致性）、**PR #2**（Marching Cubes 索引去重、`WCISO001` 二进制流传输、ESP 重着色解耦与 `InstancedMesh` 批处理）、**PR #3**（gzip 压缩离线交互式 3D HTML 导出）以及 **PR #4**（SSH/WSL 远程 HPC Cube 流式切片与等值面预览）。
+- PR #2/#3/#4 中的多项核心优化与协议设计参考/改编自开源项目 **[`janosh/matterviz`](https://github.com/janosh/matterviz)**（滚动边缓存 Marching Cubes、离线压缩 HTML 导出与远程体数据流协议）。
+- 感谢 **计算化学公社（`bbs.keinsci.com`）** 各位老师和同学的真实测试与问题反馈。
 
 ## 发布地址
 

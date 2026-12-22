@@ -593,7 +593,7 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
   // AI Agent & External Software Command Listener
   useEffect(() => {
     const handle3DAction = (ev: Event) => {
-      const customEv = ev as CustomEvent<{ action: string; value?: any }>;
+      const customEv = ev as CustomEvent<{ action: string; value?: unknown }>;
       if (!customEv.detail) return;
       const { action, value } = customEv.detail;
       if (action === 'setStyle' && (value === 'ball-stick' || value === 'spacefill' || value === 'wireframe' || value === 'licorice')) {
@@ -613,7 +613,7 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
       } else if (action === 'setRotationMode' && (value === 'free' || value === 'horizon')) {
         setRotationMode(value);
       } else if (action === 'setSelectMode') {
-        setSelectMode(value || 'none');
+        setSelectMode(value === 'box' || value === 'lasso' ? value : 'none');
       } else if (action === 'clearSelection') {
         commitSelection([]);
       }

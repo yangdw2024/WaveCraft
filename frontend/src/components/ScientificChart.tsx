@@ -1651,8 +1651,8 @@ export const NciScatterChart: React.FC<{
       const res = await api.fetchWeakInteractionRawScatter(taskId);
       setFullRawXy(res.xy);
       setUseFullRaw(true);
-    } catch (e: any) {
-      setFullRawError(e?.message || '全量原始点加载失败');
+    } catch (e: unknown) {
+      setFullRawError((e instanceof Error ? e.message : String(e)) || '全量原始点加载失败');
     } finally {
       setLoadingFullRaw(false);
     }

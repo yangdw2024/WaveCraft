@@ -68,8 +68,8 @@ export const ChargeAnalysisWorkspace: React.FC<{
       setCharges(res.charges);
       setStdout(res.stdout);
       setDurationMs(res.duration_ms);
-    } catch (e: any) {
-      setError(e.message || '电荷计算失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || '电荷计算失败');
     } finally {
       setBusy(false);
     }
@@ -91,8 +91,8 @@ export const ChargeAnalysisWorkspace: React.FC<{
         const adch = res.series.find((s) => s.method === 'ADCH') || res.series[0];
         setCharges(adch.charges);
       }
-    } catch (e: any) {
-      setError(e.message || '多方法对比失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || '多方法对比失败');
     } finally {
       setBusy(false);
     }
@@ -458,8 +458,8 @@ export const BondOrderWorkspace: React.FC<{
       setGeomTab('orders');
       setStdout(res.stdout);
       setDurationMs(res.duration_ms);
-    } catch (e: any) {
-      setError(e.message || '键级计算失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || '键级计算失败');
     } finally {
       setBusy(false);
     }
@@ -819,8 +819,8 @@ export const OrbitalAnalysisWorkspace: React.FC<{
       );
       setComps(res.compositions);
       setStdout(res.stdout);
-    } catch (e: any) {
-      setError(e.message || '轨道成分分析失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || '轨道成分分析失败');
     } finally {
       setBusy(false);
     }

@@ -98,6 +98,19 @@ Verified live via WaveCraft HTTP API against both **Windows `2026.12.11`**, **Wi
 
 *\*Upstream disclosure: On `CH3Cl.fchk`, the upstream `Multiwfn_noGUI 2026.12.11` (Linux) binary converges the single-point AM1 NDDO SCF to `+268.88 eV` (vs `-543.40 eV` on Windows `2026.12.11`), while the BCC bond-charge shifts remain identical (`C: +0.267900, H: -0.039300, Cl: -0.150000`).*
 
+### 2.5 Multiwfn Version × Module Compatibility Matrix
+
+| Module / Feature | Multiwfn `3.8 (2026-Jan-7)` | Multiwfn `2026.12.11` | Notes / Fallback |
+| :--- | :---: | :---: | :--- |
+| Wavefunction inspection / orbitals / gap | ✅ Verified | ✅ Verified | Native Rust streaming parser (no Multiwfn needed) |
+| ESP surface analysis (`Menu 12 → 0 → 9`, 25 descriptors) | ✅ Verified | ✅ Verified (`1.17–3.40×` Libreta speedup) | Area/Vol Δ = `0.00000`; `unit 3 = kcal/mol` |
+| Classic charges (Hirshfeld/ADCH/CM5/CHELPG/MK/RESP/MBIS/etc.) | ✅ Verified | ✅ Verified | 16 schemes |
+| New charges (`HLY` / `MMFF94` / `AM1-BCC` / `ABCG2`, `7 → 27..30`) | 🛡️ Fail-Closed (`HTTP 400`) | ✅ Verified | Legacy `3.8` silently falls through to Hirshfeld; blocked explicitly |
+| Bond orders (Mayer/Wiberg/Fuzzy/Laplacian/IBSI) | ✅ Verified | ✅ Verified | — |
+| Weak interactions (NCI/IGM/IGMH/mIGM/IRI/DORI) | ✅ Verified | ✅ Verified | BFS fragment auto-detection |
+| Spectra / 3D normal-mode sync (ORCA/Gaussian) | ✅ Verified | ✅ Verified | Native Rust parser (auto UTF-16LE/UTF-8/GBK) |
+| Arbitrary custom CLI sequences | Raw Console | Raw Console | `Function Menu` escape hatch |
+
 ---
 
 ## 3. Known Limitations & Method Boundaries

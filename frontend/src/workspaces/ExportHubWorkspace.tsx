@@ -188,8 +188,8 @@ export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({
       if (!res.cancelled && res.dir_path) {
         setTargetDir(res.dir_path);
       }
-    } catch (e: any) {
-      setResultMessage(`打开目录选择窗口失败: ${e.message}`);
+    } catch (e: unknown) {
+      setResultMessage(`打开目录选择窗口失败: ${(e instanceof Error ? e.message : String(e))}`);
     } finally {
       setBrowsingFolder(false);
     }
@@ -208,9 +208,9 @@ export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({
           ? `已从目录发现 ${res.count} 个已有分析产物（可直接载入复用，避免重复调用 Multiwfn 计算）`
           : '该目录暂未发现可复用的 WaveCraft 分析产物（.json / .csv / .cub / .xyz / .report.md）'
       );
-    } catch (e: any) {
+    } catch (e: unknown) {
       setExistingItems([]);
-      setScanNotice(`扫描失败: ${e.message}`);
+      setScanNotice(`扫描失败: ${(e instanceof Error ? e.message : String(e))}`);
     } finally {
       setScanningExisting(false);
     }
@@ -280,8 +280,8 @@ export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({
       const res = await api.rollbackArchiveExport(snapshotId);
       setResultMessage(res.message);
       await refreshArchiveHistory();
-    } catch (e: any) {
-      setResultMessage(`回滚失败: ${e.message}`);
+    } catch (e: unknown) {
+      setResultMessage(`回滚失败: ${(e instanceof Error ? e.message : String(e))}`);
     } finally {
       setRollingBackId(null);
     }
@@ -322,8 +322,8 @@ export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({
       setResultMessage(res.message);
       setFilesWritten(res.files_written);
       await refreshArchiveHistory();
-    } catch (e: any) {
-      setResultMessage(`导出失败: ${e.message}`);
+    } catch (e: unknown) {
+      setResultMessage(`导出失败: ${(e instanceof Error ? e.message : String(e))}`);
     } finally {
       setBusy(false);
     }

@@ -86,8 +86,8 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
         atom2,
       });
       setLinePoints(res.points);
-    } catch (e: any) {
-      setError(e.message || '1D 线性质计算失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || '1D 线性质计算失败');
     } finally {
       setLineBusy(false);
     }
@@ -116,8 +116,8 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
       if (activeFunc?.signed) {
         setColormap('coolwarm');
       }
-    } catch (e: any) {
-      setError(e.message || '实空间计算失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || '实空间计算失败');
     } finally {
       setBusy(false);
     }
@@ -158,8 +158,8 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
       setEspSurfaceRangeAu(detected);
       const applied = res.color_range_au ?? res.isosurface?.color_range ?? [-0.042, 0.028];
       syncEspInputs(applied[0], applied[1], espUnit);
-    } catch (e: any) {
-      setError(e.message || 'ESP 映射表面计算失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || 'ESP 映射表面计算失败');
     } finally {
       setBusy(false);
     }
@@ -244,8 +244,8 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
       setEspSurfaceRangeAu(res.surface_range_au ?? res.isosurface?.surface_value_range ?? null);
       const applied = res.color_range_au ?? res.isosurface?.color_range ?? [-0.042, 0.028];
       syncEspInputs(applied[0], applied[1], espUnit);
-    } catch (e: any) {
-      setError(e?.message || '全网格 ESP 重算失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || '全网格 ESP 重算失败');
     } finally {
       setBusy(false);
     }

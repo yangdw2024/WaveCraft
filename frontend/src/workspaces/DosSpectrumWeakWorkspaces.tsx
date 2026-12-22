@@ -57,8 +57,8 @@ export const DosWorkspace: React.FC<{
       });
       setCurve(res.curve);
       setOrbitals(res.orbitals);
-    } catch (e: any) {
-      setError(e.message || 'DOS 计算失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || 'DOS 计算失败');
     } finally {
       setBusy(false);
     }
@@ -325,8 +325,8 @@ export const SpectrumWorkspace: React.FC<{
           '当前文件未检测到可用的振动频率（Gaussian IR Inten / ORCA IR SPECTRUM / RAMAN SPECTRUM）或激发态跃迁数据。请确认计算任务已包含 # freq 或 ! Freq / ! NumFreq，或从上方推荐示例一键切换测试。'
         );
       }
-    } catch (e: any) {
-      setError(e.message || '光谱解析失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || '光谱解析失败');
     } finally {
       setBusy(false);
     }
@@ -1060,8 +1060,8 @@ export const WeakInteractionWorkspace: React.FC<{
         setIsosurface(res.isosurface || null);
       }
       setStdout(res.stdout);
-    } catch (e: any) {
-      setError(e.message || '弱相互作用计算失败');
+    } catch (e: unknown) {
+      setError((e instanceof Error ? e.message : String(e)) || '弱相互作用计算失败');
     } finally {
       setBusy(false);
     }
@@ -1082,8 +1082,8 @@ export const WeakInteractionWorkspace: React.FC<{
         color_high: cfg.high,
       });
       setIsosurface(updated);
-    } catch (e: any) {
-      setError(`更新 3D 色阶失败（请重新点击「计算弱相互作用」刷新 Cube 缓存）：${e?.message || '缓存已失效'}`);
+    } catch (e: unknown) {
+      setError(`更新 3D 色阶失败（请重新点击「计算弱相互作用」刷新 Cube 缓存）：${(e instanceof Error ? e.message : String(e)) || '缓存已失效'}`);
     }
   };
 
