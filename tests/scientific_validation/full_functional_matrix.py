@@ -126,7 +126,7 @@ def main() -> int:
         return 2
 
     srv = subprocess.Popen(
-        [args.exe, "--host", "127.0.0.1", "--port", str(args.port), "--no-browser"],
+        [args.exe, "--port", str(args.port), "--no-open"],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

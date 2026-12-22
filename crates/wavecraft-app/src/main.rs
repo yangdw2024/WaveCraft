@@ -583,7 +583,7 @@ async fn main() {
              Usage: wavecraft-app [OPTIONS]\n\n\
              Options:\n  \
              --port <PORT>   HTTP server port (default: 18420)\n  \
-             --no-open       Do not auto-open desktop browser window\n  \
+             --no-open       Do not auto-open desktop browser window (alias: --no-browser)\n  \
              --self-test     Run Multiwfn contract compatibility self-test and exit\n  \
              -V, --version   Print version and exit\n  \
              -h, --help      Print help and exit",
@@ -634,7 +634,7 @@ async fn main() {
         )
         .init();
 
-    let no_open = args.iter().any(|a| a == "--no-open");
+    let no_open = args.iter().any(|a| a == "--no-open" || a == "--no-browser");
     let mut port: u16 = 18420;
     for window in args.windows(2) {
         if window[0] == "--port" {

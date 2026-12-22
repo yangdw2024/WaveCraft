@@ -100,7 +100,7 @@ jobs:
       - name: Run headless browser UI smoke
         run: |
           python -m py_compile tests/scientific_validation/ui_smoke.py
-          ./target/release/wavecraft-app --host 127.0.0.1 --port 18426 --no-browser &
+          ./target/release/wavecraft-app --port 18426 --no-open &
           SERVER_PID=$!
           trap "kill $SERVER_PID 2>/dev/null || true" EXIT
           python tests/scientific_validation/ui_smoke.py --url http://127.0.0.1:18426
