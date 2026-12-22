@@ -105,9 +105,11 @@ class TestSecurityAndPrivacyRedlines(unittest.TestCase):
         self.assertIn("api_security_middleware", all_app_src)
         self.assertIn("build_safe_llm_client", all_app_src)
 
-        # Enforce zero production `.unwrap()` across both Rust crates (excluding `#[cfg(test)]` tails)
+        # Enforce zero production `.unwrap()` across both Rust crates (excluding `#[cfg(test)]` tails and `tests.rs` modules)
         unwrap_violations = []
         for rs_path in sorted(list(core_src_dir.rglob("*.rs")) + app_rs_files):
+            if rs_path.name == "tests.rs":
+                continue
             text = rs_path.read_text(encoding="utf-8")
             prod_part = text.split("#[cfg(test)]", 1)[0]
             for lineno, line in enumerate(prod_part.splitlines(), 1):

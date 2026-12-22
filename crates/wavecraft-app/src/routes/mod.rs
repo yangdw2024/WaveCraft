@@ -1,3 +1,5 @@
+pub(crate) mod analysis;
+pub(crate) mod system;
 pub(crate) mod download;
 pub(crate) mod advanced;
 pub(crate) mod agent;

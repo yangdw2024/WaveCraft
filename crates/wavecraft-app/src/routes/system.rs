@@ -1,0 +1,289 @@
+use axum::{
+    extract::{Multipart, State},
+    http::StatusCode,
+    response::IntoResponse,
+    Json,
+};
+use serde::Deserialize;
+use std::fs;
+use std::path::{Path, PathBuf};
+use tracing::info;
+use wavecraft_core::commands::REALSPACE_FUNCTIONS;
+use wavecraft_core::config::WaveCraftConfig;
+use wavecraft_core::menu_catalog::build_full_menu_catalog;
+
+use crate::security::{strip_matching_outer_quotes, validate_multiwfn_executable};
+use crate::state::{err_resp, ApiError, AppState};
+use crate::InspectReq;
+
+pub(crate) async fn health_handler(State(state): State<AppState>) -> impl IntoResponse {
+    let cfg = state.engine.get_config().await;
+    let mwfn_exists = cfg
+        .multiwfn_path
+        .as_deref()
+        .map(|p| Path::new(p).exists())
+        .unwrap_or(false);
+    let mwfn_ver = if mwfn_exists {
+        state.engine.probe_multiwfn_version().await
+    } else {
+        Default::default()
+    };
+    Json(serde_json::json!({
+        "status": "ok",
+        "version": env!("CARGO_PKG_VERSION"),
+        "engine": "WaveCraft Rust Core",
+        "multiwfn_found": mwfn_exists,
+        "multiwfn_path": cfg.multiwfn_path,
+        "multiwfn_version": mwfn_ver.version,
+        "multiwfn_release_date": mwfn_ver.release_date,
+        "multiwfn_banner": mwfn_ver.banner_line,
+        "examples_dir": cfg.examples_dir,
+        "threads": cfg.default_threads,
+    }))
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct SelfTestReq {
+    file_path: Option<String>,
+}
+
+pub(crate) async fn multiwfn_self_test_handler(
+    State(state): State<AppState>,
+    body: Option<Json<SelfTestReq>>,
+) -> impl IntoResponse {
+    let custom = body.and_then(|Json(r)| r.file_path);
+    let report = state
+        .engine
+        .run_contract_self_test(custom.as_deref())
+        .await;
+    Json(report)
+}
+
+pub(crate) async fn get_config_handler(State(state): State<AppState>) -> impl IntoResponse {
+    Json(state.engine.get_config().await)
+}
+
+pub(crate) async fn update_config_handler(
+    State(state): State<AppState>,
+    Json(cfg): Json<WaveCraftConfig>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    if let Some(ref mp) = cfg.multiwfn_path {
+        if !mp.trim().is_empty() {
+            validate_multiwfn_executable(mp)
+                .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+        }
+    }
+    if cfg.work_dir_root.split(['/', '\\']).any(|seg| seg == "..") {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "安全拦截: work_dir_root 不允许包含路径穿越 (..)",
+        ));
+    }
+    state
+        .engine
+        .update_config(cfg)
+        .await
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct MultiwfnAutodetectReq {
+    apply: Option<bool>,
+    dir: Option<String>,
+}
+
+pub(crate) async fn multiwfn_autodetect_handler(
+    State(state): State<AppState>,
+    body: Option<Json<MultiwfnAutodetectReq>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    let req = body.map(|Json(r)| r).unwrap_or_default();
+    let apply = req.apply.unwrap_or(true);
+    let previous_path = state.engine.get_config().await.multiwfn_path;
+    let custom_dir = req
+        .dir
+        .as_deref()
+        .map(strip_matching_outer_quotes)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let detection = if let Some(dir) = custom_dir {
+        let p = Path::new(dir);
+        if !p.is_dir() {
+            return Err(err_resp(
+                StatusCode::BAD_REQUEST,
+                format!("指定目录不存在或不是文件夹: {dir}"),
+            ));
+        }
+        match WaveCraftConfig::detect_multiwfn_in_dir(p) {
+            Some(found) => {
+                let resolved = fs::canonicalize(&found).unwrap_or(found);
+                let s = resolved.to_string_lossy().to_string();
+                let clean = s.strip_prefix(r"\\?\").unwrap_or(&s).to_string();
+                wavecraft_core::MultiwfnDetection {
+                    found: true,
+                    path: Some(clean),
+                    source: "手动指定目录".to_string(),
+                    searched_roots: vec![p.to_string_lossy().to_string()],
+                    env_vars_checked: Vec::new(),
+                    env_vars_set: Vec::new(),
+                }
+            }
+            None => wavecraft_core::MultiwfnDetection {
+                found: false,
+                path: None,
+                source: String::new(),
+                searched_roots: vec![p.to_string_lossy().to_string()],
+                env_vars_checked: Vec::new(),
+                env_vars_set: Vec::new(),
+            },
+        }
+    } else {
+        WaveCraftConfig::detect_multiwfn_detailed()
+    };
+
+    let mut applied = false;
+    let mut hints: Vec<String> = Vec::new();
+    let message = if let Some(path) = detection.path.clone() {
+        if apply {
+            if let Err(e) = validate_multiwfn_executable(&path) {
+                return Err(err_resp(StatusCode::BAD_REQUEST, e));
+            }
+            let mut cfg = state.engine.get_config().await;
+            cfg.multiwfn_path = Some(path.clone());
+            state
+                .engine
+                .update_config(cfg)
+                .await
+                .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+            applied = true;
+            format!(
+                "已自动发现并连接 Multiwfn：{}（来源：{}）。",
+                path, detection.source
+            )
+        } else {
+            format!("已发现 Multiwfn：{}（来源：{}）。", path, detection.source)
+        }
+    } else {
+        hints.push("从官方下载页获取 Multiwfn：http://sobereva.com/multiwfn/download.html ，解压到不含中文/空格的目录（例如 X:\\Multiwfn\\Multiwfn_3.8_bin_Win64\\）。".to_string());
+        hints.push("可执行文件名需为 Multiwfn.exe / Multiwfn_noGUI.exe（Windows）或 Multiwfn_noGUI（Linux/macOS）。".to_string());
+        hints.push("也可设置环境变量 WAVECRAFT_MULTIWFN_PATH 指向可执行文件完整路径，然后重启 WaveCraft；或在下方「可执行文件路径」直接粘贴完整路径并点击保存。".to_string());
+        if !detection.env_vars_set.is_empty() {
+            hints.push(format!(
+                "检测到以下相关环境变量，但未指向有效可执行文件：{}",
+                detection.env_vars_set.join("；")
+            ));
+        }
+        "未在本机常见位置自动发现 Multiwfn 可执行文件。请按下方指引手动指定路径或配置环境变量。".to_string()
+    };
+
+    Ok(Json(serde_json::json!({
+        "found": detection.found,
+        "multiwfn_path": detection.path,
+        "previous_path": previous_path,
+        "changed": detection.path.is_some() && detection.path != previous_path,
+        "applied": applied,
+        "source": detection.source,
+        "searched_roots": detection.searched_roots,
+        "env_vars_checked": detection.env_vars_checked,
+        "env_vars_set": detection.env_vars_set,
+        "message": message,
+        "hints": hints,
+    })))
+}
+
+pub(crate) async fn examples_handler(State(state): State<AppState>) -> impl IntoResponse {
+    let cfg = state.engine.get_config().await;
+    Json(cfg.list_example_files())
+}
+
+pub(crate) async fn menu_catalog_handler() -> impl IntoResponse {
+    Json(serde_json::json!({
+        "categories": build_full_menu_catalog(),
+        "realspace_functions": REALSPACE_FUNCTIONS,
+    }))
+}
+
+pub(crate) async fn list_tasks_handler(State(state): State<AppState>) -> impl IntoResponse {
+    Json(state.engine.list_tasks().await)
+}
+
+pub(crate) async fn clear_tasks_handler(State(state): State<AppState>) -> impl IntoResponse {
+    state.engine.clear_tasks().await;
+    Json(serde_json::json!({ "cleared": true }))
+}
+
+pub(crate) async fn upload_handler(
+    State(state): State<AppState>,
+    mut multipart: Multipart,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    let cfg = state.engine.get_config().await;
+    let upload_dir = PathBuf::from(&cfg.work_dir_root).join("uploads");
+    fs::create_dir_all(&upload_dir)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("创建上传目录失败: {e}")))?;
+
+    if let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("读取上传流失败: {e}")))?
+    {
+        let raw_name = field
+            .file_name()
+            .unwrap_or("uploaded.fchk")
+            .to_string();
+        let clean_name = Path::new(&raw_name)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("uploaded.fchk")
+            .to_string();
+        let dest = upload_dir.join(&clean_name);
+
+        let mut file = tokio::fs::File::create(&dest)
+            .await
+            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("创建目标文件失败: {e}")))?;
+
+        let mut total_bytes: usize = 0;
+        while let Some(chunk) = field
+            .chunk()
+            .await
+            .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("读取文件块失败: {e}")))?
+        {
+            total_bytes += chunk.len();
+            tokio::io::AsyncWriteExt::write_all(&mut file, &chunk)
+                .await
+                .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("写入文件失败: {e}")))?;
+        }
+        tokio::io::AsyncWriteExt::flush(&mut file).await.ok();
+
+        let mut file_path = dest.to_string_lossy().to_string();
+        if let Ok(c) = fs::canonicalize(&dest) {
+            let s = c.to_string_lossy().to_string();
+            file_path = s.strip_prefix(r"\\?\").unwrap_or(&s).to_string();
+        }
+
+        info!("成功接收上传文件: {clean_name} ({total_bytes} 字节), 路径: {file_path}");
+
+        return Ok(Json(serde_json::json!({
+            "file_path": file_path,
+            "file_name": clean_name,
+            "size_bytes": total_bytes,
+        })));
+    }
+
+    Err(err_resp(StatusCode::BAD_REQUEST, "未收到有效文件字段"))
+}
+
+pub(crate) async fn inspect_handler(
+    State(state): State<AppState>,
+    Json(req): Json<InspectReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    let clean_path = strip_matching_outer_quotes(&req.file_path);
+    let clean_path = clean_path.strip_prefix(r"\\?\").unwrap_or(clean_path);
+    state
+        .engine
+        .inspect_molecule(clean_path)
+        .await
+        .map(Json)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
+}
+

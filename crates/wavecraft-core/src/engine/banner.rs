@@ -2,7 +2,8 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;
-use super::{decode_process_bytes, MultiwfnVersionInfo};
+use super::converters::decode_process_bytes;
+use super::MultiwfnVersionInfo;
 
 /// Parse Multiwfn's startup banner:
 /// - legacy: `Version 3.8, update date: 2026-Jan-7`
