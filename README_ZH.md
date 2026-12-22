@@ -19,13 +19,25 @@ WaveCraft 采用原生 **Rust** 计算与解析核心（Tokio 异步隔离 Multi
 
 ## 真实渲染效果预览
 
-| 3D 前线分子轨道（HOMO 正负双相等值面） | ESP 静电势映射表面（ρ = 0.001 a.u. · 双单位 BWR 色标） |
+| 暗色工作台（`深空蓝` · 波函数中心） | 明亮白底工作台（`科研纯白` · 投影/论文首选） |
+| :---: | :---: |
+| ![WaveCraft 暗色首页](docs/assets/wavecraft_home_dark.png) | ![WaveCraft 科研纯白首页](docs/assets/wavecraft_home_light.png) |
+
+| 3D 前线分子轨道（`benzene.fch` HOMO · 36k 三角面） | ESP 静电势映射表面（`H2O.fch` · 双单位 BWR 色标） |
 | :---: | :---: |
 | ![HOMO 轨道等值面](docs/assets/wavecraft_orbital_homo.png) | ![ESP 双单位 BWR 映射表面](docs/assets/wavecraft_esp_bwr.png) |
 
-| 弱相互作用分析（NCI / RDG 散点图与 3D BGR 等值面） |
-| :---: |
-| ![NCI RDG 弱相互作用](docs/assets/wavecraft_nci_rdg.png) |
+| 弱相互作用分析（`C2H4_HF.wfn` IGMH · 79k 散点） | ORCA 红外光谱与 3D 振动位移矢量（`CH4.out`） |
+| :---: | :---: |
+| ![IGMH 弱相互作用](docs/assets/wavecraft_nci_rdg.png) | ![ORCA 3D 振动矢量](docs/assets/wavecraft_orca_vibration.png) |
+
+| 多分子 HOMO/LUMO 能级对比图 | 多分子 UV-Vis 光谱叠加（0–1 归一化） |
+| :---: | :---: |
+| ![多分子 HOMO LUMO 对比](docs/assets/wavecraft_multimol_homo_lumo.png) | ![多分子 UV-Vis 叠加](docs/assets/wavecraft_multimol_uvvis.png) |
+
+| ESP 出版级套件 · 多分子并列对比与 25 项描述符 | ESP 通用工作流 · Multiwfn `12→9`（`Viridis` 调色板） |
+| :---: | :---: |
+| ![ESP 多分子并列对比](docs/assets/wavecraft_esp_suite_compare.png) | ![ESP Viridis 调色板直方图](docs/assets/wavecraft_esp_suite_viridis.png) |
 
 ---
 
@@ -36,7 +48,7 @@ WaveCraft 采用原生 **Rust** 计算与解析核心（Tokio 异步隔离 Multi
 | :--- | :--- |
 | **波函数中心** | 系统原生文件弹窗零拷贝直读（支持数 GB 大文件，128 KB 早停解析 189.4 MB OPV 二聚体仅 **20.5 ms**）；内置 Multiwfn `examples/` 示例库检索、最近文件记录、引擎路径与线程配置。 |
 | **3D 结构与轨道** | 球棍 / 空间填充 (CPK) / 线框 / 甘草棒渲染；原子测距/键角/二面角、框选/套索选区与撤销重做；HOMO/LUMO 等值面提取（6 套期刊相位配色自适应换行）、2×–4× 透明/白底出版级出图。 |
-| **实空间分析** | 14 种实空间函数（电子密度、ELF、LOL、拉普拉斯等）2D 切面热图与 3D 体渲染；**ESP 映射表面**（$\rho = 0.001\text{ a.u.}$，VMD BWR 双单位 `kcal/mol` + `a.u.`/`eV` 色标）；有界 `float32`-LE 分块流式读取与系统可用内存预算护栏。 |
+| **实空间分析** | 14 种实空间函数 2D 切面热图与 3D 体渲染；**ESP 映射表面**（双单位 BWR 色标）；有界 `float32`-LE 流式读取与内存护栏；内置 **通用 ESP 出版级套件**（一键 Multiwfn `12→0→9` 自定义区间数与可选 Cube 导出、已有目录零重算复用、粘贴终端文本解析、流式 `vtx.pdb` 重分箱、10 套科学调色板 + 4 套期刊配色、25 项描述符多分子三线表导出、可配置相对路径 VMD `.tcl` 生成）。 |
 
 ### ② 电子结构与光谱
 | 工作台 | 核心能力与亮点 |

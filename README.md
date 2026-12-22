@@ -21,13 +21,25 @@ WaveCraft pairs a native **Rust** computational core (Tokio async Multiwfn proce
 
 ## Visual Showcase
 
-| 3D Frontier Molecular Orbital (HOMO Dual-Phase Isosurface) | ESP Mapped Surface (ρ = 0.001 a.u. · Dual-Unit BWR Colorbar) |
+| Dark Workspace (`深空蓝` · File Hub) | Light Workspace (`科研纯白` · Projector / Paper Mode) |
+| :---: | :---: |
+| ![WaveCraft Dark File Hub](docs/assets/wavecraft_home_dark.png) | ![WaveCraft Light File Hub](docs/assets/wavecraft_home_light.png) |
+
+| 3D Frontier Orbital (`benzene.fch` HOMO · 36k Triangles) | ESP Mapped Surface (`H2O.fch` · Dual-Unit BWR Colorbar) |
 | :---: | :---: |
 | ![HOMO Orbital Isosurface](docs/assets/wavecraft_orbital_homo.png) | ![ESP Mapped Surface BWR](docs/assets/wavecraft_esp_bwr.png) |
 
-| Weak Interaction (NCI / RDG Scatter & 3D BGR Surface) |
-| :---: |
-| ![Weak Interaction NCI RDG](docs/assets/wavecraft_nci_rdg.png) |
+| Weak Interaction (`C2H4_HF.wfn` IGMH · 79k Scatter) | ORCA IR & 3D Normal-Mode Vectors (`CH4.out`) |
+| :---: | :---: |
+| ![Weak Interaction IGMH](docs/assets/wavecraft_nci_rdg.png) | ![ORCA IR 3D Vibration Vectors](docs/assets/wavecraft_orca_vibration.png) |
+
+| Multi-Molecule HOMO/LUMO Energy Diagram | Multi-Molecule UV-Vis Overlay (0–1 Normalized) |
+| :---: | :---: |
+| ![Multi-Molecule HOMO LUMO](docs/assets/wavecraft_multimol_homo_lumo.png) | ![Multi-Molecule UV-Vis](docs/assets/wavecraft_multimol_uvvis.png) |
+
+| ESP Suite · Multi-Mol Comparison & 25 Descriptors | ESP Suite · Universal Menu `12→9` (`Viridis` Palette) |
+| :---: | :---: |
+| ![ESP Suite Multi-Mol Compare](docs/assets/wavecraft_esp_suite_compare.png) | ![ESP Suite Viridis Histogram](docs/assets/wavecraft_esp_suite_viridis.png) |
 
 ---
 
@@ -36,7 +48,7 @@ WaveCraft pairs a native **Rust** computational core (Tokio async Multiwfn proce
 ### 1. Data & 3D Viewport
 - **File Hub (`波函数中心`)**: Native OS file picker for zero-copy multi-GB inspection (189.4 MB OPV dimer parsed in **20.5 ms**), built-in Multiwfn example library browser, recent files, and engine/thread configuration.
 - **3D Structure & Orbitals (`3D 结构与轨道`)**: Ball-stick / CPK Spacefill / Wireframe / Licorice styles, atom distance/angle/dihedral picking, box/lasso selection with undo/redo, MO dual-phase isosurfaces with wrap-safe journal palettes, and **2×–4× transparent/white PNG export** (always decoupled from UI theme).
-- **Real-Space Analysis (`实空间分析`)**: 14 real-space fields with 2D slice heatmaps and 3D isosurfaces, **ESP-mapped surfaces** ($\rho = 0.001\text{ a.u.}$) with VMD-standard dual-unit BWR colorbars (`kcal/mol` + `a.u.`/`eV`), bounded `float32`-LE cube streaming (`/api/cube/{id}/stream`), and OS RAM headroom guards.
+- **Real-Space Analysis (`实空间分析`)**: 14 real-space fields with 2D slice heatmaps and 3D isosurfaces, **ESP-mapped surfaces** ($\rho = 0.001\text{ a.u.}$) with VMD-standard dual-unit BWR colorbars (`kcal/mol` + `a.u.`/`eV`), bounded `float32`-LE cube streaming (`/api/cube/{id}/stream`), OS RAM headroom guards, and the built-in **Universal ESP Publication Suite** (one-click Multiwfn Menu `12→0→9` with custom interval count & optional cube export, zero-recompute folder import, pasted-text parsing, streaming `vtx.pdb` re-binning, 10 scientific colormaps + 4 journal palettes, 25-descriptor multi-molecule comparison table with CSV/Word/LaTeX export, and configurable relative-path VMD `.tcl` generator).
 
 ### 2. Electronic Structure & Spectra
 - **Atomic Charges (`原子电荷`)**: **20 schemes** (including Multiwfn `2026.12.11+` `HLY`, `MMFF94`, `AM1-BCC`, `ABCG2` with fail-closed version guard on legacy `3.8`), 3D charge coloring, and multi-model comparison tables.
