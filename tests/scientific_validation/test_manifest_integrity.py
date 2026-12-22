@@ -48,7 +48,11 @@ class ValidationSuiteIntegrityTest(unittest.TestCase):
         import wavecraft_gui
 
         cargo_toml = (REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        app_cargo_toml = (
+            REPO_ROOT / "crates" / "wavecraft-app" / "Cargo.toml"
+        ).read_text(encoding="utf-8")
         pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        citation_cff = (REPO_ROOT / "CITATION.cff").read_text(encoding="utf-8")
         frontend_pkg = json.loads(
             (REPO_ROOT / "frontend" / "package.json").read_text(encoding="utf-8")
         )
@@ -57,13 +61,21 @@ class ValidationSuiteIntegrityTest(unittest.TestCase):
         )
 
         cargo_ver = re.search(r'^version\s*=\s*"([^"]+)"', cargo_toml, re.M)
+        app_core_dep_ver = re.search(
+            r'wavecraft-core\s*=\s*\{[^}]*version\s*=\s*"([^"]+)"', app_cargo_toml
+        )
         py_ver = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.M)
+        cff_ver = re.search(r'^version:\s*"([^"]+)"', citation_cff, re.M)
         self.assertIsNotNone(cargo_ver)
+        self.assertIsNotNone(app_core_dep_ver)
         self.assertIsNotNone(py_ver)
+        self.assertIsNotNone(cff_ver)
 
         expected = wavecraft_gui.__version__
         self.assertEqual(cargo_ver.group(1), expected)
+        self.assertEqual(app_core_dep_ver.group(1), expected)
         self.assertEqual(py_ver.group(1), expected)
+        self.assertEqual(cff_ver.group(1), expected)
         self.assertEqual(frontend_pkg["version"], expected)
         self.assertEqual(npm_pkg["version"], expected)
 

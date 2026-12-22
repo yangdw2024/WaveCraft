@@ -97,10 +97,31 @@ class TestSecurityAndPrivacyRedlines(unittest.TestCase):
         self.assertEqual(violations, [], f"Privacy/path redline violation: {violations}")
 
     def test_fail_closed_security_invariants_and_gitignore(self):
-        main_rs = (REPO_ROOT / "crates" / "wavecraft-app" / "src" / "main.rs").read_text(encoding="utf-8")
-        self.assertNotIn("allow_origin(Any)", main_rs)
-        self.assertIn("api_security_middleware", main_rs)
-        self.assertIn("build_safe_llm_client", main_rs)
+        app_src_dir = REPO_ROOT / "crates" / "wavecraft-app" / "src"
+        core_src_dir = REPO_ROOT / "crates" / "wavecraft-core" / "src"
+        app_rs_files = sorted(app_src_dir.rglob("*.rs"))
+        all_app_src = "\n".join(p.read_text(encoding="utf-8") for p in app_rs_files)
+        self.assertNotIn("allow_origin(Any)", all_app_src)
+        self.assertIn("api_security_middleware", all_app_src)
+        self.assertIn("build_safe_llm_client", all_app_src)
+
+        # Enforce zero production `.unwrap()` across both Rust crates (excluding `#[cfg(test)]` tails)
+        unwrap_violations = []
+        for rs_path in sorted(list(core_src_dir.rglob("*.rs")) + app_rs_files):
+            text = rs_path.read_text(encoding="utf-8")
+            prod_part = text.split("#[cfg(test)]", 1)[0]
+            for lineno, line in enumerate(prod_part.splitlines(), 1):
+                stripped = line.lstrip()
+                if stripped.startswith("//"):
+                    continue
+                if ".unwrap()" in line:
+                    rel = rs_path.relative_to(REPO_ROOT).as_posix()
+                    unwrap_violations.append(f"{rel}:{lineno}: {stripped[:80]}")
+        self.assertEqual(
+            unwrap_violations,
+            [],
+            f"Production .unwrap() detected: {unwrap_violations}",
+        )
 
         bridge_py = (REPO_ROOT / "scripts" / "linux_bridge.py").read_text(encoding="utf-8")
         self.assertNotIn("AutoAddPolicy", bridge_py)

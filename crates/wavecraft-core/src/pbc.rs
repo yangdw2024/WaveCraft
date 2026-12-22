@@ -136,6 +136,14 @@ fn periodic_min_image_dist(a: [f64; 3], b: [f64; 3], vectors: &[[f64; 3]; 3]) ->
     (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
 }
 
+const IDENTITY_SYMOP: SymOp = SymOp {
+    rows: [
+        SymOpRow { cx: 1.0, cy: 0.0, cz: 0.0, offset: 0.0 },
+        SymOpRow { cx: 0.0, cy: 1.0, cz: 0.0, offset: 0.0 },
+        SymOpRow { cx: 0.0, cy: 0.0, cz: 1.0, offset: 0.0 },
+    ],
+};
+
 /// Expand asymmetric-unit fractional coordinates using CIF symmetry operations,
 /// wrapping into `[0, 1)` and deduplicating overlapping sites (`< dedup_angstrom`).
 pub fn expand_cif_symmetry(
@@ -144,9 +152,8 @@ pub fn expand_cif_symmetry(
     symops: &[SymOp],
     dedup_angstrom: f64,
 ) -> Vec<Atom3D> {
-    let identity = parse_cif_symop("x, y, z").unwrap();
     let ops: Vec<SymOp> = if symops.is_empty() {
-        vec![identity]
+        vec![IDENTITY_SYMOP]
     } else {
         symops.to_vec()
     };
