@@ -1,4 +1,5 @@
 use chrono::Utc;
+#[cfg(windows)]
 use encoding_rs::GBK;
 use std::collections::HashMap;
 use std::fs;
