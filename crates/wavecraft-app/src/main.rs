@@ -807,9 +807,15 @@ async fn main() {
     let url = format!("http://127.0.0.1:{port}");
     info!("WaveCraft 服务监听于 {url}");
 
-    let listener = tokio::net::TcpListener::bind(addr)
-        .await
-        .expect("绑定本地端口失败");
+    let listener = match tokio::net::TcpListener::bind(addr).await {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!(
+                "WaveCraft 启动失败：无法绑定 {url}（{e}）。若端口已被占用，请使用 --port 指定其他端口。"
+            );
+            std::process::exit(1);
+        }
+    };
 
     if !no_open {
         let launch_url = url.clone();
@@ -819,9 +825,10 @@ async fn main() {
         });
     }
 
-    axum::serve(listener, app)
-        .await
-        .expect("WaveCraft HTTP 服务运行失败");
+    if let Err(e) = axum::serve(listener, app).await {
+        eprintln!("WaveCraft HTTP 服务运行异常：{e}");
+        std::process::exit(1);
+    }
 }
 
 #[cfg(test)]

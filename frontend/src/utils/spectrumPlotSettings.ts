@@ -98,6 +98,7 @@ export const DEFAULT_SPECTRUM_PLOT_SETTINGS: SpectrumPlotSettings = {
 
 export function defaultPlotSettingsForType(specUpper: string): SpectrumPlotSettings {
   const isVcd = specUpper.includes('VCD');
+  const isRoa = specUpper.includes('ROA');
   const isIr = specUpper.includes('IR') && !isVcd;
   const isIrLike = isIr || isVcd;
   const isNmr = specUpper.includes('NMR');
@@ -106,13 +107,13 @@ export function defaultPlotSettingsForType(specUpper: string): SpectrumPlotSetti
   return {
     ...DEFAULT_SPECTRUM_PLOT_SETTINGS,
     xPrecision: isNmr ? 1 : 0,
-    annotationTopN: isUvVis ? 4 : isRaman ? 4 : 3,
+    annotationTopN: isUvVis ? 4 : isRaman || isRoa ? 4 : 3,
     annotationPrecision: isNmr ? 2 : 0,
     showRightAxis: isUvVis,
     // Literature axis conventions:
     // - IR: X high->low cm^-1 AND Y inverted (transmittance-style downward peaks)
     // - VCD / NMR: X high->low, Y standard
-    // - UV-Vis / Raman / ECD: standard positive X and Y
+    // - UV-Vis / Raman / ECD / ROA: standard positive X and Y
     reverseX: isIrLike || isNmr,
     reverseY: isIr,
     yPrecision: -1,
@@ -126,6 +127,7 @@ function normalizeKey(specUpper: string): string {
   if (t.includes('UV')) return 'UV-Vis';
   if (t.includes('VCD')) return 'VCD';
   if (t.includes('ECD')) return 'ECD';
+  if (t.includes('ROA')) return 'ROA';
   if (t.includes('RAMAN')) return 'Raman';
   if (t.includes('IR')) return 'IR';
   return t || 'SPEC';

@@ -965,6 +965,37 @@ pub(super) fn assign_orbital_labels(orbitals: &mut [OrbitalInfo]) {
 
 pub fn enrich_homo_lumo(summary: &mut WavefunctionSummary, orbitals: &[OrbitalInfo]) {
     let round4 = |v: f64| (v * 10000.0).round() / 10000.0;
+    // Natural orbitals (UNO/CCSD/MP2) in .wfn/.wfx typically carry placeholder 0.0
+    // energies and fractional occupancies. Never fabricate a misleading 0.0 eV gap.
+    let all_energies_zero = !orbitals.is_empty()
+        && orbitals
+            .iter()
+            .all(|o| o.energy_hartree.abs() < 1e-12 && o.energy_ev.abs() < 1e-12);
+    let has_fractional_occ = orbitals.iter().any(|o| {
+        let occ = o.occupancy;
+        occ > 0.02 && occ < 1.98 && (occ - 1.0).abs() > 0.02
+    });
+    if all_energies_zero {
+        summary.homo_energy_ev = None;
+        summary.lumo_energy_ev = None;
+        summary.homo_lumo_gap_ev = None;
+        summary.alpha_homo_energy_ev = None;
+        summary.alpha_lumo_energy_ev = None;
+        summary.alpha_gap_ev = None;
+        summary.beta_homo_energy_ev = None;
+        summary.beta_lumo_energy_ev = None;
+        summary.beta_gap_ev = None;
+        if has_fractional_occ {
+            summary.homo_index = None;
+            summary.lumo_index = None;
+            summary.alpha_homo_index = None;
+            summary.alpha_lumo_index = None;
+            summary.beta_homo_index = None;
+            summary.beta_lumo_index = None;
+        }
+        return;
+    }
+
     let has_beta = orbitals.iter().any(|o| o.spin_type == "Beta");
 
     if has_beta {
@@ -1472,5 +1503,59 @@ FINAL SINGLE POINT ENERGY      -40.5123456789
         assert_eq!(atoms.len(), 5);
         assert_eq!(summary.formula.as_deref(), Some("CH4"));
         assert!((summary.total_energy_hartree.unwrap() - (-40.5123456789)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_gaussian_ir_only_does_not_spoof_raman_vcd_or_roa() {
+        let gaussian_ir_only = "\
+ Entering Link 1
+ Gaussian, Inc.
+ Frequencies --   100.0000               200.0000               300.0000
+ IR Inten    --    12.3456                56.7890                90.1234
+";
+        let ir = parse_spectrum_peaks(gaussian_ir_only, "IR");
+        assert_eq!(ir.len(), 3);
+        assert!((ir[2].intensity - 90.1234).abs() < 1e-6);
+
+        assert!(parse_spectrum_peaks(gaussian_ir_only, "Raman").is_empty());
+        assert!(parse_spectrum_peaks(gaussian_ir_only, "VCD").is_empty());
+        assert!(parse_spectrum_peaks(gaussian_ir_only, "ROA").is_empty());
+    }
+
+    #[test]
+    fn test_natural_orbital_zero_energies_do_not_report_zero_gap() {
+        let mut summary = WavefunctionSummary::default();
+        let orbitals = vec![
+            OrbitalInfo {
+                index: 1,
+                energy_hartree: 0.0,
+                energy_ev: 0.0,
+                occupancy: 2.0,
+                spin_type: "A+B".to_string(),
+                label: None,
+            },
+            OrbitalInfo {
+                index: 2,
+                energy_hartree: 0.0,
+                energy_ev: 0.0,
+                occupancy: 1.9727,
+                spin_type: "A+B".to_string(),
+                label: None,
+            },
+            OrbitalInfo {
+                index: 3,
+                energy_hartree: 0.0,
+                energy_ev: 0.0,
+                occupancy: 0.0273,
+                spin_type: "A+B".to_string(),
+                label: None,
+            },
+        ];
+        enrich_homo_lumo(&mut summary, &orbitals);
+        assert!(summary.homo_energy_ev.is_none());
+        assert!(summary.lumo_energy_ev.is_none());
+        assert!(summary.homo_lumo_gap_ev.is_none());
+        assert!(summary.homo_index.is_none());
+        assert!(summary.lumo_index.is_none());
     }
 }

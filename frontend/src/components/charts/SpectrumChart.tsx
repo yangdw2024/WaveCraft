@@ -26,7 +26,8 @@ export const SpectrumChart: React.FC<{ curve: SpectrumCurve }> = ({ curve }) => 
   const specUpper = (curve?.spectrum_type || '').toUpperCase();
   const isIrLike = specUpper.includes('IR') || specUpper.includes('VCD');
   const isUvVis = specUpper.includes('UV');
-  const isSignedChiral = specUpper.includes('ECD') || specUpper.includes('VCD');
+  const isSignedChiral =
+    specUpper.includes('ECD') || specUpper.includes('VCD') || specUpper.includes('ROA');
   const { settings, update, reset, typeKey } = useSpectrumPlotSettings(specUpper);
   const reverseX = effectiveReverseX(settings, specUpper);
   const svgRef = useRef<SVGSVGElement | null>(null);

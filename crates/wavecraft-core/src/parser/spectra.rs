@@ -414,36 +414,28 @@ pub fn parse_spectrum_peaks(text: &str, spec_type: &str) -> Vec<SpectrumPeak> {
                 }
             }
         }
-        for (idx, &freq) in freqs.iter().enumerate() {
-            let inten = if st_upper.contains("ROA") {
-                roa_ints
-                    .get(idx)
-                    .copied()
-                    .or_else(|| vcd_rots.get(idx).copied())
-                    .unwrap_or(0.0)
-            } else if st_upper.contains("VCD") {
-                vcd_rots
-                    .get(idx)
-                    .copied()
-                    .or_else(|| ir_ints.get(idx).copied())
-                    .unwrap_or(0.0)
-            } else if st_upper.contains("RAMAN") {
-                raman_acts
-                    .get(idx)
-                    .copied()
-                    .or_else(|| ir_ints.get(idx).copied())
-                    .unwrap_or(1.0)
-            } else {
-                ir_ints.get(idx).copied().unwrap_or(1.0)
-            };
-            peaks.push(SpectrumPeak {
-                index: idx + 1,
-                x_value: freq,
-                energy_ev: None,
-                wavelength_nm: None,
-                intensity: inten,
-                label: format!("Mode {} ({freq:.1} cm⁻¹)", idx + 1),
-            });
+        let target_ints: &[f64] = if st_upper.contains("ROA") {
+            &roa_ints
+        } else if st_upper.contains("VCD") {
+            &vcd_rots
+        } else if st_upper.contains("RAMAN") {
+            &raman_acts
+        } else {
+            &ir_ints
+        };
+        if !target_ints.is_empty() {
+            for (idx, &freq) in freqs.iter().enumerate() {
+                if let Some(&inten) = target_ints.get(idx) {
+                    peaks.push(SpectrumPeak {
+                        index: idx + 1,
+                        x_value: freq,
+                        energy_ev: None,
+                        wavelength_nm: None,
+                        intensity: inten,
+                        label: format!("Mode {} ({freq:.1} cm⁻¹)", idx + 1),
+                    });
+                }
+            }
         }
         if !peaks.is_empty() {
             return peaks;

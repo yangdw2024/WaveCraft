@@ -235,7 +235,24 @@ pub(crate) async fn upload_handler(
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("uploaded.fchk")
+            .trim()
             .to_string();
+        let has_invalid_char = clean_name.chars().any(|c| {
+            c.is_control()
+                || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+        });
+        if clean_name.is_empty()
+            || clean_name == "."
+            || clean_name == ".."
+            || clean_name.ends_with('.')
+            || clean_name.ends_with(' ')
+            || has_invalid_char
+        {
+            return Err(err_resp(
+                StatusCode::BAD_REQUEST,
+                "非法文件名：包含系统不允许的字符或路径段",
+            ));
+        }
         let dest = upload_dir.join(&clean_name);
 
         let mut file = tokio::fs::File::create(&dest)

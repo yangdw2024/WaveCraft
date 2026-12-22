@@ -741,6 +741,15 @@ pub(crate) async fn spectrum_handler(
     let content = decode_text_bytes(&raw_bytes);
 
     let peaks = parse_spectrum_peaks(&content, &req.spec_type);
+    if peaks.is_empty() {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "该文件不包含 {} 光谱数据，请确认输入文件类型是否匹配。",
+                req.spec_type
+            ),
+        ));
+    }
     let thermo = parse_thermochemistry(&content);
     let st_upper = req.spec_type.to_ascii_uppercase();
     let normal_modes = if st_upper.contains("IR") || st_upper.contains("RAMAN") || st_upper.contains("VCD") {

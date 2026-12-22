@@ -34,8 +34,13 @@ _SSH_HOST_RE = re.compile(r"^[A-Za-z0-9._@:-]{1,128}$")
 _SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9._,:/-]{1,128}$")
 
 
+_BLOCKED_SYSTEM_PREFIXES = (
+    "/etc", "/proc", "/sys", "/dev", "/boot", "/root", "/sbin", "/usr/sbin",
+)
+
+
 def validate_remote_path(remote_path: str, allowed_workdir: Optional[str] = None) -> str:
-    """Reject null bytes and '..' path-traversal segments on remote paths."""
+    """Reject null bytes, '..' traversal, and sensitive OS paths on remote hosts."""
     raw = (remote_path or "").strip()
     if not raw or "\x00" in raw:
         raise ValueError("必须提供合法的远端路径")
@@ -43,10 +48,13 @@ def validate_remote_path(remote_path: str, allowed_workdir: Optional[str] = None
     parts = [p for p in norm_slash.split("/") if p]
     if any(p == ".." for p in parts):
         raise ValueError(f"安全拦截: 远端路径禁止包含 '..' 路径穿越段: {raw}")
+    cand = posixpath.normpath(norm_slash)
+    for prefix in _BLOCKED_SYSTEM_PREFIXES:
+        if cand == prefix or cand.startswith(prefix + "/"):
+            raise ValueError(f"安全拦截: 禁止访问敏感系统目录 ({prefix})")
     if allowed_workdir:
         aw = allowed_workdir.strip().replace("\\", "/").rstrip("/")
         if aw and not aw.startswith("~"):
-            cand = posixpath.normpath(norm_slash)
             aw_norm = posixpath.normpath(aw)
             if cand != aw_norm and not cand.startswith(aw_norm + "/"):
                 raise ValueError(

@@ -1297,6 +1297,8 @@ pub(crate) async fn agent_chat_handler(
     }));
 
     Ok(Json(serde_json::json!({
+        "ok": upstream_err.is_none(),
+        "upstream_error": upstream_err,
         "answer": final_report.clone(),
         "report_markdown": final_report,
         "steps": steps,

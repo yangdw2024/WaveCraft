@@ -137,10 +137,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="relative h-14 shrink-0 border-b border-slate-800 bg-[#080c14] px-4 flex items-center justify-between gap-3 z-[60]">
       {/* Brand */}
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-3 min-w-0 overflow-hidden">
         <div
           onClick={onJumpToFileHub}
-          className="cursor-pointer flex items-center gap-2.5 group"
+          className="cursor-pointer flex items-center gap-2.5 group shrink-0"
         >
           <div className="relative w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500/25 via-cyan-500/15 to-violet-500/25 border border-sky-400/35 flex items-center justify-center shadow-[0_0_20px_rgba(56,189,248,0.22)] group-hover:border-sky-300 transition">
             <Atom className="w-5 h-5 text-sky-400 group-hover:rotate-45 transition-transform duration-500" />
@@ -150,7 +150,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span className="font-bold tracking-tight text-slate-100 text-sm">
                 WaveCraft
               </span>
-              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-400/25">
+              <span className="hidden lg:inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-400/25">
                 v4.0 Rust
               </span>
             </div>
@@ -201,7 +201,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="hidden md:flex items-center gap-1.5 bg-slate-900/80 border border-slate-700/70 rounded-xl px-2.5 py-1">
           <FolderOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
           <select
-            className="bg-transparent text-xs text-slate-200 focus:outline-none max-w-[185px] cursor-pointer"
+            className="bg-transparent text-xs text-slate-200 focus:outline-none max-w-[130px] xl:max-w-[185px] cursor-pointer"
             value={inspection?.file_path || ''}
             disabled={loading}
             onChange={(e) => {
