@@ -3,6 +3,7 @@ pub mod config;
 pub mod cube;
 pub mod engine;
 pub mod menu_catalog;
+pub mod menu_contract;
 pub mod parser;
 pub mod pbc;
 

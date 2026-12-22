@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "description": "Bundled, version-fingerprinted Multiwfn menu contracts (local & deterministic; no remote hot-pulling).",
+  "default": {
+    "id": "default_3.8",
+    "supports_hly_charge": false,
+    "esp_surface_menu": {
+      "main_keywords": ["Quantitative analysis of molecular surface"],
+      "set_isovalue_keywords": ["Select type of mapped function", "Change isovalue"],
+      "spacing_keywords": ["Set grid spacing", "Spacing of grid points"],
+      "start_keywords": ["Start analysis now"],
+      "histogram_keywords": ["Plot surface area vs. value", "Output surface area distribution"],
+      "unit_kcal_keywords": ["kcal/mol"],
+      "unit_kcal_fallback_code": "3"
+    },
+    "charge_menu": {
+      "main_keywords": ["Population analysis"],
+      "methods": {
+        "hirshfeld": { "keywords": ["Hirshfeld atomic charge"], "fallback_code": "1" },
+        "voronoi": { "keywords": ["VDD", "Voronoi deformation density"], "fallback_code": "2" },
+        "mulliken": { "keywords": ["Mulliken"], "fallback_code": "5" },
+        "lowdin": { "keywords": ["Lowdin"], "fallback_code": "6" },
+        "adch": { "keywords": ["ADCH"], "fallback_code": "11" },
+        "chelpg": { "keywords": ["CHELPG"], "fallback_code": "12" },
+        "mk": { "keywords": ["MK", "Merz-Kollmann"], "fallback_code": "13" },
+        "cm5": { "keywords": ["CM5"], "fallback_code": "16" }
+      }
+    }
+  },
+  "overrides": [
+    {
+      "id": "multiwfn_2026_12_11",
+      "min_release_date": "2026-12-03",
+      "notes": "Libreta ESP refactor (>20-160x faster), eliminates >12-thread Windows slowdown, adds/exposes HLY ESP charge in Menu 7.",
+      "supports_hly_charge": true,
+      "esp_surface_menu": {
+        "unit_kcal_fallback_code": "3"
+      },
+      "charge_menu": {
+        "methods": {
+          "hly": { "keywords": ["HLY", "Hu-Lu-Yang"], "fallback_code": "19" }
+        }
+      }
+    }
+  ]
+}

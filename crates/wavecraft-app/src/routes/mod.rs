@@ -1,3 +1,5 @@
+pub(crate) mod download;
+pub(crate) mod advanced;
 pub(crate) mod agent;
 pub(crate) mod archive;
 pub(crate) mod batch;

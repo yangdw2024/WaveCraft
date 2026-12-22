@@ -1,0 +1,747 @@
+use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
+use serde::Deserialize;
+use std::fs;
+use std::path::Path;
+use wavecraft_core::commands::CommandGenerator;
+use wavecraft_core::engine::MultiwfnEngine;
+use wavecraft_core::parser::{
+    parse_aromaticity, parse_bond_orders, parse_cdft_fukui, parse_charges, parse_critical_points,
+    parse_esp_surface, parse_fuzzy_fragment_multipole, parse_fuzzy_lidi, parse_line_txt,
+    parse_mpp_planarity, parse_multipole,
+};
+
+use crate::state::{err_resp, resolve_multiwfn_timeout, ApiError, AppState};
+use crate::{
+    persist_task_structured_artifacts, require_wavefunction_file, ExecuteRawReq, ExportReq,
+    EspSurfaceReq, LineReq, PlanarityReq, SimpleFileReq,
+};
+
+pub(crate) async fn aim_handler(
+    State(state): State<AppState>,
+    Json(req): Json<SimpleFileReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    require_wavefunction_file(&req.file_path, "AIM 临界点拓扑分析")?;
+    let cmds = CommandGenerator::aim_topology_commands();
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(&req.file_path, &cmds, "AIM 临界点拓扑分析", timeout_secs)
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    let mut cps_txt: Option<String> = None;
+    let mut cpprop_txt: Option<String> = None;
+    for gf in &res.generated_files {
+        let fname = Path::new(gf)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if fname == "cps.txt" {
+            cps_txt = fs::read_to_string(gf).ok();
+        } else if fname.ends_with("cpprop.txt") {
+            cpprop_txt = fs::read_to_string(gf).ok();
+        }
+    }
+
+    let critical_points =
+        parse_critical_points(&res.stdout, cps_txt.as_deref(), cpprop_txt.as_deref());
+    if !critical_points.is_empty() {
+        let mut csv = String::from("index,type_code,type_label,x,y,z,rho,laplacian,elf\n");
+        for cp in &critical_points {
+            csv.push_str(&format!(
+                "{},{},{},{:.6},{:.6},{:.6},{},{},{}\n",
+                cp.index,
+                cp.cp_type_code,
+                cp.cp_type_label,
+                cp.x,
+                cp.y,
+                cp.z,
+                cp.rho.map(|v| format!("{v:.6}")).unwrap_or_default(),
+                cp.laplacian.map(|v| format!("{v:.6}")).unwrap_or_default(),
+                cp.elf.map(|v| format!("{v:.6}")).unwrap_or_default()
+            ));
+        }
+        persist_task_structured_artifacts(
+            &state.engine,
+            &res.task_id,
+            &res.run_dir,
+            &req.file_path,
+            "aim_critical_points",
+            Some(&csv),
+            None,
+        )
+        .await;
+    }
+
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "critical_points": critical_points,
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+    })))
+}
+
+pub(crate) async fn aromaticity_handler(
+    State(state): State<AppState>,
+    Json(req): Json<SimpleFileReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    let method = req.method.unwrap_or_else(|| "HOMA".to_string());
+    let ring_atoms = req.ring_atoms.unwrap_or_default();
+    let cmds = CommandGenerator::aromaticity_commands(&method, &ring_atoms)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(
+            &req.file_path,
+            &cmds,
+            &format!("芳香性分析 ({method})"),
+            timeout_secs,
+        )
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let aromaticity = parse_aromaticity(&res.stdout);
+    let arom_json = serde_json::json!({
+        "method": method,
+        "ring_atoms": ring_atoms,
+        "aromaticity": aromaticity,
+    });
+    persist_task_structured_artifacts(
+        &state.engine,
+        &res.task_id,
+        &res.run_dir,
+        &req.file_path,
+        &format!("aromaticity_{}", method.to_lowercase()),
+        None,
+        Some(&arom_json),
+    )
+    .await;
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "method": method,
+        "ring_atoms": ring_atoms,
+        "aromaticity": aromaticity,
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+    })))
+}
+
+pub(crate) async fn export_handler(
+    State(state): State<AppState>,
+    Json(req): Json<ExportReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    let (cmds, filename) = CommandGenerator::export_commands(&req.format)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(
+            &req.file_path,
+            &cmds,
+            &format!("导出格式 ({})", req.format),
+            timeout_secs,
+        )
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    let target = Path::new(&res.run_dir).join(&filename);
+    let size_bytes = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+    let preview = fs::read_to_string(&target)
+        .map(|s| s.chars().take(6000).collect::<String>())
+        .unwrap_or_default();
+
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "filename": filename,
+        "exported_path": target.to_string_lossy().to_string(),
+        "size_bytes": size_bytes,
+        "preview": preview,
+        "duration_ms": res.duration_ms,
+    })))
+}
+
+pub(crate) async fn execute_raw_handler(
+    State(state): State<AppState>,
+    Json(req): Json<ExecuteRawReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    MultiwfnEngine::validate_raw_commands(&req.commands)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let name = req.task_name.unwrap_or_else(|| "自定义 Multiwfn 指令".to_string());
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(&req.file_path, &req.commands, &name, timeout_secs)
+        .await
+        .map_err(|e| {
+            let status = if e.contains("forrtl 59")
+                || e.contains("forrtl 24")
+                || e.contains("无法识别输入命令")
+                || e.contains("输入文件不存在")
+            {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            err_resp(status, e)
+        })?;
+
+    let charges = parse_charges(&res.stdout);
+    let bond_orders = parse_bond_orders(&res.stdout);
+    let mut slice_2d = None;
+    let mut isosurface = None;
+    if let Some(ref cid) = res.cube_id {
+        if let Some(cube) = state.engine.get_cached_cube(cid).await {
+            slice_2d = Some(cube.extract_slice("xy", None));
+            isosurface = Some(cube.extract_dual_isosurface(0.03));
+        }
+    }
+
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+        "stderr": res.stderr,
+        "generated_files": res.generated_files,
+        "cube_id": res.cube_id,
+        "charges": charges,
+        "bond_orders": bond_orders,
+        "slice_2d": slice_2d,
+        "isosurface": isosurface,
+    })))
+}
+
+pub(crate) async fn line_handler(
+    State(state): State<AppState>,
+    Json(req): Json<LineReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    let cmds = CommandGenerator::line_commands(&req.func_id, req.atom1, req.atom2)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(
+            &req.file_path,
+            &cmds,
+            &format!("线性质剖面 {} ({}-{})", req.func_id, req.atom1, req.atom2),
+            timeout_secs,
+        )
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    let mut points = Vec::new();
+    for gf in &res.generated_files {
+        if gf.to_lowercase().ends_with("line.txt") {
+            if let Ok(c) = fs::read_to_string(gf) {
+                points = parse_line_txt(&c);
+                break;
+            }
+        }
+    }
+
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "func_id": req.func_id,
+        "atom1": req.atom1,
+        "atom2": req.atom2,
+        "points": points,
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+    })))
+}
+
+pub(crate) async fn fuzzy_handler(
+    State(state): State<AppState>,
+    Json(req): Json<SimpleFileReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    require_wavefunction_file(&req.file_path, "Fuzzy 原子空间分析")?;
+    let analysis = req.method.unwrap_or_else(|| "li_di".to_string());
+    let cmds = CommandGenerator::fuzzy_commands(&analysis);
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(
+            &req.file_path,
+            &cmds,
+            &format!("Fuzzy 原子空间 ({analysis})"),
+            timeout_secs,
+        )
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let fuzzy = parse_fuzzy_lidi(&res.stdout);
+    if let Ok(fj) = serde_json::to_value(&fuzzy) {
+        persist_task_structured_artifacts(
+            &state.engine,
+            &res.task_id,
+            &res.run_dir,
+            &req.file_path,
+            &format!("fuzzy_{analysis}"),
+            None,
+            Some(&fj),
+        )
+        .await;
+    }
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "analysis": analysis,
+        "fuzzy": fuzzy,
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+    })))
+}
+
+pub(crate) async fn cdft_handler(
+    State(state): State<AppState>,
+    Json(req): Json<SimpleFileReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    require_wavefunction_file(&req.file_path, "概念密度泛函 (CDFT) 分析")?;
+    let mode = req.method.unwrap_or_else(|| "ow_fukui".to_string());
+    let cmds = CommandGenerator::cdft_commands(&mode);
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(
+            &req.file_path,
+            &cmds,
+            &format!("概念 DFT ({mode})"),
+            timeout_secs,
+        )
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let entries = parse_cdft_fukui(&res.stdout);
+    if !entries.is_empty() {
+        let mut csv = String::from("atom_index,element,f_minus,f_plus,f_zero,dual_descriptor\n");
+        for e in &entries {
+            csv.push_str(&format!(
+                "{},{},{},{},{},{}\n",
+                e.index,
+                e.element,
+                e.f_minus.map(|v| format!("{v:.6}")).unwrap_or_default(),
+                e.f_plus.map(|v| format!("{v:.6}")).unwrap_or_default(),
+                e.f_zero.map(|v| format!("{v:.6}")).unwrap_or_default(),
+                e.dual_descriptor.map(|v| format!("{v:.6}")).unwrap_or_default()
+            ));
+        }
+        persist_task_structured_artifacts(
+            &state.engine,
+            &res.task_id,
+            &res.run_dir,
+            &req.file_path,
+            &format!("cdft_{mode}"),
+            Some(&csv),
+            None,
+        )
+        .await;
+    }
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "mode": mode,
+        "entries": entries,
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+    })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct FragmentMultipoleReq {
+    file_path: String,
+    fragments: Vec<String>,
+    partition: Option<String>,
+    origin_mode: Option<String>,
+    timeout_secs: Option<u64>,
+}
+
+pub(crate) fn parse_atom_indices_expr(expr: &str, max_atoms: usize) -> Result<Vec<usize>, String> {
+    let mut indices = Vec::new();
+    for raw in expr.split([',', '，', ' ']) {
+        let tok = raw.trim();
+        if tok.is_empty() {
+            continue;
+        }
+        if let Some((a_s, b_s)) = tok.split_once('-') {
+            let a: usize = a_s
+                .trim()
+                .parse()
+                .map_err(|_| format!("片段原子范围格式无效: {tok}"))?;
+            let b: usize = b_s
+                .trim()
+                .parse()
+                .map_err(|_| format!("片段原子范围格式无效: {tok}"))?;
+            if a == 0 || b == 0 || a > b {
+                return Err(format!("片段原子范围非法 (需 1 ≤ 起始 ≤ 结束): {tok}"));
+            }
+            if b > max_atoms {
+                return Err(format!("片段原子序号 {b} 超出分子总原子数 {max_atoms}"));
+            }
+            for i in a..=b {
+                if !indices.contains(&i) {
+                    indices.push(i);
+                }
+            }
+        } else {
+            let i: usize = tok
+                .parse()
+                .map_err(|_| format!("片段原子序号无效: {tok}"))?;
+            if i == 0 || i > max_atoms {
+                return Err(format!("片段原子序号 {i} 超出有效范围 1..={max_atoms}"));
+            }
+            if !indices.contains(&i) {
+                indices.push(i);
+            }
+        }
+    }
+    if indices.is_empty() {
+        return Err("片段原子列表不能为空（示例: 1-12 或 1,3,5-8）".to_string());
+    }
+    Ok(indices)
+}
+
+pub(crate) async fn multipole_handler(
+    State(state): State<AppState>,
+    Json(req): Json<SimpleFileReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    require_wavefunction_file(&req.file_path, "电偶极/多极矩分析")?;
+    let cmds = CommandGenerator::multipole_commands();
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(
+            &req.file_path,
+            &cmds,
+            "电偶极/多极矩与 <R^2>",
+            timeout_secs,
+        )
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let multipole = parse_multipole(&res.stdout);
+    if let Ok(mj) = serde_json::to_value(&multipole) {
+        let csv = format!(
+            "metric,value,unit\ndipole_total,{},Debye\ndipole_x,{},Debye\ndipole_y,{},Debye\ndipole_z,{},Debye\nspatial_extent_r2,{},a.u.\n",
+            multipole.dipole_debye.map(|v| format!("{v:.6}")).unwrap_or_default(),
+            multipole.dipole_xyz_debye.map(|a| format!("{:.6}", a[0])).unwrap_or_default(),
+            multipole.dipole_xyz_debye.map(|a| format!("{:.6}", a[1])).unwrap_or_default(),
+            multipole.dipole_xyz_debye.map(|a| format!("{:.6}", a[2])).unwrap_or_default(),
+            multipole.spatial_extent_r2.map(|v| format!("{v:.6}")).unwrap_or_default(),
+        );
+        persist_task_structured_artifacts(
+            &state.engine,
+            &res.task_id,
+            &res.run_dir,
+            &req.file_path,
+            "multipole",
+            Some(&csv),
+            Some(&mj),
+        )
+        .await;
+    }
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "multipole": multipole,
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+    })))
+}
+
+pub(crate) async fn fragment_multipole_handler(
+    State(state): State<AppState>,
+    Json(req): Json<FragmentMultipoleReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    require_wavefunction_file(&req.file_path, "片段偶极矩分析")?;
+    let fragments: Vec<String> = req
+        .fragments
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if fragments.is_empty() {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "请至少提供一个片段原子范围（如 1-12; 13-25）",
+        ));
+    }
+    if fragments.len() > 8 {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "单次最多支持同时计算 8 个片段的偶极矩",
+        ));
+    }
+
+    let inspect = state
+        .engine
+        .inspect_molecule(&req.file_path)
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let max_atoms = inspect.atoms.len();
+    let partition = req.partition.as_deref().unwrap_or("becke").to_string();
+    let origin_mode = req.origin_mode.as_deref().unwrap_or("centroid").to_string();
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    const ANG_TO_BOHR: f64 = 1.889_726_124_625_77;
+
+    let mut validated: Vec<(String, Vec<usize>, [f64; 3])> = Vec::new();
+    for expr in &fragments {
+        let idxs = parse_atom_indices_expr(expr, max_atoms)
+            .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+        let mut cx = 0.0f64;
+        let mut cy = 0.0f64;
+        let mut cz = 0.0f64;
+        let mut count = 0usize;
+        for &ai in &idxs {
+            if let Some(a) = inspect.atoms.iter().find(|a| a.index == ai) {
+                cx += a.x;
+                cy += a.y;
+                cz += a.z;
+                count += 1;
+            }
+        }
+        let centroid = if count > 0 {
+            [cx / count as f64, cy / count as f64, cz / count as f64]
+        } else {
+            [0.0, 0.0, 0.0]
+        };
+        validated.push((expr.clone(), idxs, centroid));
+    }
+
+    let mut frag_results = Vec::new();
+    let mut combined_stdout = String::new();
+    let mut total_dur = 0u128;
+    let mut last_task_id = String::new();
+    let mut last_run_dir = String::new();
+
+    for (fi, (expr, idxs, centroid_ang)) in validated.iter().enumerate() {
+        let ref_bohr = if origin_mode == "centroid" {
+            Some([
+                centroid_ang[0] * ANG_TO_BOHR,
+                centroid_ang[1] * ANG_TO_BOHR,
+                centroid_ang[2] * ANG_TO_BOHR,
+            ])
+        } else {
+            None
+        };
+        let origin_ang = if origin_mode == "centroid" {
+            *centroid_ang
+        } else {
+            [0.0, 0.0, 0.0]
+        };
+        let cmds = CommandGenerator::fragment_multipole_commands(expr, &partition, ref_bohr);
+        let label = format!("片段 {}", fi + 1);
+        let res = state
+            .engine
+            .run_multiwfn(
+                &req.file_path,
+                &cmds,
+                &format!("片段偶极矩 ({label}: {expr})"),
+                timeout_secs,
+            )
+            .await
+            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        total_dur += res.duration_ms;
+        last_task_id = res.task_id.clone();
+        last_run_dir = res.run_dir.clone();
+        combined_stdout.push_str(&format!("\n=== {label} ({expr}) ===\n"));
+        combined_stdout.push_str(&res.stdout);
+
+        let parsed = parse_fuzzy_fragment_multipole(&res.stdout);
+        frag_results.push(serde_json::json!({
+            "label": label,
+            "atom_expr": expr,
+            "atom_count": idxs.len(),
+            "partition": partition,
+            "origin_mode": origin_mode,
+            "origin_angstrom": origin_ang,
+            "num_electrons": parsed.num_electrons,
+            "net_charge": parsed.net_charge,
+            "dipole_debye": parsed.dipole_debye,
+            "dipole_xyz_debye": parsed.dipole_xyz_debye,
+            "dipole_xyz_au": parsed.dipole_xyz_au,
+            "spatial_extent_r2": parsed.spatial_extent_r2,
+        }));
+    }
+
+    // Compute pairwise dipole angles (degrees) between fragments
+    let mut pairwise_angles = Vec::new();
+    for i in 0..frag_results.len() {
+        for j in (i + 1)..frag_results.len() {
+            let vi = frag_results[i]["dipole_xyz_debye"]
+                .as_array()
+                .filter(|a| a.len() == 3)
+                .map(|a| {
+                    [
+                        a[0].as_f64().unwrap_or(0.0),
+                        a[1].as_f64().unwrap_or(0.0),
+                        a[2].as_f64().unwrap_or(0.0),
+                    ]
+                });
+            let vj = frag_results[j]["dipole_xyz_debye"]
+                .as_array()
+                .filter(|a| a.len() == 3)
+                .map(|a| {
+                    [
+                        a[0].as_f64().unwrap_or(0.0),
+                        a[1].as_f64().unwrap_or(0.0),
+                        a[2].as_f64().unwrap_or(0.0),
+                    ]
+                });
+            if let (Some(a), Some(b)) = (vi, vj) {
+                let na = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+                let nb = (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]).sqrt();
+                if na > 1e-6 && nb > 1e-6 {
+                    let cos_t = ((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (na * nb))
+                        .clamp(-1.0, 1.0);
+                    pairwise_angles.push(serde_json::json!({
+                        "pair": format!("片段 {} - 片段 {}", i + 1, j + 1),
+                        "angle_deg": cos_t.acos().to_degrees(),
+                    }));
+                }
+            }
+        }
+    }
+
+    let mut csv = String::from(
+        "label,atom_expr,atom_count,partition,origin_mode,net_charge,dipole_total_debye,mu_x_debye,mu_y_debye,mu_z_debye,r2_au\n",
+    );
+    for fr in &frag_results {
+        let xyz = fr["dipole_xyz_debye"].as_array();
+        csv.push_str(&format!(
+            "{},{},{},{},{},{},{},{},{},{},{}\n",
+            fr["label"].as_str().unwrap_or(""),
+            fr["atom_expr"].as_str().unwrap_or("").replace(',', ";"),
+            fr["atom_count"].as_u64().unwrap_or(0),
+            partition,
+            origin_mode,
+            fr["net_charge"].as_f64().map(|v| format!("{v:.6}")).unwrap_or_default(),
+            fr["dipole_debye"].as_f64().map(|v| format!("{v:.6}")).unwrap_or_default(),
+            xyz.and_then(|a| a.first()).and_then(|v| v.as_f64()).map(|v| format!("{v:.6}")).unwrap_or_default(),
+            xyz.and_then(|a| a.get(1)).and_then(|v| v.as_f64()).map(|v| format!("{v:.6}")).unwrap_or_default(),
+            xyz.and_then(|a| a.get(2)).and_then(|v| v.as_f64()).map(|v| format!("{v:.6}")).unwrap_or_default(),
+            fr["spatial_extent_r2"].as_f64().map(|v| format!("{v:.4}")).unwrap_or_default(),
+        ));
+    }
+    let json_payload = serde_json::json!({
+        "partition": partition,
+        "origin_mode": origin_mode,
+        "fragments": frag_results,
+        "pairwise_angles": pairwise_angles,
+    });
+    if !last_task_id.is_empty() {
+        persist_task_structured_artifacts(
+            &state.engine,
+            &last_task_id,
+            &last_run_dir,
+            &req.file_path,
+            "fragment_dipole",
+            Some(&csv),
+            Some(&json_payload),
+        )
+        .await;
+    }
+
+    Ok(Json(serde_json::json!({
+        "task_id": last_task_id,
+        "partition": partition,
+        "origin_mode": origin_mode,
+        "fragments": frag_results,
+        "pairwise_angles": pairwise_angles,
+        "duration_ms": total_dur,
+        "stdout": combined_stdout,
+    })))
+}
+
+pub(crate) async fn planarity_handler(
+    State(state): State<AppState>,
+    Json(req): Json<PlanarityReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    let heavy_only = req.heavy_only.unwrap_or(true);
+    let cmds = CommandGenerator::mpp_planarity_commands(heavy_only);
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(&req.file_path, &cmds, "分子平面性 (MPP/SDP)", timeout_secs)
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let planarity = parse_mpp_planarity(&res.stdout);
+    let mut csv = format!(
+        "# MPP (Angstrom): {}\n# SDP (Angstrom): {}\n# Max positive (Angstrom): {}\n# Max negative (Angstrom): {}\n# Heavy atoms only: {}\natom_index,element,deviation_angstrom\n",
+        planarity.mpp_angstrom.map(|v| format!("{v:.6}")).unwrap_or_default(),
+        planarity.sdp_angstrom.map(|v| format!("{v:.6}")).unwrap_or_default(),
+        planarity.max_positive_angstrom.map(|v| format!("{v:.6}")).unwrap_or_default(),
+        planarity.max_negative_angstrom.map(|v| format!("{v:.6}")).unwrap_or_default(),
+        heavy_only
+    );
+    for a in &planarity.atom_deviations {
+        csv.push_str(&format!(
+            "{},{},{:.6}\n",
+            a.atom_index, a.element, a.deviation_angstrom
+        ));
+    }
+    let pj = serde_json::json!({
+        "heavy_only": heavy_only,
+        "planarity": planarity,
+    });
+    persist_task_structured_artifacts(
+        &state.engine,
+        &res.task_id,
+        &res.run_dir,
+        &req.file_path,
+        "mpp_planarity",
+        Some(&csv),
+        Some(&pj),
+    )
+    .await;
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "heavy_only": heavy_only,
+        "planarity": planarity,
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+    })))
+}
+
+pub(crate) async fn esp_surface_handler(
+    State(state): State<AppState>,
+    Json(req): Json<EspSurfaceReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    require_wavefunction_file(&req.file_path, "ESP 分子表面定量分析 (Menu 12)")?;
+    let spacing = req.grid_spacing.unwrap_or(0.25);
+    let cmds = CommandGenerator::esp_surface_commands(spacing);
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(&req.file_path, &cmds, "ESP 分子表面定量分析", timeout_secs)
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let esp = parse_esp_surface(&res.stdout);
+    let ej = serde_json::json!({
+        "grid_spacing_bohr": spacing,
+        "esp": esp,
+    });
+    let csv = format!(
+        "metric,value,unit\nvolume,{},Angstrom^3\noverall_area,{},Angstrom^2\nvs_min,{},kcal/mol\nvs_max,{},kcal/mol\nsigma2_tot,{},(kcal/mol)^2\nbalance_nu,{},\npi_internal_charge_sep,{},kcal/mol\nmpi,{},kcal/mol\npolar_area_pct,{},%\nnonpolar_area_pct,{},%\n",
+        esp.volume_angstrom3.map(|v| format!("{v:.4}")).unwrap_or_default(),
+        esp.overall_area_angstrom2.map(|v| format!("{v:.4}")).unwrap_or_default(),
+        esp.vs_min_kcal.map(|v| format!("{v:.4}")).unwrap_or_default(),
+        esp.vs_max_kcal.map(|v| format!("{v:.4}")).unwrap_or_default(),
+        esp.sigma2_tot_kcal2.map(|v| format!("{v:.4}")).unwrap_or_default(),
+        esp.balance_nu.map(|v| format!("{v:.6}")).unwrap_or_default(),
+        esp.internal_charge_sep_pi_kcal.map(|v| format!("{v:.4}")).unwrap_or_default(),
+        esp.mpi_kcal.map(|v| format!("{v:.4}")).unwrap_or_default(),
+        esp.polar_area_pct.map(|v| format!("{v:.2}")).unwrap_or_default(),
+        esp.nonpolar_area_pct.map(|v| format!("{v:.2}")).unwrap_or_default(),
+    );
+    persist_task_structured_artifacts(
+        &state.engine,
+        &res.task_id,
+        &res.run_dir,
+        &req.file_path,
+        "esp_surface_stats",
+        Some(&csv),
+        Some(&ej),
+    )
+    .await;
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "grid_spacing": spacing,
+        "esp": esp,
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+    })))
+}
