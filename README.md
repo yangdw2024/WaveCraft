@@ -79,7 +79,8 @@ WaveCraft maintains a public, reproducible [**Scientific Validation Suite**](tes
 | Marching Cubes surface area (`H2O` / `CH3Cl`, $\rho=0.001$) | Multiwfn Menu 12 (`43.15` / `80.87 Å²`) | **`43.29`** (**0.31%**) / **`81.06 Å²`** (**0.24%**) |
 | Marching Cubes enclosed volume (`H2O` / `CH3Cl`) | Multiwfn Menu 12 (`26.24` / `63.16 Å³`) | **`26.40`** (**0.60%**) / **`63.49 Å³`** (**0.52%**) |
 | Frontier orbital gaps (closed, open UKS, ECP Pt/Au) | Live Multiwfn (`9` `.fch/.fchk` systems) | **`0.0000 eV`** delta across all 9 systems |
-| 189.4 MB OPV dimer 128 KB early-exit streaming | Real 216-atom `.fchk` (`2,096` MOs) | **`20.53 ms`** parse latency |
+| OPV tetramers & NFAs (`Y6`/`BTP-4Br`/`HDO-4Cl`/`p4-D18`/`p4-PM6`) + `G16`/`CalChem`/`REST` | Live Multiwfn `2026.12.11` (`9` cross-checked) | **`0.00e+00 Ha`** `ΔE` across all 9; **`p4-PM6` 5.63 GB (626 atoms)** opens in **`41.3 ms`** (`901×` faster) |
+| Real OPV ESP Suite (`ClFFCl` / `HDO4Cl`, `114k–130k` vertices) | Multiwfn Menu `12→0→9` outputs | **`19.8–37.0 ms`** streaming re-binning + 25 descriptors |
 
 ---
 

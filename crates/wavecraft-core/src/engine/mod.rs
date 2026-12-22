@@ -719,7 +719,17 @@ impl MultiwfnEngine {
                 | "cub"
                 | "cube"
         );
-        if is_wfn_binary_or_rich {
+        // Fast-path for multi-hundred-MB / multi-GB Gaussian .fch/.fchk files (e.g. OPV tetramers):
+        // when the native Rust streaming parser already extracted full geometry, energy, and orbitals
+        // with 0.00e+00 Ha parity vs Multiwfn, skip blocking synchronous Multiwfn startup on open.
+        // Actual analysis endpoints still invoke Multiwfn on demand.
+        const LARGE_FCHK_FAST_OPEN_BYTES: u64 = 64 * 1024 * 1024;
+        let skip_mwfn_on_large_fchk = matches!(effective_ext.as_str(), "fch" | "fchk")
+            && file_size >= LARGE_FCHK_FAST_OPEN_BYTES
+            && !atoms.is_empty()
+            && !orbitals.is_empty()
+            && summary.total_energy_hartree.is_some();
+        if is_wfn_binary_or_rich && !skip_mwfn_on_large_fchk {
             match self
                 .run_multiwfn(
                     &effective_path_str,

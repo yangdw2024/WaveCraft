@@ -38,7 +38,10 @@
       },
       "charge_menu": {
         "methods": {
-          "hly": { "keywords": ["HLY", "Hu-Lu-Yang"], "fallback_code": "19" }
+          "hly": { "keywords": ["HLY", "Hu-Lu-Yang"], "fallback_code": "27" },
+          "mmff94": { "keywords": ["MMFF94"], "fallback_code": "28" },
+          "am1_bcc": { "keywords": ["AM1-BCC"], "fallback_code": "29" },
+          "abcg2": { "keywords": ["ABCG2"], "fallback_code": "30" }
         }
       }
     }
