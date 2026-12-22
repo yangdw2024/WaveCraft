@@ -54,7 +54,7 @@ jobs:
             label: linux-x86_64
             ext: .tar.gz
             bin: wavecraft-app
-          - os: macos-latest
+          - os: macos-14
             target: aarch64-apple-darwin
             label: macos-arm64
             ext: .tar.gz
