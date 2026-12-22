@@ -594,6 +594,51 @@ impl CommandGenerator {
         ]
     }
 
+    /// Multiwfn Menu 18 -> 1: Excited-state Hole-Electron analysis + export `hole.cub` & `electron.cub`.
+    pub fn electron_hole_commands(
+        excit_log_path: &str,
+        state_index: usize,
+        grid_quality: &str,
+    ) -> Vec<String> {
+        let grid_opt = match grid_quality.trim().to_ascii_lowercase().as_str() {
+            "high" | "fine" => "3",
+            "medium" | "med" => "2",
+            _ => "1",
+        };
+        let state = state_index.max(1);
+        vec![
+            "18".into(),
+            "1".into(),
+            excit_log_path.to_string(),
+            state.to_string(),
+            "1".into(),
+            grid_opt.into(),
+            "10".into(),
+            "1".into(),
+            "11".into(),
+            "1".into(),
+            "0".into(),
+            "0".into(),
+            "0".into(),
+            "q".into(),
+        ]
+    }
+
+    /// Multiwfn Menu 18 -> 6: Natural Transition Orbitals (NTO) exported as `.fch`.
+    pub fn nto_commands(excit_log_path: &str, state_index: usize, out_filename: &str) -> Vec<String> {
+        let state = state_index.max(1);
+        vec![
+            "18".into(),
+            "6".into(),
+            excit_log_path.to_string(),
+            state.to_string(),
+            "2".into(),
+            out_filename.to_string(),
+            "0".into(),
+            "q".into(),
+        ]
+    }
+
     pub fn aromaticity_commands(method: &str, ring_atoms: &str) -> Result<Vec<String>, String> {
         let cleaned = ring_atoms.trim();
         if cleaned.is_empty() {

@@ -1612,4 +1612,38 @@ Localization index:
         assert!((res.di_matrix[5][0] - 1.469).abs() < 1e-6);
         assert!((res.di_matrix[5][5] - 4.240).abs() < 1e-6);
     }
+
+    #[test]
+    fn test_parse_electron_hole_and_nto_outputs() {
+        let eh_out = "\
+ D_x:   0.514  D_y:   0.011  D_z:   0.002    D index:   0.514 Angstrom
+ Sr index (integral of Sr function):   0.52361 a.u.
+ RMSD of hole in X/Y/Z:       1.447   1.161   0.438   Norm:   1.906 Angstrom
+ RMSD of electron in X/Y/Z:   1.591   0.973   0.632   Norm:   1.969 Angstrom
+ H_x:  1.519  H_y:  1.067  H_z:  0.535  H_CT:  1.519  H index:  1.938 Angstrom
+ t index: -1.005 Angstrom
+ Hole delocalization index (HDI):      22.05
+ Electron delocalization index (EDI):  17.17
+ Ghost-hunter index:    -19.262 eV, 1st term:  8.771 eV, 2nd term:    28.032 eV
+ Excitation energy of this state:     3.907 eV
+";
+        let m = parse_electron_hole_metrics(eh_out);
+        assert!((m.d_index_angstrom.unwrap() - 0.514).abs() < 1e-6);
+        assert!((m.sr_index.unwrap() - 0.52361).abs() < 1e-6);
+        assert!((m.h_index_angstrom.unwrap() - 1.938).abs() < 1e-6);
+        assert!((m.t_index_angstrom.unwrap() - (-1.005)).abs() < 1e-6);
+        assert!((m.hdi.unwrap() - 22.05).abs() < 1e-6);
+        assert!((m.edi.unwrap() - 17.17).abs() < 1e-6);
+        assert!((m.excitation_energy_ev.unwrap() - 3.907).abs() < 1e-6);
+
+        let nto_out = "\
+ The highest 10 eigenvalues of NTO pairs:
+    0.992492    0.008236    0.000339    0.000172    0.000149
+ Sum of all eigenvalues:  1.001632
+";
+        let n = parse_nto_eigenvalues(nto_out);
+        assert_eq!(n.eigenvalues.len(), 5);
+        assert!((n.eigenvalue_sum.unwrap() - 1.001632).abs() < 1e-6);
+        assert!(n.dominant_weight_pct.unwrap() > 99.0);
+    }
 }

@@ -13,6 +13,7 @@ import {
   ChargeBarChart,
   OrbitalLadderChart,
 } from '../components/ScientificChart';
+import { MultiMolMetricBarChart, type ComparisonBarItem } from '../components/MiniCharts';
 import { ExportToolbar } from '../components/ExportToolbar';
 import { MultiMolEnergyDiagram } from '../components/MultiMolEnergyDiagram';
 import { ResizableSplitPane } from '../components/ResizableSplitPane';
@@ -57,6 +58,7 @@ export const ChargeAnalysisWorkspace: React.FC<{
   const [highlightedChargeAtom, setHighlightedChargeAtom] = useState<number[]>([]);
   const [highlightedChargeLabel, setHighlightedChargeLabel] = useState<string>('');
   const [fragExpr, setFragExpr] = useState<string>('');
+  const [fragCompareItems, setFragCompareItems] = useState<ComparisonBarItem[]>([]);
 
   const fragChargeSummary = useMemo(() => {
     if (!charges.length || !fragExpr.trim()) return [] as { label: string; expr: string; count: number; sum: number }[];
@@ -253,25 +255,54 @@ export const ChargeAnalysisWorkspace: React.FC<{
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 font-mono text-xs text-slate-100 focus:outline-none focus:border-sky-500/60"
               />
               {fragChargeSummary.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
-                  {fragChargeSummary.map((f) => (
-                    <div
-                      key={f.label + f.expr}
-                      className="px-3 py-2 rounded-xl bg-slate-950/90 border border-slate-800 flex flex-col gap-0.5"
-                    >
-                      <span className="text-[10px] text-slate-400">
-                        {f.label} ({f.count} 原子)
-                      </span>
-                      <span
-                        className={`text-sm font-mono font-bold ${
-                          f.sum > 0.005 ? 'text-sky-300' : f.sum < -0.005 ? 'text-rose-300' : 'text-slate-200'
-                        }`}
+                <div className="space-y-2.5 pt-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {fragChargeSummary.map((f) => (
+                      <div
+                        key={f.label + f.expr}
+                        className="px-3 py-2 rounded-xl bg-slate-950/90 border border-slate-800 flex flex-col gap-0.5"
                       >
-                        {f.sum >= 0 ? `+${f.sum.toFixed(4)}` : f.sum.toFixed(4)} e
-                      </span>
-                    </div>
-                  ))}
+                        <span className="text-[10px] text-slate-400">
+                          {f.label} ({f.count} 原子)
+                        </span>
+                        <span
+                          className={`text-sm font-mono font-bold ${
+                            f.sum > 0.005 ? 'text-sky-300' : f.sum < -0.005 ? 'text-rose-300' : 'text-slate-200'
+                          }`}
+                        >
+                          {f.sum >= 0 ? `+${f.sum.toFixed(4)}` : f.sum.toFixed(4)} e
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const f0 = fragChargeSummary[0];
+                        const mol = (inspection?.file_name || 'mol').replace(/\.[^.]+$/, '');
+                        const id = `${mol}_${method}_${f0.expr}`;
+                        setFragCompareItems((prev) =>
+                          prev.some((x) => x.id === id)
+                            ? prev
+                            : [...prev, { id, label: mol, value: f0.sum, sublabel: `${method} (${f0.expr})` }],
+                        );
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 text-[11px] font-semibold cursor-pointer"
+                    >
+                      + 加入多分子 Δq 对比
+                    </button>
+                  </div>
                 </div>
+              )}
+              {fragCompareItems.length > 0 && (
+                <MultiMolMetricBarChart
+                  title="多分子片段净电荷 (Δq) 对比"
+                  unit="e"
+                  items={fragCompareItems}
+                  onRemove={(id) => setFragCompareItems((prev) => prev.filter((x) => x.id !== id))}
+                  onClear={() => setFragCompareItems([])}
+                />
               )}
             </div>
           </div>
@@ -445,6 +476,7 @@ export const BondOrderWorkspace: React.FC<{
   const [geomTab, setGeomTab] = useState<'orders' | 'lengths' | 'angles' | 'dihedrals'>('lengths');
   const [highlightedAtoms, setHighlightedAtoms] = useState<number[]>([]);
   const [highlightLabel, setHighlightLabel] = useState<string>('');
+  const [bondCompareItems, setBondCompareItems] = useState<ComparisonBarItem[]>([]);
 
   // Compute all covalent bond lengths, bond angles (i-j-k), and dihedrals (i-j-k-l) from current structure
   const geometryTables = useMemo(() => {
@@ -626,13 +658,43 @@ export const BondOrderWorkspace: React.FC<{
         }
         right={
           <div className="space-y-4">
-            <div className="glass-panel rounded-2xl p-4">
+            <div className="glass-panel rounded-2xl p-4 space-y-2.5">
               {bonds.length > 0 ? (
-                <BondOrderBarChart bonds={bonds} method={method} />
+                <>
+                  <BondOrderBarChart bonds={bonds} method={method} />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const top = [...bonds].sort((a, b) => b.bond_order - a.bond_order)[0];
+                        if (!top) return;
+                        const mol = (inspection?.file_name || 'mol').replace(/\.[^.]+$/, '');
+                        const id = `${mol}_${top.atom1}_${top.atom2}_${method}`;
+                        setBondCompareItems((prev) =>
+                          prev.some((x) => x.id === id)
+                            ? prev
+                            : [...prev, { id, label: mol, value: top.bond_order, sublabel: `${top.atom1}-${top.atom2}` }],
+                        );
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-[11px] font-semibold cursor-pointer"
+                    >
+                      + 加入关键键级对比
+                    </button>
+                  </div>
+                </>
               ) : (
                 <div className="h-[260px] flex items-center justify-center text-xs text-slate-500">
                   点击「计算键级」解析化学键级矩阵
                 </div>
+              )}
+              {bondCompareItems.length > 0 && (
+                <MultiMolMetricBarChart
+                  title="多分子最大/关键键级对比"
+                  unit={method}
+                  items={bondCompareItems}
+                  onRemove={(id) => setBondCompareItems((prev) => prev.filter((x) => x.id !== id))}
+                  onClear={() => setBondCompareItems([])}
+                />
               )}
             </div>
 

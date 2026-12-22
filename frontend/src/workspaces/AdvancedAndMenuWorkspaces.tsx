@@ -61,6 +61,9 @@ import {
   type PlanarityVisualConfig,
 } from '../components/Molecule3DCanvas';
 import { FuzzyDiHeatmap } from '../components/FuzzyDiHeatmap';
+import { AimBcpScatterChart, CdftBarChart, MultiMolMetricBarChart, type ComparisonBarItem } from '../components/MiniCharts';
+import { ExcitedStatePanel } from '../components/ExcitedStatePanel';
+import { PbcBandDosPanel } from '../components/PbcBandDosPanel';
 import { FloatingPlotCard } from '../components/FloatingPlotCard';
 import { ExportToolbar } from '../components/ExportToolbar';
 import { ExpandableConsole } from '../components/ExpandableConsole';
@@ -82,6 +85,7 @@ export const AdvancedToolsWorkspace: React.FC<{
   const [aromRes, setAromRes] = useState<AromaticityResult | null>(null);
   const [aromaticRings, setAromaticRings] = useState<AromaticRingOverlay[]>([]);
   const [showAromaticRings, setShowAromaticRings] = useState(true);
+  const [aromCompareItems, setAromCompareItems] = useState<ComparisonBarItem[]>([]);
   const [fuzzyView, setFuzzyView] = useState<'heatmap' | 'table'>('heatmap');
   const [highlightedAtoms, setHighlightedAtoms] = useState<number[]>([]);
   const [highlightLabel, setHighlightLabel] = useState<string>('');
@@ -1366,6 +1370,7 @@ echo "All molecules completed."
                   </tbody>
                 </table>
               </div>
+              <AimBcpScatterChart cps={cps} name={(inspection?.file_name || 'mol').replace(/\.[^.]+$/, '')} />
             </div>
           </div>
         }
@@ -1426,26 +1431,62 @@ echo "All molecules completed."
                 </p>
               </div>
               {aromRes && (
-                <div className="grid grid-cols-3 gap-2 text-xs font-mono">
-                  <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
-                    HOMA: <b className="text-emerald-300">{aromRes.homa !== null && aromRes.homa !== undefined ? aromRes.homa.toFixed(4) : '—'}</b>
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-3 gap-2 text-xs font-mono">
+                    <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
+                      HOMA: <b className="text-emerald-300">{aromRes.homa !== null && aromRes.homa !== undefined ? aromRes.homa.toFixed(4) : '—'}</b>
+                    </div>
+                    <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
+                      Bird: <b className="text-cyan-300">{aromRes.bird !== null && aromRes.bird !== undefined ? aromRes.bird.toFixed(4) : '—'}</b>
+                    </div>
+                    <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
+                      PDI: <b className="text-amber-300">{aromRes.pdi !== null && aromRes.pdi !== undefined ? aromRes.pdi.toFixed(4) : '—'}</b>
+                    </div>
+                    <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
+                      FLU: <b className="text-violet-300">{aromRes.flu !== null && aromRes.flu !== undefined ? aromRes.flu.toFixed(4) : '—'}</b>
+                    </div>
+                    <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
+                      MCI: <b className="text-rose-300">{aromRes.mci !== null && aromRes.mci !== undefined ? aromRes.mci.toFixed(4) : '—'}</b>
+                    </div>
+                    <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
+                      Shannon: <b className="text-sky-300">{aromRes.shannon_index !== null && aromRes.shannon_index !== undefined ? aromRes.shannon_index.toFixed(6) : '—'}</b>
+                    </div>
                   </div>
-                  <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
-                    Bird: <b className="text-cyan-300">{aromRes.bird !== null && aromRes.bird !== undefined ? aromRes.bird.toFixed(4) : '—'}</b>
-                  </div>
-                  <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
-                    PDI: <b className="text-amber-300">{aromRes.pdi !== null && aromRes.pdi !== undefined ? aromRes.pdi.toFixed(4) : '—'}</b>
-                  </div>
-                  <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
-                    FLU: <b className="text-violet-300">{aromRes.flu !== null && aromRes.flu !== undefined ? aromRes.flu.toFixed(4) : '—'}</b>
-                  </div>
-                  <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
-                    MCI: <b className="text-rose-300">{aromRes.mci !== null && aromRes.mci !== undefined ? aromRes.mci.toFixed(4) : '—'}</b>
-                  </div>
-                  <div className="p-2 rounded-lg bg-slate-900 border border-slate-800">
-                    Shannon: <b className="text-sky-300">{aromRes.shannon_index !== null && aromRes.shannon_index !== undefined ? aromRes.shannon_index.toFixed(6) : '—'}</b>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const val =
+                          aromMethod === 'HOMA' ? aromRes.homa
+                            : aromMethod === 'Bird' ? aromRes.bird
+                              : aromMethod === 'PDI' ? aromRes.pdi
+                                : aromMethod === 'FLU' ? aromRes.flu
+                                  : aromMethod === 'MCI' ? aromRes.mci
+                                    : aromRes.shannon_index;
+                        if (typeof val !== 'number' || !Number.isFinite(val)) return;
+                        const label = (inspection?.file_name || 'mol').replace(/\.[^.]+$/, '');
+                        const id = `${label}_${aromMethod}_${ringAtoms}`;
+                        setAromCompareItems((prev) =>
+                          prev.some((x) => x.id === id)
+                            ? prev
+                            : [...prev, { id, label, value: val, sublabel: aromMethod }],
+                        );
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[11px] font-semibold cursor-pointer"
+                    >
+                      + 加入多分子芳香性对比
+                    </button>
                   </div>
                 </div>
+              )}
+              {aromCompareItems.length > 0 && (
+                <MultiMolMetricBarChart
+                  title="多分子芳香性指数横向对比"
+                  unit={aromMethod}
+                  items={aromCompareItems}
+                  onRemove={(id) => setAromCompareItems((prev) => prev.filter((x) => x.id !== id))}
+                  onClear={() => setAromCompareItems([])}
+                />
               )}
             </div>
 
@@ -1849,7 +1890,9 @@ echo "All molecules completed."
             </div>
 
             {cdftEntries.length > 0 ? (
-              <div className="overflow-y-auto rounded-xl border border-slate-800">
+              <div className="space-y-3">
+                <CdftBarChart entries={cdftEntries} name={(inspection?.file_name || 'mol').replace(/\.[^.]+$/, '')} />
+                <div className="overflow-y-auto rounded-xl border border-slate-800">
                 <table className="w-full text-xs font-mono">
                   <thead className="bg-slate-900 text-slate-400 sticky top-0">
                     <tr>
@@ -1878,6 +1921,7 @@ echo "All molecules completed."
                     ))}
                   </tbody>
                 </table>
+              </div>
               </div>
             ) : (
               <div className="py-6 text-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-xl">
@@ -2360,6 +2404,12 @@ echo "All molecules completed."
           </div>
         )}
       </ResizablePanel>
+
+      {/* P2: Excited-State Electron-Hole (Menu 18-1) & NTO (Menu 18-6) */}
+      <ExcitedStatePanel inspection={inspection} />
+
+      {/* P2: PBC Band Structure + PDOS Linked Chart (Experimental) */}
+      <PbcBandDosPanel />
     </div>
   );
 };

@@ -478,6 +478,59 @@ export const api = {
       body: JSON.stringify({ file_path }),
     }),
 
+  calculateElectronHole: (params: {
+    file_path: string;
+    excit_log_path: string;
+    state_index?: number;
+    grid_quality?: 'low' | 'medium' | 'high';
+    isovalue?: number;
+  }) =>
+    reqJson<{
+      task_id: string;
+      state_index: number;
+      isovalue: number;
+      metrics: Record<string, number | null | undefined>;
+      isosurface?: DualIsosurfaceResult | null;
+      hole_cube_path?: string | null;
+      electron_cube_path?: string | null;
+      duration_ms: number;
+      stdout: string;
+    }>('/excited/hole-electron', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  calculateNto: (params: {
+    file_path: string;
+    excit_log_path: string;
+    state_index?: number;
+  }) =>
+    reqJson<{
+      task_id: string;
+      state_index: number;
+      nto: {
+        eigenvalues: number[];
+        eigenvalue_sum?: number | null;
+        dominant_weight_pct?: number | null;
+      };
+      nto_fch_path?: string | null;
+      duration_ms: number;
+      stdout: string;
+    }>('/excited/nto', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  parsePbcElectronic: (params: {
+    file_path: string;
+    kind?: string;
+    fermi_ev?: number;
+  }) =>
+    reqJson<{ kind: 'dos' | 'band'; data: unknown }>('/pbc/parse-electronic', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
   calculateAromaticity: (file_path: string, method: string, ring_atoms: string) =>
     reqJson<{
       task_id: string;

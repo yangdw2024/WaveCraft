@@ -19,6 +19,12 @@ All notable changes to **WaveCraft** are documented in this file.
   - **Aromaticity 3D Shaded Ring Overlay**: Rendered translucent shaded ring polygons, glowing perimeter tubes, and high-contrast centroid score badges (`HOMA = 0.987`, `Bird`, `PDI`, `FLU`, `MCI`).
   - Auto-selected high-contrast dark/light ink in `makeTextBadgeSprite()` based on background luminance (fixes white-on-amber `μ = 2.08 D` dipole badge readability).
   - Raised default height of `adv_fuzzy_panel` and `adv_cdft_dipole_panel` to `620 px` so the full `12×12` heatmap fits cleanly above the fold.
+  - Fixed `start_wavecraft.bat` to pure ASCII with Windows CRLF line endings (eliminating `cmd.exe` UTF-8 mid-line seek corruption / mojibake) and delegated double-click (no-arg) launch to `start_wavecraft_silent.vbs`.
+  - Added `CdftBarChart`, `AimBcpScatterChart` (`ρ` vs `∇²ρ` covalent/closed-shell classification), and universal `MultiMolMetricBarChart` for multi-molecule fragment charge (`Δq`), key bond order, and aromaticity comparisons.
+- **P2 Excited-State & Periodic Electronic Structure**:
+  - Added **Excited-State Electron-Hole Analysis (`Menu 18-1`)** (`POST /api/excited/hole-electron`, `ExcitedStatePanel.tsx`) parsing `E_exc`, `D`, `Sr`, `H`, `H_CT`, `t`, `HDI`, `EDI` and rendering 3D Hole (blue) + Electron (green) isosurfaces directly from `hole.cub` & `electron.cub`.
+  - Added **NTO Natural Transition Orbitals (`Menu 18-6`)** (`POST /api/excited/nto`) listing top-10 eigenvalues, principal weight `%`, and exporting `nto_s{state}.fch`.
+  - Connected existing backend `VASP DOSCAR / EIGENVAL / CP2K .pdos` parsers to `PbcBandDosPanel.tsx` (`energies_rel_ev` aligned) for linked **Band Structure + PDOS** SVG plotting (Experimental).
 
 ## [v4.0.36] - 2026-12-21
 

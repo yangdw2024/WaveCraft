@@ -1342,6 +1342,113 @@ fn cap_f64_re(re: &Regex, text: &str) -> Option<f64> {
     re.captures(text)?.get(1)?.as_str().parse::<f64>().ok()
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ElectronHoleMetrics {
+    pub excitation_energy_ev: Option<f64>,
+    pub d_index_angstrom: Option<f64>,
+    pub sr_index: Option<f64>,
+    pub h_index_angstrom: Option<f64>,
+    pub h_ct_angstrom: Option<f64>,
+    pub t_index_angstrom: Option<f64>,
+    pub hdi: Option<f64>,
+    pub edi: Option<f64>,
+    pub hole_rmsd_angstrom: Option<f64>,
+    pub electron_rmsd_angstrom: Option<f64>,
+    pub ghost_hunter_ev: Option<f64>,
+}
+
+pub fn parse_electron_hole_metrics(stdout: &str) -> ElectronHoleMetrics {
+    ElectronHoleMetrics {
+        excitation_energy_ev: cap_f64_re(
+            cached_re!(r"(?i)Excitation energy of this state:\s*([-+\d.Ee]+)\s*eV"),
+            stdout,
+        ),
+        d_index_angstrom: cap_f64_re(
+            cached_re!(r"(?i)\bD index:\s*([-+\d.Ee]+)\s*Angstrom"),
+            stdout,
+        ),
+        sr_index: cap_f64_re(
+            cached_re!(r"(?i)\bSr index[^:]*:\s*([-+\d.Ee]+)"),
+            stdout,
+        ),
+        h_index_angstrom: cap_f64_re(
+            cached_re!(r"(?i)\bH index:\s*([-+\d.Ee]+)\s*Angstrom"),
+            stdout,
+        ),
+        h_ct_angstrom: cap_f64_re(
+            cached_re!(r"(?i)\bH_CT:\s*([-+\d.Ee]+)"),
+            stdout,
+        ),
+        t_index_angstrom: cap_f64_re(
+            cached_re!(r"(?i)\bt index:\s*([-+\d.Ee]+)\s*Angstrom"),
+            stdout,
+        ),
+        hdi: cap_f64_re(
+            cached_re!(r"(?i)Hole delocalization index \(HDI\):\s*([-+\d.Ee]+)"),
+            stdout,
+        ),
+        edi: cap_f64_re(
+            cached_re!(r"(?i)Electron delocalization index \(EDI\):\s*([-+\d.Ee]+)"),
+            stdout,
+        ),
+        hole_rmsd_angstrom: cap_f64_re(
+            cached_re!(r"(?i)RMSD of hole in X/Y/Z:.*?Norm:\s*([-+\d.Ee]+)\s*Angstrom"),
+            stdout,
+        ),
+        electron_rmsd_angstrom: cap_f64_re(
+            cached_re!(r"(?i)RMSD of electron in X/Y/Z:.*?Norm:\s*([-+\d.Ee]+)\s*Angstrom"),
+            stdout,
+        ),
+        ghost_hunter_ev: cap_f64_re(
+            cached_re!(r"(?i)Ghost-hunter index:\s*([-+\d.Ee]+)\s*eV"),
+            stdout,
+        ),
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct NtoResult {
+    pub eigenvalues: Vec<f64>,
+    pub eigenvalue_sum: Option<f64>,
+    pub dominant_weight_pct: Option<f64>,
+}
+
+pub fn parse_nto_eigenvalues(stdout: &str) -> NtoResult {
+    let mut res = NtoResult::default();
+    let re_sum = cached_re!(r"(?i)Sum of all eigenvalues:\s*([-+\d.Ee]+)");
+    if let Some(pos) = stdout.find("The highest 10 eigenvalues of NTO pairs:") {
+        let slice = &stdout[pos..];
+        for line in slice.lines().skip(1) {
+            let t = line.trim();
+            if t.is_empty() || t.starts_with("Sum of all") {
+                if let Some(sum) = cap_f64_re(re_sum, t) {
+                    res.eigenvalue_sum = Some(sum);
+                }
+                if t.starts_with("Sum of all") {
+                    break;
+                }
+                continue;
+            }
+            let vals: Vec<f64> = t
+                .split_whitespace()
+                .filter_map(|tok| tok.parse::<f64>().ok())
+                .collect();
+            if vals.is_empty() {
+                break;
+            }
+            res.eigenvalues.extend(vals);
+        }
+    }
+    if let Some(&first) = res.eigenvalues.first() {
+        let denom = res
+            .eigenvalue_sum
+            .filter(|&s| s > 1e-6)
+            .unwrap_or(1.0);
+        res.dominant_weight_pct = Some((first / denom) * 100.0);
+    }
+    res
+}
+
 pub fn parse_esp_surface(stdout: &str) -> EspSurfaceResult {
     EspSurfaceResult {
         volume_angstrom3: cap_f64_re(

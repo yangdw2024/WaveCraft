@@ -6,8 +6,9 @@ use wavecraft_core::commands::CommandGenerator;
 use wavecraft_core::engine::MultiwfnEngine;
 use wavecraft_core::parser::{
     parse_aim_paths, parse_aromaticity, parse_bond_orders, parse_cdft_fukui, parse_charges,
-    parse_critical_points, parse_esp_surface, parse_fuzzy_fragment_multipole, parse_fuzzy_lidi,
-    parse_line_txt, parse_mpp_planarity, parse_multipole,
+    parse_critical_points, parse_electron_hole_metrics, parse_esp_surface,
+    parse_fuzzy_fragment_multipole, parse_fuzzy_lidi, parse_line_txt, parse_mpp_planarity,
+    parse_multipole, parse_nto_eigenvalues,
 };
 
 use crate::state::{err_resp, resolve_multiwfn_timeout, ApiError, AppState};
@@ -753,6 +754,131 @@ pub(crate) async fn esp_surface_handler(
         "task_id": res.task_id,
         "grid_spacing": spacing,
         "esp": esp,
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+    })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ExcitedStateReq {
+    file_path: String,
+    excit_log_path: String,
+    state_index: Option<usize>,
+    grid_quality: Option<String>,
+    isovalue: Option<f64>,
+    timeout_secs: Option<u64>,
+}
+
+pub(crate) async fn electron_hole_handler(
+    State(state): State<AppState>,
+    Json(req): Json<ExcitedStateReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    require_wavefunction_file(&req.file_path, "激发态电子-空穴分析 (Menu 18-1)")?;
+    let log_path = crate::security::strip_matching_outer_quotes(req.excit_log_path.trim());
+    if log_path.is_empty() || !Path::new(&log_path).is_file() {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            format!("激发态 TD-DFT 输出文件不存在: {log_path}"),
+        ));
+    }
+    let state_idx = req.state_index.unwrap_or(1).max(1);
+    let grid_q = req.grid_quality.unwrap_or_else(|| "low".to_string());
+    let iso = req.isovalue.unwrap_or(0.002).clamp(1e-5, 0.5);
+    let cmds = CommandGenerator::electron_hole_commands(log_path, state_idx, &grid_q);
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(
+            &req.file_path,
+            &cmds,
+            &format!("激发态电子-空穴分析 (S{state_idx})"),
+            timeout_secs,
+        )
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    let metrics = parse_electron_hole_metrics(&res.stdout);
+    let hole_path = Path::new(&res.run_dir).join("hole.cub");
+    let elec_path = Path::new(&res.run_dir).join("electron.cub");
+    let mut isosurface: Option<wavecraft_core::cube::DualIsosurfaceResult> = None;
+
+    if hole_path.is_file() && elec_path.is_file() {
+        if let (Ok(hole_cube), Ok(elec_cube)) = (
+            wavecraft_core::cube::CubeData::from_file(&hole_path),
+            wavecraft_core::cube::CubeData::from_file(&elec_path),
+        ) {
+            let mut combined = hole_cube.extract_dual_isosurface(iso);
+            let elec_iso = elec_cube.extract_dual_isosurface(iso);
+            combined.has_negative = elec_iso.positive.triangle_count > 0;
+            combined.negative = if combined.has_negative {
+                Some(elec_iso.positive)
+            } else {
+                None
+            };
+            isosurface = Some(combined);
+        }
+    }
+
+    if let Ok(mj) = serde_json::to_value(&metrics) {
+        persist_task_structured_artifacts(
+            &state.engine,
+            &res.task_id,
+            &res.run_dir,
+            &req.file_path,
+            &format!("electron_hole_s{state_idx}"),
+            None,
+            Some(&mj),
+        )
+        .await;
+    }
+
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "state_index": state_idx,
+        "isovalue": iso,
+        "metrics": metrics,
+        "isosurface": isosurface,
+        "hole_cube_path": hole_path.is_file().then(|| hole_path.to_string_lossy().to_string()),
+        "electron_cube_path": elec_path.is_file().then(|| elec_path.to_string_lossy().to_string()),
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+    })))
+}
+
+pub(crate) async fn nto_handler(
+    State(state): State<AppState>,
+    Json(req): Json<ExcitedStateReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    require_wavefunction_file(&req.file_path, "自然跃迁轨道 NTO 分析 (Menu 18-6)")?;
+    let log_path = crate::security::strip_matching_outer_quotes(req.excit_log_path.trim());
+    if log_path.is_empty() || !Path::new(&log_path).is_file() {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            format!("激发态 TD-DFT 输出文件不存在: {log_path}"),
+        ));
+    }
+    let state_idx = req.state_index.unwrap_or(1).max(1);
+    let out_name = format!("nto_s{state_idx}.fch");
+    let cmds = CommandGenerator::nto_commands(log_path, state_idx, &out_name);
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(
+            &req.file_path,
+            &cmds,
+            &format!("NTO 自然跃迁轨道 (S{state_idx})"),
+            timeout_secs,
+        )
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    let nto = parse_nto_eigenvalues(&res.stdout);
+    let out_path = Path::new(&res.run_dir).join(&out_name);
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "state_index": state_idx,
+        "nto": nto,
+        "nto_fch_path": out_path.is_file().then(|| out_path.to_string_lossy().to_string()),
         "duration_ms": res.duration_ms,
         "stdout": res.stdout,
     })))
