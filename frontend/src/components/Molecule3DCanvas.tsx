@@ -3,6 +3,7 @@ import type { ColorStops } from '../utils/isosurfaceColoring';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { MolecularControls } from './MolecularControls';
+import { InteractiveHtmlButton } from './canvas/InteractiveHtmlButton';
 import {
   ArrowDown,
   ArrowLeft,
@@ -2767,7 +2768,7 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
 
         {/* Publication-Grade High-DPI Export Popover */}
         {pubPanelOpen && (
-          <div className="absolute top-3 right-3 z-30 pointer-events-auto w-72 max-w-[calc(100%-1.5rem)] bg-[#0a101e] border border-emerald-500/50 rounded-2xl p-3.5 shadow-2xl space-y-2.5 text-xs">
+          <div className="absolute top-3 right-3 z-30 pointer-events-auto w-72 max-w-[calc(100%-1.5rem)] max-h-[calc(100%-1.5rem)] overflow-y-auto bg-[#0a101e] border border-emerald-500/50 rounded-2xl p-3.5 shadow-2xl space-y-2.5 text-xs">
             <div className="flex items-center justify-between border-b border-slate-800 pb-2">
               <span className="font-bold text-emerald-300">出版级高 DPI 论文出图</span>
               <button
@@ -2876,6 +2877,15 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
                   PDF (ACS 6.5in)
                 </button>
               </div>
+              {cameraRef.current && controlsRef.current && (
+                <InteractiveHtmlButton
+                  title={title} atoms={atoms} atomMeshes={atomMeshesRef} cylinders={vibBondsRef}
+                  camera={cameraRef.current} target={controlsRef.current.target} center={centerOffsetRef.current}
+                  background={canvasBg} iso={isosurface} positive={isoPosColor} negative={isoNegColor}
+                  opacity={isoOpacity} visible={showIso} wireframe={isoWireframe} palette={customColorScale}
+                  onDone={() => setPubPanelOpen(false)}
+                />
+              )}
               <button
                 onClick={exportStandaloneColorbar}
                 className="w-full py-1 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[11px] cursor-pointer"
