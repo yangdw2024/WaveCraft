@@ -328,6 +328,7 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
   useEffect(() => { invalidate.current(); });
   const centerOffsetRef = useRef<THREE.Vector3>(new THREE.Vector3());
   const vibAtomsRef = useRef<AtomInstance[]>([]);
+  const bondItemsRef = useRef<BondInstance[]>([]);
   const transformsRef = useRef<ReturnType<typeof createMoleculeTransforms> | null>(null);
   const vibModeRef = useRef<VibrationalMode | null>(vibrationalMode);
   const vibPlayingRef = useRef<boolean>(vibPlaying);
@@ -1136,6 +1137,7 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
       pickableObjectsRef.current.push(spheres);
     }
     const cylinders = batchOpaque(group, cylGeo, bondFinish, bondItems);
+    bondItemsRef.current = bondItems;
     transformsRef.current = createMoleculeTransforms(atomItems, bondItems, spheres, cylinders);
     transformsRef.current(null, 0);
 
@@ -2879,7 +2881,7 @@ export const Molecule3DCanvas: React.FC<Molecule3DCanvasProps> = ({
               </div>
               {cameraRef.current && controlsRef.current && (
                 <InteractiveHtmlButton
-                  title={title} atoms={atoms} atomMeshes={atomMeshesRef} cylinders={vibBondsRef}
+                  title={title} atoms={atoms} atomInstances={vibAtomsRef} bondInstances={bondItemsRef}
                   camera={cameraRef.current} target={controlsRef.current.target} center={centerOffsetRef.current}
                   background={canvasBg} iso={isosurface} positive={isoPosColor} negative={isoNegColor}
                   opacity={isoOpacity} visible={showIso} wireframe={isoWireframe} palette={customColorScale}

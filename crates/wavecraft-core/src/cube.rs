@@ -142,8 +142,24 @@ pub fn check_cube_memory_budget(voxel_count: usize, atom_count: usize) -> Result
         ));
     }
     let budget = current_memory_budget();
+    let est_bytes = (voxel_count as u64).saturating_mul(16);
+    // Always allow small cubes (<= 16 MiB) on normal laptops unless available RAM is critically low (< 64 MiB),
+    // while keeping the full max(2 GiB, 20%) headroom reserve strictly enforced for large volumetric grids.
+    const SMALL_CUBE_BYTES: u64 = 16 * 1024 * 1024;
+    const CRITICAL_AVAIL_BYTES: u64 = 64 * 1024 * 1024;
+    if est_bytes <= SMALL_CUBE_BYTES {
+        if let Some(avail) = budget.available_bytes {
+            if avail < CRITICAL_AVAIL_BYTES {
+                return Err(format!(
+                    "系统当前可用内存极低（仅 {:.1} MB），暂缓载入 Cube（预估 {:.1} MB）。",
+                    avail as f64 / (1024.0 * 1024.0),
+                    est_bytes as f64 / (1024.0 * 1024.0)
+                ));
+            }
+        }
+        return Ok(());
+    }
     if let Some(usable) = budget.usable_bytes {
-        let est_bytes = (voxel_count as u64).saturating_mul(16);
         if est_bytes > usable {
             return Err(format!(
                 "当前可用内存不足以安全载入该 Cube（预估需 {:.1} MB，保留系统缓冲后可用 {:.1} MB）。请改用较粗网格或关闭其他占内存程序。",

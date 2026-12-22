@@ -48,7 +48,7 @@ export function indexSurface({ positions, normals, indices, colors }: Isosurface
     if (!Number.isInteger(src) || src < 0 || src >= size / 3) throw new Error('等值面索引越界');
     const p = src * 3;
     // Weld coincident marching-cubes edges, retaining normal and color discontinuities.
-    const tuple = (a: number[]) =>
+    const tuple = (a: ArrayLike<number>) =>
       Math.round(a[p] * 1e6) + ',' + Math.round(a[p + 1] * 1e6) + ',' + Math.round(a[p + 2] * 1e6);
     let key = tuple(positions) + ',' + tuple(normals);
     if (rgb && colors) key += ',' + byte(colors[p]) + ',' + byte(colors[p + 1]) + ',' + byte(colors[p + 2]);
