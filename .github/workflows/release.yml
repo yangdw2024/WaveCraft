@@ -59,6 +59,13 @@ jobs:
             label: macos-arm64
             ext: .tar.gz
             bin: wavecraft-app
+            cross: "false"
+          - os: macos-15
+            target: x86_64-apple-darwin
+            label: macos-x86_64
+            ext: .tar.gz
+            bin: wavecraft-app
+            cross: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -83,6 +90,7 @@ jobs:
           TARGET: ${{ matrix.target }}
           EXT: ${{ matrix.ext }}
           BIN: ${{ matrix.bin }}
+          IS_CROSS: ${{ matrix.cross || 'false' }}
         run: |
           import hashlib, os, pathlib, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request, zipfile
 
@@ -139,33 +147,45 @@ jobs:
               exe = td_path / stage_name / os.environ["BIN"]
               if os.name != "nt":
                   os.chmod(exe, 0o755)
-              proc = subprocess.Popen(
-                  [str(exe), "--port", "18499", "--no-open"],
-                  cwd=str(exe.parent),
-                  stdout=subprocess.PIPE,
-                  stderr=subprocess.PIPE,
-              )
-              try:
-                  ok = False
-                  for _ in range(40):
-                      try:
-                          with urllib.request.urlopen("http://127.0.0.1:18499/api/health", timeout=2) as r:
-                              if r.status == 200 and version in r.read().decode("utf-8", errors="ignore"):
-                                  ok = True
-                                  break
-                      except Exception:
-                          time.sleep(0.25)
-                  assert ok, "Smoke check failed: /api/health did not return 200 with matching version"
-                  with urllib.request.urlopen("http://127.0.0.1:18499/", timeout=2) as r:
-                      html = r.read().decode("utf-8", errors="ignore").lower()
-                      assert r.status == 200 and "<div id=\"root\"" in html, "Smoke check failed: / missing SPA root"
-                  print(f"[PASS] Smoke check succeeded for {archive_path.name}")
-              finally:
-                  proc.terminate()
+              if os.environ.get("IS_CROSS") == "true":
+                  import struct
+                  hdr = exe.read_bytes()[:8]
+                  magic, cputype = struct.unpack("<II", hdr)
+                  assert magic == 0xFEEDFACF and cputype == 0x01000007, (
+                      f"Unexpected Mach-O header for x86_64: magic={hex(magic)} cputype={hex(cputype)}"
+                  )
+                  spa_root = (td_path / stage_name / "frontend" / "dist" / "index.html").read_text(encoding="utf-8", errors="ignore").lower()
+                  assert "<div id=\"root\"" in spa_root, "Cross bundle missing SPA root"
+                  assert (td_path / stage_name / "scripts" / "linux_bridge.py").is_file(), "Cross bundle missing linux_bridge.py"
+                  print(f"[PASS] Cross-compiled Mach-O x86_64 binary & bundle verified for {archive_path.name}")
+              else:
+                  proc = subprocess.Popen(
+                      [str(exe), "--port", "18499", "--no-open"],
+                      cwd=str(exe.parent),
+                      stdout=subprocess.PIPE,
+                      stderr=subprocess.PIPE,
+                  )
                   try:
-                      proc.wait(timeout=5)
-                  except subprocess.TimeoutExpired:
-                      proc.kill()
+                      ok = False
+                      for _ in range(40):
+                          try:
+                              with urllib.request.urlopen("http://127.0.0.1:18499/api/health", timeout=2) as r:
+                                  if r.status == 200 and version in r.read().decode("utf-8", errors="ignore"):
+                                      ok = True
+                                      break
+                          except Exception:
+                              time.sleep(0.25)
+                      assert ok, "Smoke check failed: /api/health did not return 200 with matching version"
+                      with urllib.request.urlopen("http://127.0.0.1:18499/", timeout=2) as r:
+                          html = r.read().decode("utf-8", errors="ignore").lower()
+                          assert r.status == 200 and "<div id=\"root\"" in html, "Smoke check failed: / missing SPA root"
+                      print(f"[PASS] Smoke check succeeded for {archive_path.name}")
+                  finally:
+                      proc.terminate()
+                      try:
+                          proc.wait(timeout=5)
+                      except subprocess.TimeoutExpired:
+                          proc.kill()
 
           shutil.rmtree(stage_dir)
       - uses: actions/upload-artifact@v4

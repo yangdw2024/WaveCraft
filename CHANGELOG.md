@@ -2,6 +2,13 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.0.41] - 2026-12-23
+
+- **Intel macOS (`macos-x86_64`) Full Prebuilt Support**:
+  - Added `x86_64-apple-darwin` (`macos-x86_64`) cross-compilation job to `.github/workflows/release.yml` (with Mach-O `x86_64` header & bundle verification), completing the 4-target prebuilt matrix (`windows-x86_64`, `linux-x86_64`, `macos-arm64`, `macos-x86_64`).
+  - Added `darwin` + `x86_64`/`amd64` SHA-256 auto-download mapping to both `wavecraft_gui/cli.py` and `npm/bin/wavecraft.js`, plus unit tests in `tests/scientific_validation/test_cli_launcher.py`.
+  - Updated `README.md` and `README_ZH.md` with 4-target coverage and macOS Gatekeeper `xattr -d com.apple.quarantine` guidance.
+
 ## [v4.0.40] - 2026-12-22
 
 - **P0 Atomic Charge, Launcher, WSL2 & Export Reuse Fixes**:

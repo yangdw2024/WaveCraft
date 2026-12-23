@@ -41,6 +41,8 @@ def platform_asset_info(
         return {"label": "linux-x86_64", "ext": ".tar.gz", "bin": "wavecraft-app"}
     if os_name == "darwin" and is_arm64:
         return {"label": "macos-arm64", "ext": ".tar.gz", "bin": "wavecraft-app"}
+    if os_name == "darwin" and is_x64:
+        return {"label": "macos-x86_64", "ext": ".tar.gz", "bin": "wavecraft-app"}
     return None
 
 

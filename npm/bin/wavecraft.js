@@ -22,6 +22,9 @@ function platformAssetInfo() {
   if (key === "darwin-arm64") {
     return { label: "macos-arm64", ext: ".tar.gz", bin: "wavecraft-app" };
   }
+  if (key === "darwin-x64") {
+    return { label: "macos-x86_64", ext: ".tar.gz", bin: "wavecraft-app" };
+  }
   return null;
 }
 

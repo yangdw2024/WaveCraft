@@ -97,7 +97,7 @@ WaveCraft 建立了公开、可复现的 [**Scientific Validation Suite**](tests
 ```bash
 npx @yangdw2024/wavecraft
 ```
-> 自带 `release.yml` 三端原生预编译矩阵（`windows-x86_64`、`linux-x86_64`、`macos-arm64`）与 `SHA256SUMS.txt` 严格校验，**摆脱系统 Python / PEP 668 限制**；若离线或旧版本无预编译包则自动回退至 PEP-668 友好的 Python 启动器。
+> 自带 `release.yml` 四目标原生预编译矩阵（`windows-x86_64`、`linux-x86_64`、`macos-arm64`、`macos-x86_64`）与 `SHA256SUMS.txt` 严格校验，**摆脱系统 Python / PEP 668 限制**；若离线或旧版本无预编译包则自动回退至 PEP-668 友好的 Python 启动器。（macOS 预编译包未做 Apple 公证签名，若首次运行被 Gatekeeper 拦截，可执行 `xattr -d com.apple.quarantine <二进制路径>`。）
 
 ### 方式二：PyPI 安装（同样支持三端预编译 SHA-256 自动拉取）
 ```bash

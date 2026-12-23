@@ -90,14 +90,14 @@ WaveCraft maintains a public, reproducible [**Scientific Validation Suite**](tes
 ```bash
 npx @yangdw2024/wavecraft
 ```
-Downloads the prebuilt `windows-x86_64`, `linux-x86_64`, or `macos-arm64` archive from GitHub Releases with strict `SHA256SUMS.txt` verification (no system Python / PEP 668 issues). Falls back gracefully to the PEP-668-aware Python launcher if unavailable.
+Downloads the prebuilt `windows-x86_64`, `linux-x86_64`, `macos-arm64`, or `macos-x86_64` archive from GitHub Releases with strict `SHA256SUMS.txt` verification (no system Python / PEP 668 issues). Falls back gracefully to the PEP-668-aware Python launcher if unavailable. *(On macOS, prebuilt binaries are unsigned; run `xattr -d com.apple.quarantine <binary>` if Gatekeeper prompts.)*
 
-### Option 2: PyPI (Auto-downloads SHA-256-verified 3-OS native binary)
+### Option 2: PyPI (Auto-downloads SHA-256-verified 4-target native binary)
 ```bash
 pip install -U wavecraft-gui
 wavecraft
 ```
-*(Same 3-OS prebuilt archive fetch + SHA-256 verification as `npx` — works out-of-the-box on Windows x64, Linux x64, and macOS arm64. On PEP 668 systems such as Debian 12 / Ubuntu 24.04 / Homebrew macOS, use `pipx install wavecraft-gui` or `uv tool install wavecraft-gui`.)*
+*(Same 4-target prebuilt archive fetch + SHA-256 verification as `npx` — works out-of-the-box on Windows x64, Linux x64, macOS arm64, and Intel macOS x86_64. On PEP 668 systems such as Debian 12 / Ubuntu 24.04 / Homebrew macOS, use `pipx install wavecraft-gui` or `uv tool install wavecraft-gui`.)*
 
 ### Option 3: GitHub Releases Portable Archives
 Download the archive for your OS from [Releases](https://github.com/yangdw2024/WaveCraft/releases), extract, and run `wavecraft-app` (`wavecraft-app.exe` on Windows).

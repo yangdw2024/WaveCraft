@@ -24,6 +24,9 @@ class CliNativeDownloadTest(unittest.TestCase):
         self.assertEqual(
             cli.platform_asset_info("Darwin", "arm64")["label"], "macos-arm64"
         )
+        self.assertEqual(
+            cli.platform_asset_info("Darwin", "x86_64")["label"], "macos-x86_64"
+        )
         self.assertIsNone(cli.platform_asset_info("Linux", "armv7l"))
 
     def test_parse_sha256sums_handles_star_and_relative_paths(self) -> None:
