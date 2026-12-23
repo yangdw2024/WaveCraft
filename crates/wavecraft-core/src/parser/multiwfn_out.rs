@@ -1449,6 +1449,121 @@ pub fn parse_nto_eigenvalues(stdout: &str) -> NtoResult {
     res
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct IfctFragment {
+    pub index: usize,
+    pub hole_pct: f64,
+    pub electron_pct: f64,
+    pub delta_population: f64,
+    pub intra_redistribution: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct IfctResult {
+    pub fragments: Vec<IfctFragment>,
+    pub transfer_matrix: Vec<Vec<f64>>,
+    pub intrinsic_ct_pct: Option<f64>,
+    pub intrinsic_le_pct: Option<f64>,
+    pub apparent_ct_pct: Option<f64>,
+    pub apparent_le_pct: Option<f64>,
+}
+
+pub fn parse_ifct_result(stdout: &str, num_fragments: usize) -> IfctResult {
+    let mut res = IfctResult::default();
+    let mut frags: std::collections::BTreeMap<usize, IfctFragment> =
+        std::collections::BTreeMap::new();
+
+    let re_contrib = cached_re!(
+        r"(?m)^\s*(\d+)\s+Hole:\s*([-+\d.]+)\s*%\s+Electron:\s*([-+\d.]+)\s*%"
+    );
+    for c in re_contrib.captures_iter(stdout) {
+        if let (Ok(i), Ok(h), Ok(e)) = (
+            c[1].parse::<usize>(),
+            c[2].parse::<f64>(),
+            c[3].parse::<f64>(),
+        ) {
+            let entry = frags.entry(i).or_insert_with(|| IfctFragment {
+                index: i,
+                ..Default::default()
+            });
+            entry.hole_pct = h;
+            entry.electron_pct = e;
+        }
+    }
+
+    let re_var = cached_re!(r"Variation of population number of fragment\s+(\d+):\s*([-+\d.Ee]+)");
+    for c in re_var.captures_iter(stdout) {
+        if let (Ok(i), Ok(v)) = (c[1].parse::<usize>(), c[2].parse::<f64>()) {
+            frags
+                .entry(i)
+                .or_insert_with(|| IfctFragment {
+                    index: i,
+                    ..Default::default()
+                })
+                .delta_population = v;
+        }
+    }
+
+    let re_intra =
+        cached_re!(r"Intrafragment electron redistribution of fragment\s+(\d+):\s*([-+\d.Ee]+)");
+    for c in re_intra.captures_iter(stdout) {
+        if let (Ok(i), Ok(v)) = (c[1].parse::<usize>(), c[2].parse::<f64>()) {
+            frags
+                .entry(i)
+                .or_insert_with(|| IfctFragment {
+                    index: i,
+                    ..Default::default()
+                })
+                .intra_redistribution = v;
+        }
+    }
+
+    let n = num_fragments.max(frags.keys().copied().max().unwrap_or(0));
+    let mut mat = vec![vec![0.0_f64; n]; n];
+    for (&i, f) in &frags {
+        if i >= 1 && i <= n {
+            mat[i - 1][i - 1] = f.intra_redistribution;
+        }
+    }
+
+    let re_pair = cached_re!(
+        r"(?m)^\s*(\d+)\s*->\s*(\d+):\s*([-+\d.Ee]+)\s+\d+\s*<-\s*\d+:\s*([-+\d.Ee]+)"
+    );
+    for c in re_pair.captures_iter(stdout) {
+        if let (Ok(i), Ok(j), Ok(fwd), Ok(rev)) = (
+            c[1].parse::<usize>(),
+            c[2].parse::<usize>(),
+            c[3].parse::<f64>(),
+            c[4].parse::<f64>(),
+        ) {
+            if i >= 1 && i <= n && j >= 1 && j <= n {
+                mat[i - 1][j - 1] = fwd;
+                mat[j - 1][i - 1] = rev;
+            }
+        }
+    }
+
+    res.fragments = frags.into_values().collect();
+    res.transfer_matrix = mat;
+    res.intrinsic_ct_pct = cap_f64_re(
+        cached_re!(r"Intrinsic charge transfer percentage,\s*CT\(%\):\s*([-+\d.Ee]+)"),
+        stdout,
+    );
+    res.intrinsic_le_pct = cap_f64_re(
+        cached_re!(r"Intrinsic local excitation percentage,\s*LE\(%\):\s*([-+\d.Ee]+)"),
+        stdout,
+    );
+    res.apparent_ct_pct = cap_f64_re(
+        cached_re!(r"Apparent charge transfer percentage,\s*CT\(%\):\s*([-+\d.Ee]+)"),
+        stdout,
+    );
+    res.apparent_le_pct = cap_f64_re(
+        cached_re!(r"Apparent local excitation percentage,\s*LE\(%\):\s*([-+\d.Ee]+)"),
+        stdout,
+    );
+    res
+}
+
 pub fn parse_esp_surface(stdout: &str) -> EspSurfaceResult {
     EspSurfaceResult {
         volume_angstrom3: cap_f64_re(

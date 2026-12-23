@@ -64,6 +64,14 @@ import { FuzzyDiHeatmap } from '../components/FuzzyDiHeatmap';
 import { AimBcpScatterChart, CdftBarChart, MultiMolMetricBarChart, type ComparisonBarItem } from '../components/MiniCharts';
 import { ExcitedStatePanel } from '../components/ExcitedStatePanel';
 import { PbcBandDosPanel } from '../components/PbcBandDosPanel';
+import {
+  buildGaussianNicsGjf,
+  buildOrcaNicsInp,
+  computeRingNicsPoints,
+  detectMolecularRings,
+  parseGaussianNicsLog,
+  type ParsedNicsValue,
+} from '../utils/nics';
 import { FloatingPlotCard } from '../components/FloatingPlotCard';
 import { ExportToolbar } from '../components/ExportToolbar';
 import { ExpandableConsole } from '../components/ExpandableConsole';
@@ -86,6 +94,10 @@ export const AdvancedToolsWorkspace: React.FC<{
   const [aromaticRings, setAromaticRings] = useState<AromaticRingOverlay[]>([]);
   const [showAromaticRings, setShowAromaticRings] = useState(true);
   const [aromCompareItems, setAromCompareItems] = useState<ComparisonBarItem[]>([]);
+  const [multiRingAppend, setMultiRingAppend] = useState(true);
+  const [detectedRings, setDetectedRings] = useState<number[][]>([]);
+  const [nicsValues, setNicsValues] = useState<ParsedNicsValue[]>([]);
+  const [nicsNotice, setNicsNotice] = useState<string | null>(null);
   const [fuzzyView, setFuzzyView] = useState<'heatmap' | 'table'>('heatmap');
   const [highlightedAtoms, setHighlightedAtoms] = useState<number[]>([]);
   const [highlightLabel, setHighlightLabel] = useState<string>('');
@@ -735,14 +747,20 @@ echo "All molecules completed."
                     ? ar.mci
                     : null;
         if (parsedIdx.length >= 3 && typeof val === 'number' && Number.isFinite(val)) {
-          setAromaticRings([
-            {
-              atomIndices: parsedIdx,
-              method: aromMethod,
-              value: val,
-              label: `${aromMethod} = ${val.toFixed(3)}`,
-            },
-          ]);
+          const ringKey = [...parsedIdx].sort((a, b) => a - b).join(',');
+          const newRing: AromaticRingOverlay = {
+            atomIndices: parsedIdx,
+            method: aromMethod,
+            value: val,
+            label: `${aromMethod} = ${val.toFixed(3)}`,
+          };
+          setAromaticRings((prev) => {
+            if (!multiRingAppend) return [newRing];
+            const filtered = prev.filter(
+              (r) => [...r.atomIndices].sort((a, b) => a - b).join(',') !== ringKey,
+            );
+            return [...filtered, newRing];
+          });
           setShowAromaticRings(true);
         }
       }
@@ -876,15 +894,38 @@ echo "All molecules completed."
                 </label>
               )}
               {aromaticRings.length > 0 && (
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showAromaticRings}
-                    onChange={(e) => setShowAromaticRings(e.target.checked)}
-                    className="accent-emerald-400"
-                  />
-                  <span>3D 芳香性环面 ({aromaticRings[0].label})</span>
-                </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={showAromaticRings}
+                      onChange={(e) => setShowAromaticRings(e.target.checked)}
+                      className="accent-emerald-400"
+                    />
+                    <span>3D 芳香性环面 ({aromaticRings.length} 环)</span>
+                  </label>
+                  {aromaticRings.map((r, ri) => (
+                    <span key={ri} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 font-mono text-[10px]">
+                      {r.label}
+                      <button
+                        type="button"
+                        onClick={() => setAromaticRings((prev) => prev.filter((_, idx) => idx !== ri))}
+                        className="hover:text-rose-300 cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                  {aromaticRings.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setAromaticRings([])}
+                      className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-400 hover:text-rose-300 text-[10px] cursor-pointer"
+                    >
+                      清空环面
+                    </button>
+                  )}
+                </div>
               )}
               {cdftEntries.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1488,6 +1529,136 @@ echo "All molecules completed."
                   onClear={() => setAromCompareItems([])}
                 />
               )}
+
+              {/* Multi-Ring PAH Detection & NICS(0)/NICS(1)_zz Input Generator + NMR Parser */}
+              <div className="pt-2.5 border-t border-slate-800 space-y-2 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={multiRingAppend}
+                      onChange={(e) => setMultiRingAppend(e.target.checked)}
+                      className="accent-emerald-400"
+                    />
+                    <span>多环叠加着色模式</span>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={!inspection}
+                    onClick={() => {
+                      if (!inspection) return;
+                      const found = detectMolecularRings(inspection.atoms, inspection.bonds || []);
+                      setDetectedRings(found);
+                      if (found.length > 0) setRingAtoms(found[0].join(','));
+                      setNicsNotice(found.length > 0 ? `检测到 ${found.length} 个 5/6 元环` : '未检测到 5/6 元重原子环');
+                    }}
+                    className="px-2.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-sky-200 cursor-pointer disabled:opacity-40"
+                  >
+                    自动检测分子环
+                  </button>
+                </div>
+                {detectedRings.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {detectedRings.map((ring, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setRingAtoms(ring.join(','))}
+                        className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 hover:border-emerald-400/50 text-slate-200 font-mono text-[10px] cursor-pointer"
+                      >
+                        R{idx + 1}: {ring.join(',')}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!inspection}
+                    onClick={() => {
+                      if (!inspection) return;
+                      const ringsToUse = detectedRings.length > 0 ? detectedRings : [ringAtoms.split(/[,\s，]+/).map((s) => parseInt(s, 10)).filter((n) => n >= 1)];
+                      const geoms = ringsToUse.map((r) => computeRingNicsPoints(inspection.atoms, r)).filter((g): g is NonNullable<typeof g> => Boolean(g));
+                      if (geoms.length === 0) { setNicsNotice('请先填写有效环原子序号'); return; }
+                      const txt = buildGaussianNicsGjf(inspection.atoms, geoms, inspection.summary?.net_charge ?? 0, inspection.summary?.multiplicity ?? 1);
+                      const a = document.createElement('a');
+                      a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
+                      a.download = `${(inspection.file_name || 'mol').replace(/\.[^.]+$/, '')}_nics.gjf`;
+                      a.click();
+                      setNicsNotice(`已生成 ${geoms.length} 环 NICS(0)/NICS(1) Bq 虚原子 Gaussian 输入 (.gjf)`);
+                    }}
+                    className="px-2 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 cursor-pointer disabled:opacity-40"
+                  >
+                    导出 NICS .gjf
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!inspection}
+                    onClick={() => {
+                      if (!inspection) return;
+                      const ringsToUse = detectedRings.length > 0 ? detectedRings : [ringAtoms.split(/[,\s，]+/).map((s) => parseInt(s, 10)).filter((n) => n >= 1)];
+                      const geoms = ringsToUse.map((r) => computeRingNicsPoints(inspection.atoms, r)).filter((g): g is NonNullable<typeof g> => Boolean(g));
+                      if (geoms.length === 0) { setNicsNotice('请先填写有效环原子序号'); return; }
+                      const txt = buildOrcaNicsInp(inspection.atoms, geoms, inspection.summary?.net_charge ?? 0, inspection.summary?.multiplicity ?? 1);
+                      const a = document.createElement('a');
+                      a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
+                      a.download = `${(inspection.file_name || 'mol').replace(/\.[^.]+$/, '')}_nics.inp`;
+                      a.click();
+                      setNicsNotice(`已生成 ${geoms.length} 环 NICS(0)/NICS(1) Bq 虚原子 ORCA 输入 (.inp)`);
+                    }}
+                    className="px-2 py-0.5 rounded bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/40 text-violet-200 cursor-pointer disabled:opacity-40"
+                  >
+                    导出 NICS .inp
+                  </button>
+                  <label className="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 cursor-pointer">
+                    导入 NMR 日志解析 NICS
+                    <input
+                      type="file"
+                      accept=".log,.out,.txt"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        const text = await file.text();
+                        const ringsToUse = detectedRings.length > 0 ? detectedRings : [ringAtoms.split(/[,\s，]+/).map((s) => parseInt(s, 10)).filter((n) => n >= 1)];
+                        const geoms = inspection ? ringsToUse.map((r) => computeRingNicsPoints(inspection.atoms, r)).filter((g): g is NonNullable<typeof g> => Boolean(g)) : [];
+                        const parsed = parseGaussianNicsLog(text, geoms.map((g) => g.normal));
+                        setNicsValues(parsed);
+                        setNicsNotice(parsed.length > 0 ? `已从 ${file.name} 解析出 ${parsed.length} 个 Bq 虚原子 NICS 张量` : '未检测到 Gaussian Bq NMR 屏蔽张量');
+                        if (parsed.length > 0 && geoms.length > 0) {
+                          const nicsOverlays: AromaticRingOverlay[] = geoms.map((g, idx) => {
+                            const n1 = parsed[idx * 2 + 1];
+                            const n0 = parsed[idx * 2];
+                            const val = n1?.nicsZzPpm ?? n0?.nicsPpm ?? 0;
+                            const lbl = n1?.nicsZzPpm != null ? `NICS(1)_zz=${n1.nicsZzPpm.toFixed(1)}` : `NICS(0)=${(n0?.nicsPpm ?? 0).toFixed(1)}`;
+                            return {
+                              atomIndices: g.atomIndices,
+                              method: 'NICS',
+                              value: val,
+                              label: lbl,
+                              color: val <= -10 ? '#10b981' : val < 5 ? '#f59e0b' : '#f43f5e',
+                            };
+                          });
+                          setAromaticRings(nicsOverlays);
+                          setShowAromaticRings(true);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+                {nicsNotice && <div className="text-[10.5px] text-slate-400">{nicsNotice}</div>}
+                {nicsValues.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 font-mono text-[10.5px]">
+                    {nicsValues.map((nv) => (
+                      <span key={nv.bqIndex} className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-emerald-300">
+                        {nv.label}: {nv.nicsPpm.toFixed(2)} ppm
+                        {nv.nicsZzPpm != null ? ` (zz: ${nv.nicsZzPpm.toFixed(2)})` : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Multi-format Converter */}

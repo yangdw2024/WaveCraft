@@ -521,6 +521,39 @@ export const api = {
       body: JSON.stringify(params),
     }),
 
+  calculateIfct: (params: {
+    file_path: string;
+    excit_log_path: string;
+    state_index?: number;
+    partition?: 'hirshfeld' | 'mulliken';
+    fragments: string[];
+  }) =>
+    reqJson<{
+      task_id: string;
+      state_index: number;
+      partition: string;
+      fragments: string[];
+      ifct: {
+        fragments: Array<{
+          index: number;
+          hole_pct: number;
+          electron_pct: number;
+          delta_population: number;
+          intra_redistribution: number;
+        }>;
+        transfer_matrix: number[][];
+        intrinsic_ct_pct?: number | null;
+        intrinsic_le_pct?: number | null;
+        apparent_ct_pct?: number | null;
+        apparent_le_pct?: number | null;
+      };
+      duration_ms: number;
+      stdout: string;
+    }>('/excited/ifct', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
   parsePbcElectronic: (params: {
     file_path: string;
     kind?: string;

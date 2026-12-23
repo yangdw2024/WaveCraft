@@ -1646,4 +1646,32 @@ Localization index:
         assert!((n.eigenvalue_sum.unwrap() - 1.001632).abs() < 1e-6);
         assert!(n.dominant_weight_pct.unwrap() > 99.0);
     }
+
+    #[test]
+    fn test_parse_ifct_result_exact_stdout() {
+        let sample = "\
+ Contribution of each fragment to hole and electron:
+  1  Hole:   1.79 %     Electron:   2.00 %
+  2  Hole:  98.21 %     Electron:  98.00 %
+ Variation of population number of fragment  1:   0.00214
+ Variation of population number of fragment  2:  -0.00214
+ Intrafragment electron redistribution of fragment  1:   0.00036
+ Intrafragment electron redistribution of fragment  2:   0.96246
+ Transferred electrons between fragments:
+  1 ->  2:   0.01752       1 <-  2:   0.01966     Net  1 ->  2:  -0.00214
+ Intrinsic charge transfer percentage, CT(%):      3.718 %
+ Intrinsic local excitation percentage, LE(%):    96.282 %
+ Apparent charge transfer percentage, CT(%):       0.214 %
+ Apparent local excitation percentage, LE(%):     99.786 %
+";
+        let r = parse_ifct_result(sample, 2);
+        assert_eq!(r.fragments.len(), 2);
+        assert_eq!(r.transfer_matrix.len(), 2);
+        assert!((r.transfer_matrix[0][0] - 0.00036).abs() < 1e-6);
+        assert!((r.transfer_matrix[1][1] - 0.96246).abs() < 1e-6);
+        assert!((r.transfer_matrix[0][1] - 0.01752).abs() < 1e-6);
+        assert!((r.transfer_matrix[1][0] - 0.01966).abs() < 1e-6);
+        assert!((r.intrinsic_ct_pct.unwrap() - 3.718).abs() < 1e-6);
+        assert!((r.intrinsic_le_pct.unwrap() - 96.282).abs() < 1e-6);
+    }
 }

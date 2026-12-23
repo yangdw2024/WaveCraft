@@ -639,6 +639,36 @@ impl CommandGenerator {
         ]
     }
 
+    /// Multiwfn Menu 18 -> 8: Interfragment Charge Transfer (IFCT) analysis.
+    pub fn ifct_commands(
+        excit_log_path: &str,
+        state_index: usize,
+        partition: &str,
+        fragments: &[String],
+    ) -> Vec<String> {
+        let part_opt = if partition.trim().eq_ignore_ascii_case("mulliken") {
+            "1"
+        } else {
+            "2"
+        };
+        let state = state_index.max(1);
+        let mut cmds = vec![
+            "18".into(),
+            "8".into(),
+            part_opt.into(),
+            excit_log_path.to_string(),
+            state.to_string(),
+            fragments.len().to_string(),
+        ];
+        for f in fragments {
+            cmds.push(f.trim().to_string());
+        }
+        cmds.push("0".into());
+        cmds.push("0".into());
+        cmds.push("q".into());
+        cmds
+    }
+
     pub fn aromaticity_commands(method: &str, ring_atoms: &str) -> Result<Vec<String>, String> {
         let cleaned = ring_atoms.trim();
         if cleaned.is_empty() {

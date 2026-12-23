@@ -3,8 +3,8 @@ mod security;
 mod routes;
 use routes::advanced::{
     aim_handler, aromaticity_handler, cdft_handler, electron_hole_handler, esp_surface_handler,
-    execute_raw_handler, export_handler, fragment_multipole_handler, fuzzy_handler, line_handler,
-    multipole_handler, nto_handler, planarity_handler,
+    execute_raw_handler, export_handler, fragment_multipole_handler, fuzzy_handler, ifct_handler,
+    line_handler, multipole_handler, nto_handler, planarity_handler,
 };
 #[cfg(test)]
 use routes::advanced::parse_atom_indices_expr;
@@ -738,6 +738,7 @@ async fn main() {
         .route("/aromaticity", post(aromaticity_handler))
         .route("/excited/hole-electron", post(electron_hole_handler))
         .route("/excited/nto", post(nto_handler))
+        .route("/excited/ifct", post(ifct_handler))
         .route("/line", post(line_handler))
         .route("/fuzzy", post(fuzzy_handler))
         .route("/cdft", post(cdft_handler))

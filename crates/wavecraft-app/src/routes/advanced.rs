@@ -7,8 +7,8 @@ use wavecraft_core::engine::MultiwfnEngine;
 use wavecraft_core::parser::{
     parse_aim_paths, parse_aromaticity, parse_bond_orders, parse_cdft_fukui, parse_charges,
     parse_critical_points, parse_electron_hole_metrics, parse_esp_surface,
-    parse_fuzzy_fragment_multipole, parse_fuzzy_lidi, parse_line_txt, parse_mpp_planarity,
-    parse_multipole, parse_nto_eigenvalues,
+    parse_fuzzy_fragment_multipole, parse_fuzzy_lidi, parse_ifct_result, parse_line_txt,
+    parse_mpp_planarity, parse_multipole, parse_nto_eigenvalues,
 };
 
 use crate::state::{err_resp, resolve_multiwfn_timeout, ApiError, AppState};
@@ -879,6 +879,91 @@ pub(crate) async fn nto_handler(
         "state_index": state_idx,
         "nto": nto,
         "nto_fch_path": out_path.is_file().then(|| out_path.to_string_lossy().to_string()),
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+    })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct IfctReq {
+    file_path: String,
+    excit_log_path: String,
+    state_index: Option<usize>,
+    partition: Option<String>,
+    fragments: Vec<String>,
+    timeout_secs: Option<u64>,
+}
+
+pub(crate) async fn ifct_handler(
+    State(state): State<AppState>,
+    Json(req): Json<IfctReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    require_wavefunction_file(&req.file_path, "IFCT 片段间电荷转移分析 (Menu 18-8)")?;
+    let log_path = crate::security::strip_matching_outer_quotes(req.excit_log_path.trim());
+    if log_path.is_empty() || !Path::new(&log_path).is_file() {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            format!("激发态 TD-DFT 输出文件不存在: {log_path}"),
+        ));
+    }
+    let clean_frags: Vec<String> = req
+        .fragments
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if clean_frags.len() < 2 {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "IFCT 至少需要定义 2 个片段（例如 1-10; 11-26）",
+        ));
+    }
+    for f in &clean_frags {
+        if !f
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, ',' | '-' | ' '))
+        {
+            return Err(err_resp(
+                StatusCode::BAD_REQUEST,
+                format!("IFCT 片段原子范围格式不合法: {f}"),
+            ));
+        }
+    }
+    let state_idx = req.state_index.unwrap_or(1).max(1);
+    let partition = req.partition.unwrap_or_else(|| "hirshfeld".to_string());
+    let cmds = CommandGenerator::ifct_commands(log_path, state_idx, &partition, &clean_frags);
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(
+            &req.file_path,
+            &cmds,
+            &format!("IFCT 片段间电荷转移 (S{state_idx})"),
+            timeout_secs,
+        )
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    let ifct = parse_ifct_result(&res.stdout, clean_frags.len());
+    if let Ok(ij) = serde_json::to_value(&ifct) {
+        persist_task_structured_artifacts(
+            &state.engine,
+            &res.task_id,
+            &res.run_dir,
+            &req.file_path,
+            &format!("ifct_s{state_idx}"),
+            None,
+            Some(&ij),
+        )
+        .await;
+    }
+
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "state_index": state_idx,
+        "partition": partition,
+        "fragments": clean_frags,
+        "ifct": ifct,
         "duration_ms": res.duration_ms,
         "stdout": res.stdout,
     })))
