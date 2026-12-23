@@ -150,7 +150,7 @@
 
 | 平台/组件 | 踩过的真实坑 | 根治方案 |
 | :--- | :--- | :--- |
-| **Windows `.bat`** | LF 换行 + `chcp 65001` + UTF-8 中文 `echo` 会让 `cmd.exe` 字节偏移错位，报 `'D:\...\"' 不是内部或外部命令` 与乱码 | `.bat` 必须 **纯 ASCII + CRLF (`\r\n`)**；无参双击直接委托 `start_*.vbs` 静默无黑框启动 |
+| **Windows `.bat`** | LF 换行 + `chcp 65001` + UTF-8 中文 `echo` 会让 `cmd.exe` 字节偏移错位，报 `'<DRIVE>:\...\"' 不是内部或外部命令` 与乱码 | `.bat` 必须 **纯 ASCII + CRLF (`\r\n`)**；无参双击直接委托 `start_*.vbs` 静默无黑框启动 |
 | **Windows 日志终端** | `tracing_subscriber` 默认输出 ANSI 颜色码，在旧控制台变 `←[2m` 乱码 | 初始化日志时加 `.with_ansi(!cfg!(windows))` |
 | **Windows 原生弹窗** | 用 PowerShell/Python 弹文件框会闪黑框或躲在浏览器后面 | 用纯 Win32 `GetOpenFileNameW` / `SHBrowseForFolderW`，并绑定 `GetForegroundWindow()` 为父句柄 |
 | **Windows 文本编码** | PowerShell 重定向 `orca job.inp > job.out` 会生成 **UTF-16LE BOM**，中文环境日志常见 **GBK** | 统一走 `decode_text_bytes()`：依次识别 `UTF-16LE/BE BOM → UTF-8 BOM → UTF-8 → GBK` |

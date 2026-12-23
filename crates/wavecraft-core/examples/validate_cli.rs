@@ -34,7 +34,13 @@ async fn main() {
                 "orbital_count": orbitals.len(),
                 "summary": summary,
             });
-            println!("{}", serde_json::to_string(&out).unwrap());
+            match serde_json::to_string(&out) {
+                Ok(json) => println!("{json}"),
+                Err(e) => {
+                    eprintln!("JSON serialization error: {e}");
+                    std::process::exit(1);
+                }
+            }
         }
         "cube" => {
             let p = Path::new(&args[2]);
@@ -68,7 +74,13 @@ async fn main() {
                 "has_negative": dual.has_negative,
                 "negative_triangles": dual.negative.as_ref().map(|m| m.triangle_count).unwrap_or(0),
             });
-            println!("{}", serde_json::to_string(&out).unwrap());
+            match serde_json::to_string(&out) {
+                Ok(json) => println!("{json}"),
+                Err(e) => {
+                    eprintln!("JSON serialization error: {e}");
+                    std::process::exit(1);
+                }
+            }
         }
         "mwfn-inspect" => {
             if args.len() < 4 {
@@ -96,7 +108,13 @@ async fn main() {
                 "orbital_count": insp.orbitals.len(),
                 "summary": insp.summary,
             });
-            println!("{}", serde_json::to_string(&out).unwrap());
+            match serde_json::to_string(&out) {
+                Ok(json) => println!("{json}"),
+                Err(e) => {
+                    eprintln!("JSON serialization error: {e}");
+                    std::process::exit(1);
+                }
+            }
         }
         other => {
             eprintln!("Unknown mode: {other}");
