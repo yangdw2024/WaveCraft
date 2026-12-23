@@ -769,19 +769,56 @@ pub(crate) struct ExcitedStateReq {
     timeout_secs: Option<u64>,
 }
 
-pub(crate) async fn electron_hole_handler(
-    State(state): State<AppState>,
-    Json(req): Json<ExcitedStateReq>,
-) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
-    require_wavefunction_file(&req.file_path, "激发态电子-空穴分析 (Menu 18-1)")?;
-    let log_path = crate::security::strip_matching_outer_quotes(req.excit_log_path.trim());
-    if log_path.is_empty() || !Path::new(&log_path).is_file() {
+fn validate_excited_common<'a>(
+    file_path: &str,
+    excit_log_path: &'a str,
+    state_index: Option<usize>,
+) -> Result<(&'a str, usize), (StatusCode, Json<ApiError>)> {
+    if file_path.contains('\0') || file_path.contains('\r') || file_path.contains('\n') {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "安全拦截: file_path 包含非法换行或空字节",
+        ));
+    }
+    let log_path = crate::security::strip_matching_outer_quotes(excit_log_path.trim());
+    if log_path.contains('\0') || log_path.contains('\r') || log_path.contains('\n') {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "安全拦截: excit_log_path 包含非法换行或空字节",
+        ));
+    }
+    if log_path.is_empty() || !Path::new(log_path).is_file() {
         return Err(err_resp(
             StatusCode::BAD_REQUEST,
             format!("激发态 TD-DFT 输出文件不存在: {log_path}"),
         ));
     }
-    let state_idx = req.state_index.unwrap_or(1).max(1);
+    let state_idx = match state_index {
+        None => 1,
+        Some(0) => {
+            return Err(err_resp(
+                StatusCode::BAD_REQUEST,
+                "激发态序号 state_index 必须 >= 1（S1 起算）",
+            ));
+        }
+        Some(n) if n > 200 => {
+            return Err(err_resp(
+                StatusCode::BAD_REQUEST,
+                format!("激发态序号 state_index 超出合理范围 (1..=200): {n}"),
+            ));
+        }
+        Some(n) => n,
+    };
+    Ok((log_path, state_idx))
+}
+
+pub(crate) async fn electron_hole_handler(
+    State(state): State<AppState>,
+    Json(req): Json<ExcitedStateReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    require_wavefunction_file(&req.file_path, "激发态电子-空穴分析 (Menu 18-1)")?;
+    let (log_path, state_idx) =
+        validate_excited_common(&req.file_path, &req.excit_log_path, req.state_index)?;
     let grid_q = req.grid_quality.unwrap_or_else(|| "low".to_string());
     let iso = req.isovalue.unwrap_or(0.002).clamp(1e-5, 0.5);
     let cmds = CommandGenerator::electron_hole_commands(log_path, state_idx, &grid_q);
@@ -850,14 +887,8 @@ pub(crate) async fn nto_handler(
     Json(req): Json<ExcitedStateReq>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     require_wavefunction_file(&req.file_path, "自然跃迁轨道 NTO 分析 (Menu 18-6)")?;
-    let log_path = crate::security::strip_matching_outer_quotes(req.excit_log_path.trim());
-    if log_path.is_empty() || !Path::new(&log_path).is_file() {
-        return Err(err_resp(
-            StatusCode::BAD_REQUEST,
-            format!("激发态 TD-DFT 输出文件不存在: {log_path}"),
-        ));
-    }
-    let state_idx = req.state_index.unwrap_or(1).max(1);
+    let (log_path, state_idx) =
+        validate_excited_common(&req.file_path, &req.excit_log_path, req.state_index)?;
     let out_name = format!("nto_s{state_idx}.fch");
     let cmds = CommandGenerator::nto_commands(log_path, state_idx, &out_name);
     let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
@@ -899,13 +930,8 @@ pub(crate) async fn ifct_handler(
     Json(req): Json<IfctReq>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     require_wavefunction_file(&req.file_path, "IFCT 片段间电荷转移分析 (Menu 18-8)")?;
-    let log_path = crate::security::strip_matching_outer_quotes(req.excit_log_path.trim());
-    if log_path.is_empty() || !Path::new(&log_path).is_file() {
-        return Err(err_resp(
-            StatusCode::BAD_REQUEST,
-            format!("激发态 TD-DFT 输出文件不存在: {log_path}"),
-        ));
-    }
+    let (log_path, state_idx) =
+        validate_excited_common(&req.file_path, &req.excit_log_path, req.state_index)?;
     let clean_frags: Vec<String> = req
         .fragments
         .iter()
@@ -918,6 +944,18 @@ pub(crate) async fn ifct_handler(
             "IFCT 至少需要定义 2 个片段（例如 1-10; 11-26）",
         ));
     }
+    if clean_frags.len() > 16 {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            format!("IFCT 片段数量超出安全上限 (<= 16): {}", clean_frags.len()),
+        ));
+    }
+    let inspection = state
+        .engine
+        .inspect_molecule(&req.file_path)
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("无法解析分子原子数: {e}")))?;
+    let max_atoms = inspection.atoms.len();
     for f in &clean_frags {
         if !f
             .chars()
@@ -928,8 +966,9 @@ pub(crate) async fn ifct_handler(
                 format!("IFCT 片段原子范围格式不合法: {f}"),
             ));
         }
+        parse_atom_indices_expr(f, max_atoms)
+            .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("IFCT 片段范围越界或无效 ({f}): {e}")))?;
     }
-    let state_idx = req.state_index.unwrap_or(1).max(1);
     let partition = req.partition.unwrap_or_else(|| "hirshfeld".to_string());
     let cmds = CommandGenerator::ifct_commands(log_path, state_idx, &partition, &clean_frags);
     let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;

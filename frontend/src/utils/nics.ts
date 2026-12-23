@@ -41,6 +41,19 @@ export function detectMolecularRings(atoms: Atom3D[], bonds: BondLink[], maxRing
       const nbrs = adj.get(cur) || [];
       for (const nxt of nbrs) {
         if (nxt === start && (path.length === 5 || path.length === 6)) {
+          // Reject chorded rings (e.g., fused 4-membered or bridged [2.2.1] outer cycles)
+          let hasChord = false;
+          for (let i = 0; i < path.length && !hasChord; i++) {
+            const ni = adj.get(path[i]) || [];
+            for (let j = i + 2; j < path.length; j++) {
+              if (i === 0 && j === path.length - 1) continue;
+              if (ni.includes(path[j])) {
+                hasChord = true;
+                break;
+              }
+            }
+          }
+          if (hasChord) continue;
           const canon = [...path].sort((a, b) => a - b).join(',');
           if (!seen.has(canon)) {
             seen.add(canon);
@@ -185,6 +198,47 @@ export function parseGaussianNicsLog(
     const isOne = bqOrder % 2 === 1;
     const n = ringNormals?.[ringIdx] || [0, 0, 1];
     // Symmetric projection n^T * sigma * n
+    const proj =
+      n[0] * (xx * n[0] + xy * n[1] + xz * n[2]) +
+      n[1] * (yx * n[0] + yy * n[1] + yz * n[2]) +
+      n[2] * (zx * n[0] + zy * n[1] + zz * n[2]);
+
+    out.push({
+      bqIndex: idx,
+      label: isOne ? `R${ringIdx + 1} NICS(1)` : `R${ringIdx + 1} NICS(0)`,
+      isoPpm: iso,
+      nicsPpm: -iso,
+      nicsZzPpm: -proj,
+    });
+    bqOrder += 1;
+  }
+  if (out.length > 0) return out;
+
+  // Fallback: ORCA 5/6 NMR output (ghost `H:` atoms printed in `CHEMICAL SHIELDINGS (ppm)`)
+  // Parse ghost atom indices from the echoed input (`H: ...`) or `Total shielding tensor (ppm)` blocks.
+  const ghostIndices = new Set<number>();
+  const inputCoordRe = /^\|\s*\d+>\s*([A-Za-z]{1,2}:?)\s+[-+\d.]+\s+[-+\d.]+\s+[-+\d.]+/gm;
+  let atomOrder = 0;
+  let cm: RegExpExecArray | null;
+  while ((cm = inputCoordRe.exec(logText)) !== null) {
+    if (cm[1].endsWith(':')) ghostIndices.add(atomOrder);
+    atomOrder += 1;
+  }
+
+  const orcaTensorRe =
+    /Nucleus\s+(\d+)[A-Za-z]+\s*:[\s\S]*?Total shielding tensor \(ppm\)\s*:\s*\r?\n\s*([-+\d.]+)\s+([-+\d.]+)\s+([-+\d.]+)\s*\r?\n\s*([-+\d.]+)\s+([-+\d.]+)\s+([-+\d.]+)\s*\r?\n\s*([-+\d.]+)\s+([-+\d.]+)\s+([-+\d.]+)[\s\S]*?Total\s+[-+\d.]+\s+[-+\d.]+\s+[-+\d.]+\s+iso\s*=\s*([-+\d.]+)/g;
+  let om: RegExpExecArray | null;
+  while ((om = orcaTensorRe.exec(logText)) !== null) {
+    const idx = parseInt(om[1], 10);
+    if (ghostIndices.size > 0 && !ghostIndices.has(idx)) continue;
+    const xx = parseFloat(om[2]), xy = parseFloat(om[3]), xz = parseFloat(om[4]);
+    const yx = parseFloat(om[5]), yy = parseFloat(om[6]), yz = parseFloat(om[7]);
+    const zx = parseFloat(om[8]), zy = parseFloat(om[9]), zz = parseFloat(om[10]);
+    const iso = parseFloat(om[11]);
+
+    const ringIdx = Math.floor(bqOrder / 2);
+    const isOne = bqOrder % 2 === 1;
+    const n = ringNormals?.[ringIdx] || [0, 0, 1];
     const proj =
       n[0] * (xx * n[0] + xy * n[1] + xz * n[2]) +
       n[1] * (yx * n[0] + yy * n[1] + yz * n[2]) +

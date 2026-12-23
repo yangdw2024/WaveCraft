@@ -12,7 +12,9 @@ use wavecraft_core::commands::REALSPACE_FUNCTIONS;
 use wavecraft_core::config::WaveCraftConfig;
 use wavecraft_core::menu_catalog::build_full_menu_catalog;
 
-use crate::security::{strip_matching_outer_quotes, validate_multiwfn_executable};
+use crate::security::{
+    strip_matching_outer_quotes, validate_multiwfn_executable, validate_multiwfn_not_in_workdir,
+};
 use crate::state::{err_resp, ApiError, AppState};
 use crate::InspectReq;
 
@@ -67,9 +69,14 @@ pub(crate) async fn update_config_handler(
     State(state): State<AppState>,
     Json(cfg): Json<WaveCraftConfig>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    let cur_cfg = state.engine.get_config().await;
     if let Some(ref mp) = cfg.multiwfn_path {
         if !mp.trim().is_empty() {
             validate_multiwfn_executable(mp)
+                .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+            validate_multiwfn_not_in_workdir(mp, &cur_cfg.work_dir_root)
+                .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+            validate_multiwfn_not_in_workdir(mp, &cfg.work_dir_root)
                 .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
         }
     }
@@ -146,10 +153,12 @@ pub(crate) async fn multiwfn_autodetect_handler(
     let mut hints: Vec<String> = Vec::new();
     let message = if let Some(path) = detection.path.clone() {
         if apply {
-            if let Err(e) = validate_multiwfn_executable(&path) {
+            let mut cfg = state.engine.get_config().await;
+            if let Err(e) = validate_multiwfn_executable(&path)
+                .and_then(|_| validate_multiwfn_not_in_workdir(&path, &cfg.work_dir_root))
+            {
                 return Err(err_resp(StatusCode::BAD_REQUEST, e));
             }
-            let mut cfg = state.engine.get_config().await;
             cfg.multiwfn_path = Some(path.clone());
             state
                 .engine
@@ -251,6 +260,56 @@ pub(crate) async fn upload_handler(
             return Err(err_resp(
                 StatusCode::BAD_REQUEST,
                 "非法文件名：包含系统不允许的字符或路径段",
+            ));
+        }
+        let upper_name = clean_name.to_ascii_uppercase();
+        let ext = Path::new(&clean_name)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let allowed_no_ext = matches!(
+            upper_name.as_str(),
+            "DOSCAR" | "EIGENVAL" | "POSCAR" | "CONTCAR"
+        );
+        let allowed_ext = matches!(
+            ext.as_str(),
+            "fch"
+                | "fchk"
+                | "wfn"
+                | "wfx"
+                | "mwfn"
+                | "molden"
+                | "gbw"
+                | "chk"
+                | "pdb"
+                | "xyz"
+                | "cub"
+                | "cube"
+                | "out"
+                | "log"
+                | "gjf"
+                | "com"
+                | "mol"
+                | "mol2"
+                | "cif"
+                | "poscar"
+                | "vasp"
+                | "pdos"
+                | "dos"
+                | "dat"
+                | "txt"
+                | "chg"
+                | "pqr"
+                | "inp"
+                | "47"
+                | "31"
+                | "37"
+        );
+        if !allowed_no_ext && !allowed_ext {
+            return Err(err_resp(
+                StatusCode::BAD_REQUEST,
+                format!("安全拦截: 不支持的上传文件类型 (.{ext})，仅允许受支持的量子化学/结构/电子态文件"),
             ));
         }
         let dest = upload_dir.join(&clean_name);

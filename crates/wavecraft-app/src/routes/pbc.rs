@@ -36,7 +36,40 @@ pub(crate) async fn pbc_parse_electronic_handler(
     Json(req): Json<PbcParseElectronicRequest>,
 ) -> impl IntoResponse {
     let raw = strip_matching_outer_quotes(req.file_path.trim());
+    if raw.is_empty() || raw.contains('\0') || raw.contains('\r') || raw.contains('\n') {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "安全拦截: 非法文件路径" })),
+        );
+    }
     let path = PathBuf::from(&raw);
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "安全拦截: 不允许包含路径穿越段 (..)" })),
+        );
+    }
+    let fname_upper = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_uppercase();
+    let allowed_pbc = fname_upper.contains("DOSCAR")
+        || fname_upper.contains("EIGENVAL")
+        || fname_upper.ends_with(".PDOS")
+        || fname_upper.ends_with(".DOS")
+        || fname_upper.ends_with(".DAT")
+        || fname_upper.ends_with(".BAND")
+        || fname_upper.ends_with(".TXT");
+    if !allowed_pbc {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "安全拦截: 仅支持 DOSCAR / EIGENVAL / .pdos / .dos / .dat / .band / .txt 电子态文件" })),
+        );
+    }
     if !path.is_file() {
         return (
             StatusCode::BAD_REQUEST,

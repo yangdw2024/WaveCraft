@@ -134,7 +134,12 @@ def run_wsl_command(cmd: str, distro: str = "Ubuntu", timeout: int = 60, input_d
         errors="replace",
         creationflags=_WIN_NO_WINDOW,
     )
-    out, err = p.communicate(input=send_stdin, timeout=timeout)
+    try:
+        out, err = p.communicate(input=send_stdin, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.communicate()
+        raise
     return p.returncode, out, err
 
 
@@ -1079,7 +1084,12 @@ def _discover_wsl_distros() -> List[str]:
             stderr=subprocess.PIPE,
             creationflags=_WIN_NO_WINDOW,
         )
-        out_b, _ = p.communicate(timeout=4)
+        try:
+            out_b, _ = p.communicate(timeout=4)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
+            return []
         if p.returncode != 0 or not out_b:
             return []
         text = out_b.decode("utf-16-le", errors="ignore") if b"\x00" in out_b else out_b.decode("utf-8", errors="ignore")
@@ -1155,7 +1165,12 @@ def _run_readonly_ssh_alias(ssh_host: str, remote_cmd: str, timeout: int = 15):
         errors="replace",
         creationflags=_WIN_NO_WINDOW,
     )
-    out, err = p.communicate(timeout=timeout)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.communicate()
+        raise
     return p.returncode, out, err
 
 

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FolderOpen, Loader2, Sparkles, Copy, Check, Download } from 'lucide-react';
 import { api } from '../api/client';
 import { autoSplitFragmentExpr } from '../utils/fragments';
@@ -50,6 +50,23 @@ export const ExcitedStatePanel: React.FC<{ inspection: MoleculeInspection | null
     apparent_le_pct?: number | null;
   } | null>(null);
   const ifctSvgRef = useRef<SVGSVGElement | null>(null);
+  const prevMolPathRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const cur = inspection?.file_path || null;
+    if (prevMolPathRef.current && prevMolPathRef.current !== cur) {
+      setExcitLogPath('');
+      setStateIndex(1);
+      setError(null);
+      setMetrics(null);
+      setIso(null);
+      setNto(null);
+      setNtoFchPath(null);
+      setIfctRes(null);
+      setIfctFragExpr('');
+    }
+    prevMolPathRef.current = cur;
+  }, [inspection?.file_path]);
 
   const runIfct = async () => {
     if (!inspection || !excitLogPath.trim()) {

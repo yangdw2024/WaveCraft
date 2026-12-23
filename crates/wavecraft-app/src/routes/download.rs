@@ -26,7 +26,16 @@ pub(crate) fn percent_encode_rfc5987(input: &str) -> String {
 }
 
 pub(crate) fn build_content_disposition(fname: &str) -> String {
-    let clean = fname.replace(['"', '\r', '\n', '\\'], "_");
+    let clean: String = fname
+        .chars()
+        .map(|c| {
+            if c.is_ascii_control() || matches!(c, '"' | '\\') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
     let ascii_fallback: String = clean
         .chars()
         .map(|c| if c.is_ascii() && !c.is_ascii_control() { c } else { '_' })

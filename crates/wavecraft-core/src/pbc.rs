@@ -332,6 +332,9 @@ pub struct PbcDosData {
     pub orbital_columns: Vec<Vec<f64>>,
 }
 
+const MAX_PBC_DOS_POINTS: usize = 200_000;
+const MAX_PBC_BAND_ELEMENTS: usize = 2_000_000;
+
 /// Parse VASP `DOSCAR` total DOS (supports non-spin-polarized 3-col and spin-polarized 5-col).
 pub fn parse_vasp_doscar(content: &str) -> Result<PbcDosData, String> {
     let lines: Vec<&str> = content.lines().collect();
@@ -345,9 +348,18 @@ pub fn parse_vasp_doscar(content: &str) -> Result<PbcDosData, String> {
     if header_parts.len() < 4 {
         return Err("DOSCAR 第 6 行格式无效（应包含 Emax Emin NEDOS Efermi）".to_string());
     }
-    let nedos = header_parts[2].round() as usize;
+    let raw_nedos = header_parts[2];
+    if !raw_nedos.is_finite() || raw_nedos < 1.0 || raw_nedos > MAX_PBC_DOS_POINTS as f64 {
+        return Err(format!(
+            "DOSCAR 声明的 NEDOS 超出安全范围 (1..={MAX_PBC_DOS_POINTS}): {raw_nedos}"
+        ));
+    }
+    let nedos = raw_nedos.round() as usize;
     let fermi_ev = header_parts[3];
-    if nedos == 0 || lines.len() < 6 + nedos {
+    let required_lines = 6usize
+        .checked_add(nedos)
+        .ok_or_else(|| "DOSCAR 行数计算溢出".to_string())?;
+    if nedos == 0 || lines.len() < required_lines {
         return Err(format!("DOSCAR 数据行数不足：声明 NEDOS={nedos}"));
     }
 
@@ -403,6 +415,9 @@ pub struct PbcBandData {
     pub k_distances: Vec<f64>,
     /// `bands[band_idx][k_idx]` in eV (relative to `fermi_ev` if provided)
     pub bands: Vec<Vec<f64>>,
+    /// Spin-down bands for ISPIN=2 (`bands_down[band_idx][k_idx]`)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bands_down: Vec<Vec<f64>>,
     pub fermi_ev: Option<f64>,
     pub vbm_ev: Option<f64>,
     pub cbm_ev: Option<f64>,
@@ -424,15 +439,30 @@ pub fn parse_vasp_eigenval(content: &str, fermi_ev: Option<f64>) -> Result<PbcBa
         return Err("EIGENVAL 第 6 行格式无效（应包含 NELECT NKPTS NBANDS）".to_string());
     }
     let num_electrons = meta[0];
+    if !meta[1].is_finite()
+        || !meta[2].is_finite()
+        || meta[1] < 1.0
+        || meta[2] < 1.0
+        || meta[1] > MAX_PBC_BAND_ELEMENTS as f64
+        || meta[2] > MAX_PBC_BAND_ELEMENTS as f64
+    {
+        return Err("EIGENVAL 中的 k 点数或能带数无效或超出安全上限".to_string());
+    }
     let num_kpoints = meta[1].round() as usize;
     let num_bands = meta[2].round() as usize;
-    if num_kpoints == 0 || num_bands == 0 {
-        return Err("EIGENVAL 中的 k 点数或能带数为 0".to_string());
+    let total_entries = num_kpoints
+        .checked_mul(num_bands)
+        .ok_or_else(|| "EIGENVAL 维度乘法溢出".to_string())?;
+    if num_kpoints == 0 || num_bands == 0 || total_entries > MAX_PBC_BAND_ELEMENTS {
+        return Err(format!(
+            "EIGENVAL 规模过大 ({num_kpoints} kpts × {num_bands} bands > {MAX_PBC_BAND_ELEMENTS} 安全上限)"
+        ));
     }
 
     let mut kpoints = Vec::with_capacity(num_kpoints);
     let mut k_distances = Vec::with_capacity(num_kpoints);
     let mut bands = vec![vec![0.0; num_kpoints]; num_bands];
+    let mut bands_down: Vec<Vec<f64>> = Vec::new();
     let mut spin_polarized = false;
 
     let mut vbm: Option<(f64, usize)> = None;
@@ -467,7 +497,7 @@ pub fn parse_vasp_eigenval(content: &str, fermi_ev: Option<f64>) -> Result<PbcBa
         k_distances.push(dist);
         cursor += 1;
 
-        for band_row in bands.iter_mut().take(num_bands) {
+        for (b_idx, band_row) in bands.iter_mut().enumerate().take(num_bands) {
             if cursor >= lines.len() {
                 break;
             }
@@ -476,33 +506,38 @@ pub fn parse_vasp_eigenval(content: &str, fermi_ev: Option<f64>) -> Result<PbcBa
                 .filter_map(|t| t.parse::<f64>().ok())
                 .collect();
             if row.len() >= 2 {
-                if row.len() >= 5 {
-                    spin_polarized = true;
-                }
-                let e_raw = row[1];
-                let e_rel = fermi_ev.map_or(e_raw, |ef| e_raw - ef);
-                band_row[parsed_k] = e_rel;
-                let occ = if row.len() >= 3 && row.len() < 5 {
-                    Some(row[2])
-                } else {
-                    None
+                let mut record_level = |e_raw: f64, occ_opt: Option<f64>| {
+                    let e_rel = fermi_ev.map_or(e_raw, |ef| e_raw - ef);
+                    if let Some(o) = occ_opt {
+                        if o >= 0.5 {
+                            if vbm.is_none_or(|(best, _)| e_rel > best) {
+                                vbm = Some((e_rel, parsed_k));
+                            }
+                        } else if cbm.is_none_or(|(best, _)| e_rel < best) {
+                            cbm = Some((e_rel, parsed_k));
+                        }
+                    } else if let Some(ef) = fermi_ev {
+                        if e_raw <= ef {
+                            if vbm.is_none_or(|(best, _)| e_rel > best) {
+                                vbm = Some((e_rel, parsed_k));
+                            }
+                        } else if cbm.is_none_or(|(best, _)| e_rel < best) {
+                            cbm = Some((e_rel, parsed_k));
+                        }
+                    }
+                    e_rel
                 };
-                if let Some(o) = occ {
-                    if o >= 0.5 {
-                        if vbm.is_none_or(|(best, _)| e_rel > best) {
-                            vbm = Some((e_rel, parsed_k));
-                        }
-                    } else if cbm.is_none_or(|(best, _)| e_rel < best) {
-                        cbm = Some((e_rel, parsed_k));
+
+                if row.len() >= 5 {
+                    if !spin_polarized {
+                        spin_polarized = true;
+                        bands_down = vec![vec![0.0; num_kpoints]; num_bands];
                     }
-                } else if let Some(ef) = fermi_ev {
-                    if e_raw <= ef {
-                        if vbm.is_none_or(|(best, _)| e_rel > best) {
-                            vbm = Some((e_rel, parsed_k));
-                        }
-                    } else if cbm.is_none_or(|(best, _)| e_rel < best) {
-                        cbm = Some((e_rel, parsed_k));
-                    }
+                    band_row[parsed_k] = record_level(row[1], Some(row[3]));
+                    bands_down[b_idx][parsed_k] = record_level(row[2], Some(row[4]));
+                } else {
+                    let occ = if row.len() >= 3 { Some(row[2]) } else { None };
+                    band_row[parsed_k] = record_level(row[1], occ);
                 }
             }
             cursor += 1;
@@ -514,6 +549,9 @@ pub fn parse_vasp_eigenval(content: &str, fermi_ev: Option<f64>) -> Result<PbcBa
         return Err("EIGENVAL 未解析到有效 k 点数据".to_string());
     }
     for b in &mut bands {
+        b.truncate(parsed_k);
+    }
+    for b in &mut bands_down {
         b.truncate(parsed_k);
     }
     let (vbm_ev, cbm_ev, band_gap_ev, is_direct_gap) = match (vbm, cbm) {
@@ -530,6 +568,7 @@ pub fn parse_vasp_eigenval(content: &str, fermi_ev: Option<f64>) -> Result<PbcBa
         kpoints,
         k_distances,
         bands,
+        bands_down,
         fermi_ev,
         vbm_ev,
         cbm_ev,
@@ -546,6 +585,8 @@ pub fn parse_cp2k_pdos(content: &str) -> Result<PbcDosData, String> {
     let mut dos_up: Vec<f64> = Vec::new();
     let mut orbital_columns: Vec<Vec<f64>> = Vec::new();
 
+    let mut has_total_col = false;
+
     for line in content.lines() {
         let t = line.trim();
         if t.is_empty() {
@@ -561,10 +602,19 @@ pub fn parse_cp2k_pdos(content: &str) -> Result<PbcDosData, String> {
                     }
                 }
             }
-            if t.contains("Eigenvalue") && t.contains("Occupation") {
+            if (t.contains("Eigenvalue") || t.contains("Energy")) && t.contains("Occupation") {
                 let cols: Vec<&str> = t.split_whitespace().collect();
                 if let Some(occ_pos) = cols.iter().position(|c| c.eq_ignore_ascii_case("Occupation")) {
-                    orbital_labels = cols[occ_pos + 1..].iter().map(|s| s.to_string()).collect();
+                    let after_occ = &cols[occ_pos + 1..];
+                    if after_occ
+                        .first()
+                        .is_some_and(|c| c.eq_ignore_ascii_case("Total"))
+                    {
+                        has_total_col = true;
+                        orbital_labels = after_occ[1..].iter().map(|s| s.to_string()).collect();
+                    } else {
+                        orbital_labels = after_occ.iter().map(|s| s.to_string()).collect();
+                    }
                     orbital_columns = vec![Vec::new(); orbital_labels.len()];
                 }
             }
@@ -577,12 +627,16 @@ pub fn parse_cp2k_pdos(content: &str) -> Result<PbcDosData, String> {
             .collect();
         if vals.len() >= 4 {
             let e_rel_ev = (vals[1] - fermi_ha) * HA_TO_EV;
-            let pdos_vals = &vals[3..];
-            let sum: f64 = pdos_vals.iter().sum();
+            let (total_val, orb_vals) = if has_total_col {
+                (vals[3], &vals[4..])
+            } else {
+                let pdos_vals = &vals[3..];
+                (pdos_vals.iter().sum(), pdos_vals)
+            };
             energies_rel_ev.push(e_rel_ev);
-            dos_up.push(sum);
+            dos_up.push(total_val);
             for (ci, col) in orbital_columns.iter_mut().enumerate() {
-                col.push(pdos_vals.get(ci).copied().unwrap_or(0.0));
+                col.push(orb_vals.get(ci).copied().unwrap_or(0.0));
             }
         }
     }

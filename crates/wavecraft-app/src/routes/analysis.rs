@@ -115,7 +115,7 @@ pub(crate) async fn charges_compare_handler(
         let Ok(cmds) = CommandGenerator::charge_commands(&method) else {
             continue;
         };
-        if CommandGenerator::charge_requires_2026_12(&method) {
+        if CommandGenerator::charge_requires_2026_12(&method) || method == "AIM" {
             let ver = if let Some(ref v) = ver_cache {
                 v.clone()
             } else {

@@ -589,6 +589,11 @@ echo "All molecules completed."
       setBondPaths([]);
       setAromRes(null);
       setAromaticRings([]);
+      setDetectedRings([]);
+      setNicsValues([]);
+      setNicsNotice(null);
+      setEspRes(null);
+      setExportedInfo(null);
       setFuzzyRes(null);
       setCdftEntries([]);
       setShow3dCdft(false);

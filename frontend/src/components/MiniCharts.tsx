@@ -66,7 +66,7 @@ export const CdftBarChart: React.FC<{ entries: CdftAtomEntry[]; name?: string }>
         </div>
       </div>
       <div className="w-full overflow-x-auto rounded-xl border border-slate-800">
-        <svg ref={svgRef} width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="w-full h-auto block" style={{ background: bg, fontFamily: 'Arial, sans-serif' }}>
+        <svg ref={svgRef} width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="h-auto block" style={{ minWidth: w, background: bg, fontFamily: 'Arial, sans-serif' }}>
           <text x={w / 2} y={19} textAnchor="middle" fill={fg} fontSize={12} fontWeight="bold">
             CDFT 简缩 Fukui 函数与双描述符 Δf 分布
           </text>
@@ -310,7 +310,7 @@ export const MultiMolMetricBarChart: React.FC<{
         </div>
       </div>
       <div className="w-full overflow-x-auto rounded-xl border border-slate-800">
-        <svg ref={svgRef} width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="w-full h-auto block" style={{ background: bg, fontFamily: 'Arial, sans-serif' }}>
+        <svg ref={svgRef} width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="h-auto block" style={{ minWidth: w, background: bg, fontFamily: 'Arial, sans-serif' }}>
           <text x={w / 2} y={19} textAnchor="middle" fill={fg} fontSize={12} fontWeight="bold">
             {title} ({unit})
           </text>
@@ -321,7 +321,12 @@ export const MultiMolMetricBarChart: React.FC<{
             const yTop = Math.min(zeroY, yOf(it.value));
             const bh = Math.max(2, Math.abs(yOf(it.value) - zeroY));
             const col = it.color || palette[idx % palette.length];
-            const valY = it.value >= 0 ? yTop - 4 : yTop + bh + 11;
+            const valY =
+              it.value >= 0
+                ? Math.max(padT + 10, yTop - 4)
+                : yTop + bh + 11 > h - padB - 2
+                  ? Math.max(padT + 10, zeroY - 5)
+                  : yTop + bh + 11;
             return (
               <g key={it.id}>
                 <rect x={cx - bw / 2} y={yTop} width={bw} height={bh} fill={col} rx={3} />

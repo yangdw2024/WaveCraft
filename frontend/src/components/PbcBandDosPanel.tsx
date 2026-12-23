@@ -101,13 +101,27 @@ export const PbcBandDosPanel: React.FC = () => {
     const fg = whiteBg ? '#0f172a' : '#e2e8f0';
     const sub = whiteBg ? '#64748b' : '#94a3b8';
     const allE: number[] = [...dosE];
+    const bandsDown: number[][] = (bandData as { bands_down?: number[][] } | null)?.bands_down || [];
     if (bands.length > 0) {
       for (const b of bands.slice(0, 60)) {
-        for (const ev of b) if (Number.isFinite(ev) && Math.abs(ev) <= 20) allE.push(ev);
+        for (const ev of b) if (Number.isFinite(ev)) allE.push(ev);
+      }
+      for (const b of bandsDown.slice(0, 60)) {
+        for (const ev of b) if (Number.isFinite(ev)) allE.push(ev);
       }
     }
-    const eMin = Math.max(-10, allE.length ? Math.min(...allE) : -6);
-    const eMax = Math.min(10, allE.length ? Math.max(...allE) : 6);
+    const rawMin = allE.length ? Math.min(...allE) : -6;
+    const rawMax = allE.length ? Math.max(...allE) : 6;
+    let eMin = Math.max(-10, rawMin);
+    let eMax = Math.min(10, rawMax);
+    if (!Number.isFinite(eMin) || !Number.isFinite(eMax) || eMin >= eMax - 1e-4) {
+      eMin = Number.isFinite(rawMin) ? rawMin : -6;
+      eMax = Number.isFinite(rawMax) ? rawMax : 6;
+      if (eMax <= eMin + 1e-4) {
+        eMin -= 0.5;
+        eMax += 0.5;
+      }
+    }
     const yOf = (e: number) => padT + (H - padT - padB) * (1 - (e - eMin) / Math.max(1e-6, eMax - eMin));
     const fermiY = yOf(0);
     const hasBand = bands.length > 0 && kDist.length > 1;
@@ -120,6 +134,18 @@ export const PbcBandDosPanel: React.FC = () => {
 
     return (
       <svg ref={svgRef} width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block" style={{ background: bg, fontFamily: 'Arial, sans-serif' }}>
+        <defs>
+          {hasBand && (
+            <clipPath id="pbc-band-clip">
+              <rect x={padL} y={padT} width={bandW} height={H - padT - padB} />
+            </clipPath>
+          )}
+          {hasDos && (
+            <clipPath id="pbc-dos-clip">
+              <rect x={dosX0} y={padT} width={dosW} height={H - padT - padB} />
+            </clipPath>
+          )}
+        </defs>
         <text x={W / 2} y={20} textAnchor="middle" fill={fg} fontSize={13} fontWeight="bold">
           PBC 固体能带结构 &amp; 态密度联图 (E − E_F = 0 eV)
           {bandData?.band_gap_ev != null ? ` · 带隙 ${bandData.band_gap_ev.toFixed(3)} eV` : ''}
@@ -132,13 +158,22 @@ export const PbcBandDosPanel: React.FC = () => {
         {hasBand && (
           <g>
             <rect x={padL} y={padT} width={bandW} height={H - padT - padB} fill="none" stroke={fg} strokeWidth={1.2} />
-            {bands.slice(0, 60).map((b, bi) => {
-              const pts = b
-                .slice(0, kDist.length)
-                .map((ev, ki) => `${(padL + (kDist[ki] / kMax) * bandW).toFixed(1)},${yOf(ev).toFixed(1)}`)
-                .join(' ');
-              return <polyline key={bi} fill="none" stroke="#0284c7" strokeWidth={1.2} points={pts} opacity={0.85} />;
-            })}
+            <g clipPath="url(#pbc-band-clip)">
+              {bands.slice(0, 60).map((b, bi) => {
+                const pts = b
+                  .slice(0, kDist.length)
+                  .map((ev, ki) => `${(padL + (kDist[ki] / kMax) * bandW).toFixed(1)},${yOf(ev).toFixed(1)}`)
+                  .join(' ');
+                return <polyline key={`up-${bi}`} fill="none" stroke="#0284c7" strokeWidth={1.2} points={pts} opacity={0.85} />;
+              })}
+              {bandsDown.slice(0, 60).map((b, bi) => {
+                const pts = b
+                  .slice(0, kDist.length)
+                  .map((ev, ki) => `${(padL + (kDist[ki] / kMax) * bandW).toFixed(1)},${yOf(ev).toFixed(1)}`)
+                  .join(' ');
+                return <polyline key={`dn-${bi}`} fill="none" stroke="#7c3aed" strokeWidth={1.1} strokeDasharray="3 2" points={pts} opacity={0.8} />;
+              })}
+            </g>
             <text x={padL + bandW / 2} y={H - 12} textAnchor="middle" fill={sub} fontSize={10} fontWeight="bold">k-path</text>
           </g>
         )}
@@ -146,25 +181,27 @@ export const PbcBandDosPanel: React.FC = () => {
         {hasDos && (
           <g>
             <rect x={dosX0} y={padT} width={dosW} height={H - padT - padB} fill="none" stroke={fg} strokeWidth={1.2} />
-            <polyline
-              fill="none"
-              stroke="#10b981"
-              strokeWidth={1.5}
-              points={dosE
-                .map((ev, i) => `${(dosX0 + (Math.abs(dosUp[i] || 0) / dMax) * dosW * 0.92).toFixed(1)},${yOf(ev).toFixed(1)}`)
-                .join(' ')}
-            />
-            {dosDn.length === dosE.length && dosDn.some((v) => Math.abs(v) > 1e-6) && (
+            <g clipPath="url(#pbc-dos-clip)">
               <polyline
                 fill="none"
-                stroke="#7c3aed"
-                strokeWidth={1.3}
-                strokeDasharray="3 2"
+                stroke="#10b981"
+                strokeWidth={1.5}
                 points={dosE
-                  .map((ev, i) => `${(dosX0 + (Math.abs(dosDn[i] || 0) / dMax) * dosW * 0.92).toFixed(1)},${yOf(ev).toFixed(1)}`)
+                  .map((ev, i) => `${(dosX0 + (Math.abs(dosUp[i] || 0) / dMax) * dosW * 0.92).toFixed(1)},${yOf(ev).toFixed(1)}`)
                   .join(' ')}
               />
-            )}
+              {dosDn.length === dosE.length && dosDn.some((v) => Math.abs(v) > 1e-6) && (
+                <polyline
+                  fill="none"
+                  stroke="#7c3aed"
+                  strokeWidth={1.3}
+                  strokeDasharray="3 2"
+                  points={dosE
+                    .map((ev, i) => `${(dosX0 + (Math.abs(dosDn[i] || 0) / dMax) * dosW * 0.92).toFixed(1)},${yOf(ev).toFixed(1)}`)
+                    .join(' ')}
+                />
+              )}
+            </g>
             <text x={dosX0 + dosW / 2} y={H - 12} textAnchor="middle" fill={sub} fontSize={10} fontWeight="bold">DOS / PDOS</text>
           </g>
         )}

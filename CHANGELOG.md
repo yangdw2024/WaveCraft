@@ -27,6 +27,11 @@ All notable changes to **WaveCraft** are documented in this file.
   - Added **IFCT Interfragment Charge Transfer Matrix Heatmap (`Menu 18-8`)** (`POST /api/excited/ifct`) with Hirshfeld/Mulliken partition, `CT%`/`LE%` KPIs, and publication SVG heatmap export.
   - Added **Multi-Ring PAH Simultaneous Coloring** (`检测分子环` 5/6-membered cycle finder + append/remove ring overlays) and **NICS(0)/NICS(1)_zz** ready-to-submit Gaussian `.gjf` / ORCA `.inp` generator + Gaussian GIAO NMR shielding tensor parser (`utils/nics.ts`) that overlays real `NICS` values directly onto 3D rings.
   - Connected existing backend `VASP DOSCAR / EIGENVAL / CP2K .pdos` parsers to `PbcBandDosPanel.tsx` (`energies_rel_ev` aligned) for linked **Band Structure + PDOS** SVG plotting (Experimental).
+- **External Red-Team Audit Hardening & Real QC Parity**:
+  - Added `/api/upload` extension allowlist, blocked `multiwfn_path` pointing inside `work_dir_root` / `uploads/`, and eliminated `/api/download` existence oracle (`403` for all out-of-sandbox paths) while stripping ASCII control characters in `Content-Disposition`.
+  - Bounded `parse_vasp_doscar` / `parse_vasp_eigenval` with checked math and added `ISPIN=2` `bands_down` parsing; added `parse_atom_indices_expr` validation and `<= 16` fragment cap on `/api/excited/ifct`; bounded `state_index ∈ 1..=200` and rejected control chars on excited-state & PBC endpoints; added `AIM` to legacy `3.8` guard in `/api/charges/compare`.
+  - Added `TimeoutExpired` child process cleanup in `scripts/linux_bridge.py`, full molecule-switch state resets in `ExcitedStatePanel` / `AdvancedToolsWorkspace`, chordless ring validation in `detectMolecularRings`, and SVG clip/label guards in `MiniCharts` / `PbcBandDosPanel`.
+  - Fixed **CP2K 2026.2 `.pdos`** header/sum compatibility (`MO Energy[a.u.] Occupation Total s p d`) and added **ORCA 5/6 ghost-atom NICS shielding tensor** parsing (verified live on real ORCA 6.1.1 benzene `NICS(0)=-8.425`, `NICS(1)_zz=-29.230 ppm`, and real CP2K 2026.2 Si `.pdos` `E_F=6.346 eV`).
 
 ## [v4.0.36] - 2026-12-21
 

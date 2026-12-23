@@ -15,6 +15,9 @@ pub(crate) fn strip_matching_outer_quotes(s: &str) -> &str {
 }
 
 pub(crate) fn validate_multiwfn_executable(path_str: &str) -> Result<(), String> {
+    if path_str.contains('\0') || path_str.contains('\r') || path_str.contains('\n') {
+        return Err("安全拦截: multiwfn_path 包含非法控制字符".to_string());
+    }
     let clean = strip_matching_outer_quotes(path_str);
     let clean = clean.strip_prefix(r"\\?\").unwrap_or(clean);
     let path = Path::new(clean);
@@ -34,6 +37,37 @@ pub(crate) fn validate_multiwfn_executable(path_str: &str) -> Result<(), String>
         return Err(
             "安全拦截: multiwfn_path 仅允许指向 Multiwfn / Multiwfn_noGUI 可执行文件".to_string(),
         );
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_multiwfn_not_in_workdir(
+    path_str: &str,
+    work_dir_root: &str,
+) -> Result<(), String> {
+    let clean = strip_matching_outer_quotes(path_str);
+    let clean = clean.strip_prefix(r"\\?\").unwrap_or(clean);
+    let target_canon = fs::canonicalize(clean).unwrap_or_else(|_| PathBuf::from(clean));
+    if let Ok(work_canon) = fs::canonicalize(work_dir_root) {
+        if target_canon.starts_with(&work_canon) {
+            return Err(
+                "安全拦截: 禁止将 multiwfn_path 指向 WaveCraft 工作/上传目录内的文件".to_string(),
+            );
+        }
+    }
+    for comp in target_canon.components() {
+        if let Component::Normal(seg) = comp {
+            if seg.to_string_lossy().eq_ignore_ascii_case("uploads")
+                && target_canon
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .contains("workspace_runs")
+            {
+                return Err(
+                    "安全拦截: 禁止将 multiwfn_path 指向用户上传目录内的可执行文件".to_string(),
+                );
+            }
+        }
     }
     Ok(())
 }
@@ -113,14 +147,35 @@ pub(crate) fn verify_download_within_workdir(
     }
     let root_canon = fs::canonicalize(work_dir_root).map_err(|_| StatusCode::FORBIDDEN)?;
     let target = PathBuf::from(requested_path);
-    if !target.exists() || !target.is_file() {
-        return Err(StatusCode::NOT_FOUND);
-    }
-    let target_canon = fs::canonicalize(&target).map_err(|_| StatusCode::FORBIDDEN)?;
-    if !target_canon.starts_with(&root_canon) {
+    if target
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
         return Err(StatusCode::FORBIDDEN);
     }
-    Ok(target_canon)
+    // Check boundary BEFORE disclosing existence so paths outside work_dir_root
+    // always return 403 Forbidden (never a 403 vs 404 existence oracle).
+    if let Ok(target_canon) = fs::canonicalize(&target) {
+        if !target_canon.starts_with(&root_canon) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        if !target_canon.is_file() {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        return Ok(target_canon);
+    }
+    // Target does not exist; walk ancestors to verify whether it even lies under root_canon.
+    let mut ancestor = target.parent();
+    while let Some(dir) = ancestor {
+        if let Ok(dir_canon) = fs::canonicalize(dir) {
+            if !dir_canon.starts_with(&root_canon) {
+                return Err(StatusCode::FORBIDDEN);
+            }
+            return Err(StatusCode::NOT_FOUND);
+        }
+        ancestor = dir.parent();
+    }
+    Err(StatusCode::FORBIDDEN)
 }
 
 pub(crate) fn sanitize_report_filename(raw: &str) -> Result<String, String> {
