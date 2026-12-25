@@ -75,7 +75,7 @@ fn parse_symop_row(expr: &str) -> Result<SymOpRow, String> {
         if rest.is_empty() {
             continue;
         }
-        if let Some(axis) = rest.chars().last().filter(|c| matches!(c, 'x' | 'y' | 'z')) {
+        if let Some(axis) = rest.chars().last().filter(|c| matches!(c, 'x'..='z')) {
             let coef_str = rest[..rest.len() - 1].trim_end_matches('*');
             let coef = if coef_str.is_empty() {
                 1.0
