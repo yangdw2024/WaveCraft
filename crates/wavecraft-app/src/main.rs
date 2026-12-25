@@ -2,9 +2,10 @@ mod dialogs;
 mod security;
 mod routes;
 use routes::advanced::{
-    aim_handler, aromaticity_handler, cdft_handler, electron_hole_handler, esp_surface_handler,
-    execute_raw_handler, export_handler, fragment_multipole_handler, fuzzy_handler, ifct_handler,
-    line_handler, multipole_handler, nto_handler, planarity_handler,
+    aim_handler, aromaticity_handler, cdft_handler, electron_hole_handler,
+    energy_profile_extract_handler, esp_surface_handler, execute_raw_handler, export_handler,
+    fragment_multipole_handler, fuzzy_handler, ifct_handler, line_handler, multipole_handler,
+    nto_handler, planarity_handler, transfer_integral_handler,
 };
 #[cfg(test)]
 use routes::advanced::parse_atom_indices_expr;
@@ -739,6 +740,8 @@ async fn main() {
         .route("/excited/hole-electron", post(electron_hole_handler))
         .route("/excited/nto", post(nto_handler))
         .route("/excited/ifct", post(ifct_handler))
+        .route("/coupling/transfer-integral", post(transfer_integral_handler))
+        .route("/energy-profile/extract", post(energy_profile_extract_handler))
         .route("/line", post(line_handler))
         .route("/fuzzy", post(fuzzy_handler))
         .route("/cdft", post(cdft_handler))
@@ -814,6 +817,11 @@ async fn main() {
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(l) => l,
         Err(e) => {
+            if !no_open && probe_existing_wavecraft(&url).await {
+                info!("检测到 WaveCraft 已在 {url} 运行，正在直接打开浏览器窗口...");
+                launch_desktop_browser(&url);
+                return;
+            }
             eprintln!(
                 "WaveCraft 启动失败：无法绑定 {url}（{e}）。若端口已被占用，请使用 --port 指定其他端口。"
             );
@@ -832,6 +840,25 @@ async fn main() {
     if let Err(e) = axum::serve(listener, app).await {
         eprintln!("WaveCraft HTTP 服务运行异常：{e}");
         std::process::exit(1);
+    }
+}
+
+async fn probe_existing_wavecraft(base_url: &str) -> bool {
+    let client = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(1200))
+        .no_proxy()
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+    let health_url = format!("{base_url}/api/health");
+    match client.get(&health_url).send().await {
+        Ok(resp) if resp.status().is_success() => {
+            let body = resp.text().await.unwrap_or_default();
+            body.contains("\"status\"") || body.contains("\"version\"")
+        }
+        _ => false,
     }
 }
 

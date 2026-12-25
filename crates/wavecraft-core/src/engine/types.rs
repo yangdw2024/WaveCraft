@@ -63,6 +63,8 @@ fn format_family_for(ext: &str) -> &'static str {
         "wfn" => "Gaussian WFN 波函数 (.wfn)",
         "wfx" => "Extended Wavefunction 波函数 (.wfx)",
         "mwfn" => "Multiwfn 原生波函数 (.mwfn)",
+        "bmwfn" => "Multiwfn 二进制波函数 (.bmwfn, 2026.12.24+)",
+        "mokp" => "CP2K 全 k 点周期性波函数 (.mokp, 2026.12.24+)",
         "molden" => "Molden 波函数 (.molden / .molden.input)",
         "gbw" => "ORCA 波函数 (.gbw)",
         "chk" => "Gaussian 检查点 (.chk)",
@@ -89,7 +91,7 @@ pub fn build_format_capabilities(
     atoms: &[Atom3D],
     markers: &FormatMarkers,
 ) -> FormatCapabilities {
-    let wavefunction_exts = ["fch", "fchk", "wfn", "wfx", "mwfn", "molden"];
+    let wavefunction_exts = ["fch", "fchk", "wfn", "wfx", "mwfn", "bmwfn", "mokp", "molden"];
     let has_geometry = !atoms.is_empty() || summary.num_atoms.unwrap_or(0) > 0;
     let has_energy = summary.total_energy_hartree.is_some();
     let has_orbital_energies = !orbitals.is_empty();
@@ -221,21 +223,53 @@ pub struct MultiwfnVersionInfo {
 }
 
 impl MultiwfnVersionInfo {
-    /// Returns true when the detected Multiwfn version is `2026.12` or newer
-    /// (supporting Menu 7 -> 27 HLY, 28 MMFF94, 29 AM1-BCC, 30 ABCG2).
-    pub fn supports_2026_12_charges(&self) -> bool {
-        let Some(ver) = self.version.as_deref() else {
-            return false;
-        };
-        let parts: Vec<&str> = ver.trim().split('.').collect();
-        if parts.len() >= 2 {
-            if let (Ok(year), Ok(month)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) {
-                if year >= 2026 {
-                    return (year, month) >= (2026, 12);
+    /// Parse `YYYY.MM.DD` style Multiwfn version (2026.12+) into `(year, month, day)`.
+    pub fn parsed_ymd(&self) -> Option<(u32, u32, u32)> {
+        let ver = self.version.as_deref()?.trim();
+        let parts: Vec<&str> = ver.split('.').collect();
+        if parts.len() >= 3 {
+            if let (Ok(y), Ok(m), Ok(d)) = (
+                parts[0].parse::<u32>(),
+                parts[1].parse::<u32>(),
+                parts[2].parse::<u32>(),
+            ) {
+                if y >= 2026 {
+                    return Some((y, m, d));
+                }
+            }
+        } else if parts.len() == 2 {
+            if let (Ok(y), Ok(m)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) {
+                if y >= 2026 {
+                    return Some((y, m, 1));
                 }
             }
         }
-        false
+        None
+    }
+
+    /// Returns true when the detected Multiwfn version is at least `(year, month, day)`.
+    pub fn supports_version_at_least(&self, min_year: u32, min_month: u32, min_day: u32) -> bool {
+        self.parsed_ymd()
+            .map(|ymd| ymd >= (min_year, min_month, min_day))
+            .unwrap_or(false)
+    }
+
+    /// Returns true when the detected Multiwfn version is `2026.12` or newer
+    /// (supporting Menu 7 -> 27 HLY, 28 MMFF94, 29 AM1-BCC, 30 ABCG2, 14 AIM).
+    pub fn supports_2026_12_charges(&self) -> bool {
+        self.supports_version_at_least(2026, 12, 1)
+    }
+
+    /// Returns true when the detected Multiwfn version is `2026.12.21` or newer
+    /// (supporting Menu 300 -> 12 POD2L / DIPRO charge transfer integral).
+    pub fn supports_2026_12_21_coupling(&self) -> bool {
+        self.supports_version_at_least(2026, 12, 21)
+    }
+
+    /// Returns true when the detected Multiwfn version is `2026.12.24` or newer
+    /// (supporting `.bmwfn` / `.mokp` formats and Menu 300 -> 13 explicit solvation clusters).
+    pub fn supports_2026_12_24_features(&self) -> bool {
+        self.supports_version_at_least(2026, 12, 24)
     }
 
     pub fn display_label(&self) -> String {

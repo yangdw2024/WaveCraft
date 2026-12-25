@@ -279,6 +279,8 @@ pub(crate) async fn upload_handler(
                 | "wfn"
                 | "wfx"
                 | "mwfn"
+                | "bmwfn"
+                | "mokp"
                 | "molden"
                 | "gbw"
                 | "chk"

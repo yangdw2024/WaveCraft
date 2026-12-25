@@ -2,6 +2,21 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.0.42] - 2026-12-25
+
+- **Multiwfn `2026.12.24` Full Ecosystem Sync**:
+  - Updated official Multiwfn manual PDF links across backend, in-app `ManualDrawer`, and `docs/manual.html` to `Multiwfn_manual_2026.12.24.pdf`.
+  - Added `.bmwfn` (binary mwfn, including `Menu 100-2-40` export with version gate) and `.mokp` (CP2K 2026.2+ multi-k-point wavefunction) support to upload allowlist, format capability matrix, and `CommandGenerator`.
+  - Expanded `menu_catalog.rs` with Multiwfn `2026.12.16–2026.12.24` functions (`6-39` IRREP/purity, `21-5` Mayer CECA, `100-40` `.bmwfn`, `200-17` 2e repulsion integrals, `300-10` FF opt/freq, `300-11` Dyson orbital, `300-12` POD2L/DIPRO coupling, `300-13` explicit solvation clusters) and added `supports_version_at_least(y, m, d)` version gating.
+- **POD2L / DIPRO Electronic Coupling Panel (`Menu 300-12`, Multiwfn `2026.12.21+`)**:
+  - Added `POST /api/coupling/transfer-integral` (`wavecraft-core/src/parser/coupling.rs`) with version gating, basis-function format check, fragment overlap/range guards, Hole & Electron `|J_eff|` / `S_12` / `Delta_e` / near-degenerate `J_RSS` parsing, and pairwise frontier `|J_eff|` matrix parsing.
+  - Added `ElectronicCouplingPanel.tsx` in Advanced Quantum Tools with topological auto-split, KPI cards, interactive publication SVG coupling matrix heatmap (Viridis/Plasma/Blues), and multi-format table export.
+- **Reaction & Excited-State Energy Profile Workshop + Origin Export**:
+  - Added `POST /api/energy-profile/extract` (`wavecraft-core/src/parser/energy_profile.rs`) to batch-extract Gaussian/ORCA SCF `E`, `ZPE`, `H`, `G`, TS imaginary frequencies, and TD-DFT `S1`/`T1` excited-state energies (with UTF-16LE/GBK decoding and path-traversal guards).
+  - Added `EnergyProfilePanel.tsx` supporting multi-pathway / multi-electronic-state diagrams, `FloatingPlotCard` interactive styling (`ACS Bold` / `Nature Clean` / `Transparent` / `Dark`, dashed/solid/bezier connectors, Y-axis reverse), SVG / 3× PNG export, and one-click Origin-compatible `plot.txt` + `scatter.txt` export per pathway.
+- **Ecosystem Design & Engineering Playbook**:
+  - Added `docs/ECOSYSTEM_DESIGN_AND_ENGINEERING_PLAYBOOK.md` summarizing transferable UI/UX, 2D/3D publication graphics, cross-platform, security, and release standards.
+
 ## [v4.0.41] - 2026-12-23
 
 - **Intel macOS (`macos-x86_64`) Full Prebuilt Support**:

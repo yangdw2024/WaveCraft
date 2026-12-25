@@ -181,7 +181,7 @@ export const ManualDrawer: React.FC<{
 
   const manualPdf =
     info?.official_links.manual_pdf ||
-    'http://sobereva.com/multiwfn/misc/Multiwfn_manual_2026.12.11.pdf';
+    'http://sobereva.com/multiwfn/misc/Multiwfn_manual_2026.12.24.pdf';
   const manualPage = info?.official_links.manual_page || 'http://sobereva.com/multiwfn/manual/';
   const downloadPage = info?.official_links.download || 'http://sobereva.com/multiwfn/download.html';
   const onlineManual = info?.wavecraft_manual_online || 'https://yangdw2024.github.io/WaveCraft/manual.html';

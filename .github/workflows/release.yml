@@ -54,13 +54,13 @@ jobs:
             label: linux-x86_64
             ext: .tar.gz
             bin: wavecraft-app
-          - os: macos-15
+          - os: macos-latest
             target: aarch64-apple-darwin
             label: macos-arm64
             ext: .tar.gz
             bin: wavecraft-app
             cross: "false"
-          - os: macos-15
+          - os: macos-latest
             target: x86_64-apple-darwin
             label: macos-x86_64
             ext: .tar.gz
@@ -124,6 +124,38 @@ jobs:
               p = pathlib.Path(doc)
               if p.is_file():
                   shutil.copy2(p, stage_dir / doc)
+
+          # Add zero-friction double-click launcher scripts for portable bundles
+          if os.environ["EXT"] == ".zip":
+              bat = stage_dir / "WaveCraft.bat"
+              bat.write_text(
+                  "@echo off\r\n"
+                  "chcp 65001 >nul\r\n"
+                  "title WaveCraft Quantum Chemistry Workbench\r\n"
+                  "cd /d \"%~dp0\"\r\n"
+                  "echo [WaveCraft] Starting local server and opening browser...\r\n"
+                  "\"%~dp0wavecraft-app.exe\" %*\r\n"
+                  "if errorlevel 1 (\r\n"
+                  "  echo.\r\n"
+                  "  echo [WaveCraft] Exited with an error. Press any key to close.\r\n"
+                  "  pause >nul\r\n"
+                  ")\r\n",
+                  encoding="utf-8",
+              )
+          else:
+              sh = stage_dir / "start_wavecraft.sh"
+              sh.write_text(
+                  "#!/usr/bin/env bash\n"
+                  "set -euo pipefail\n"
+                  "SCRIPT_DIR=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\n"
+                  "cd \"$SCRIPT_DIR\"\n"
+                  "if [[ \"$(uname -s)\" == \"Darwin\" ]]; then\n"
+                  "  xattr -d com.apple.quarantine \"$SCRIPT_DIR/wavecraft-app\" 2>/dev/null || true\n"
+                  "fi\n"
+                  "exec \"$SCRIPT_DIR/wavecraft-app\" \"$@\"\n",
+                  encoding="utf-8",
+              )
+              os.chmod(sh, 0o755)
 
           archive_path = dist_dir / f"{stage_name}{os.environ['EXT']}"
           if os.environ["EXT"] == ".zip":

@@ -64,6 +64,8 @@ import { FuzzyDiHeatmap } from '../components/FuzzyDiHeatmap';
 import { AimBcpScatterChart, CdftBarChart, MultiMolMetricBarChart, type ComparisonBarItem } from '../components/MiniCharts';
 import { ExcitedStatePanel } from '../components/ExcitedStatePanel';
 import { PbcBandDosPanel } from '../components/PbcBandDosPanel';
+import { ElectronicCouplingPanel } from '../components/ElectronicCouplingPanel';
+import { EnergyProfilePanel } from '../components/EnergyProfilePanel';
 import {
   buildGaussianNicsGjf,
   buildOrcaNicsInp,
@@ -1686,6 +1688,7 @@ echo "All molecules completed."
                   <option value="wfx">WFX 扩展波函数 (.wfx)</option>
                   <option value="molden">Molden 格式 (.molden)</option>
                   <option value="mwfn">Multiwfn 现代波函数 (.mwfn)</option>
+                <option value="bmwfn">Multiwfn 二进制波函数 (.bmwfn, 2026.12.24+)</option>
                   <option value="fch">Gaussian FCHK (.fch)</option>
                 </select>
                 <button
@@ -2583,6 +2586,28 @@ echo "All molecules completed."
 
       {/* P2: Excited-State Electron-Hole (Menu 18-1) & NTO (Menu 18-6) */}
       <ExcitedStatePanel inspection={inspection} />
+
+      {/* Multiwfn 2026.12.21+: POD2L / DIPRO Electronic Coupling (Menu 300-12) */}
+      <ResizablePanel
+        storageKey="adv_coupling_panel"
+        defaultHeight={560}
+        minHeight={320}
+        className="glass-panel rounded-2xl p-4"
+        bodyClassName="overflow-y-auto pr-1"
+      >
+        <ElectronicCouplingPanel inspection={inspection} onStdout={(s) => setStdout(s)} />
+      </ResizablePanel>
+
+      {/* Reaction & Excited-State Energy Profile + Origin plot.txt / scatter.txt Export */}
+      <ResizablePanel
+        storageKey="adv_energy_profile_panel"
+        defaultHeight={680}
+        minHeight={360}
+        className="glass-panel rounded-2xl p-4"
+        bodyClassName="overflow-y-auto pr-1"
+      >
+        <EnergyProfilePanel />
+      </ResizablePanel>
 
       {/* P2: PBC Band Structure + PDOS Linked Chart (Experimental) */}
       <PbcBandDosPanel />

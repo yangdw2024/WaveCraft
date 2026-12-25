@@ -211,6 +211,7 @@ pub fn build_full_menu_catalog() -> Vec<MenuCategory> {
                 fn_item("6", "2", "列出所有基函数", "显示基函数壳层与原子归属", "text", vec![], vec!["6", "2", "-1", "q"]),
                 fn_item("6", "3", "列出所有分子轨道", "输出全部轨道能量、占据数与自旋", "text", vec![], vec!["6", "3", "-1", "q"]),
                 fn_item("6", "4", "查看指定轨道详细信息", "输出特定分子轨道的主成分分布", "text", vec![param_orbital()], vec!["6", "4", "{orbital}", "-1", "q"]),
+                fn_item("6", "39", "轨道/电子态不可约表示 IRREP [2026.12.16+]", "判定轨道与电子态不可约表示并报告纯度（需 Multiwfn 2026.12.16+）", "text", vec![], vec!["6", "39", "0", "-1", "q"]),
             ],
         },
         MenuCategory {
@@ -396,6 +397,7 @@ pub fn build_full_menu_catalog() -> Vec<MenuCategory> {
             items: vec![
                 fn_item("21", "1", "EDA-FF 分子力场能量分解", "计算片段间静电与范德华相互作用能", "text", vec![], vec!["21", "1", "0", "0", "q"]),
                 fn_item("21", "4", "原子色散能量贡献分析", "查看 DFT-D3(BJ) 原子色散贡献菜单与 dftd3 配置说明", "text", vec![], vec!["21", "4", "0", "0", "q"]),
+                fn_item("21", "5", "Mayer 能量分解 CECA [2026.12.20+]", "Hilbert 空间划分的原子内能与原子间相互作用物理分量（需 Multiwfn 2026.12.20+）", "text", vec![], vec!["21", "5", "0", "0", "q"]),
             ],
         },
         MenuCategory {
@@ -460,6 +462,7 @@ pub fn build_full_menu_catalog() -> Vec<MenuCategory> {
                 fn_item("100", "2", "导出为 PDB 结构文件", "生成蛋白质数据库标准 PDB 文件", "export", vec![], vec!["100", "2", "1", "wavecraft_export.pdb", "0", "0", "q"]),
                 fn_item("100", "3", "导出为 WFN 波函数文件", "转换为 AIMALL/TopMod 通用 WFN 格式", "export", vec![], vec!["100", "2", "5", "wavecraft_export.wfn", "0", "0", "q"]),
                 fn_item("100", "4", "导出为 MWFN 现代格式", "导出 Multiwfn 专属高效文本波函数格式", "export", vec![], vec!["100", "2", "32", "wavecraft_export.mwfn", "0", "0", "q"]),
+                fn_item("100", "40", "导出为 BMWFN 二进制波函数 [2026.12.24+]", "导出紧凑高速二进制 .bmwfn 波函数（需 Multiwfn 2026.12.24+）", "export", vec![], vec!["100", "2", "40", "wavecraft_export.bmwfn", "0", "0", "q"]),
                 fn_item("100", "5", "计算分子 vdW 体积", "调用 Monte Carlo / 网格法估算 vdW 体积", "text", vec![], vec!["100", "3", "7,0.001,1.7", "0,0,0", "0", "q"]),
                 fn_item("100", "9", "计算原子连通性与配位数", "输出每个原子的有效配位数", "text", vec![param_text("threshold", "连通性输出阈值", "0.1", "打印原子连通性指标的阈值（默认 0.1）")], vec!["100", "9", "{threshold}", "n", "0", "q"]),
             ],
@@ -473,6 +476,7 @@ pub fn build_full_menu_catalog() -> Vec<MenuCategory> {
                 fn_item("200", "1", "计算核心-价层分叉指数 (CVB)", "定量表征氢键强弱的 ELF 分叉指标", "text", vec![param_text("atoms", "D-H...A 原子序号", "1,2,3", "给体-氢-受体原子序号 (如 1,2,3)")], vec!["200", "1", "{atoms}", "0", "q"]),
                 fn_item("200", "9", "计算平均键长与平均配位数", "统计分子骨架平均成键参数", "text", vec![param_text("elements", "目标元素对", "C,H", "统计平均键长的两个元素符号（如 C,H 或 C,Cl）"), param_text("cutoff", "距离阈值 (Å)", "2.0", "成键判定距离上限（Angstrom）")], vec!["200", "9", "{elements}", "{cutoff}", "n", "0", "q"]),
                 fn_item("200", "11", "计算实空间函数质心、矩与回转半径", "量化电子云空间扩展尺度", "text", vec![], vec!["200", "11", "1", "0", "0", "q"]),
+                fn_item("200", "17", "双电子排斥积分 (库仑/交换) [2026.12.21+]", "计算轨道间库仑与交换双电子排斥积分（需 Multiwfn 2026.12.21+）", "text", vec![], vec!["200", "17", "0", "0", "q"]),
                 fn_item("200", "18", "计算键长交替/键级交替 (BLA/BOA)", "共轭体系电子离域核心几何指标", "text", vec![param_text("chain_atoms", "共轭链原子", "1-6", "共轭路径上的原子范围或列表"), param_text("end_atoms", "首尾原子对", "1,1", "路径两端原子序号（闭环如苯环填首原子两次 1,1）")], vec!["200", "18", "{chain_atoms}", "{end_atoms}", "n", "0", "q"]),
             ],
         },
@@ -482,8 +486,12 @@ pub fn build_full_menu_catalog() -> Vec<MenuCategory> {
             description: "电偶极/四极/八极矩与 <r²>、费米能级、STM 模拟与自由体积".into(),
             icon: "Cpu".into(),
             items: vec![
-                fn_item("300", "5", "计算电偶极/多极矩与电子空间范围 <r²>", "精确输出总偶极矩(Debye)、四极矩与 <R^2>", "multipole", vec![], vec!["300", "5", "0", "q"]),
+                fn_item("300", "5", "计算电偶极/多极矩与电子空间范围 <r²>", "精确输出总偶极矩(Debye)、四极矩、八极矩与球谐十六极矩及 <R^2>", "multipole", vec![], vec!["300", "5", "0", "q"]),
                 fn_item("300", "9", "确定体系费米能级", "输出体系 HOMO/LUMO 中点费米能级", "text", vec![], vec!["300", "9", "", "q", "0", "q"]),
+                fn_item("300", "10", "力场几何优化与频率 (UFF/MMFF94/GAFF2) [2026.12.22+]", "孤立或周期性体系快速力场优化与简正频率（需 Multiwfn 2026.12.22+）", "text", vec![], vec!["300", "10", "0", "0", "q"]),
+                fn_item("300", "11", "Dyson 轨道生成 [2026.12.20+]", "从两份同构型同基组 HF/DFT 波函数生成 Dyson 轨道（需 Multiwfn 2026.12.20+）", "text", vec![], vec!["300", "11", "0", "0", "q"]),
+                fn_item("300", "12", "片段电荷转移积分 / 电子耦合 (POD2L/DIPRO) [2026.12.21+]", "DFT 水平计算片段间电子耦合 V_DA，支持简并/非简并（需 Multiwfn 2026.12.21+）", "text", vec![], vec!["300", "12", "0", "0", "q"]),
+                fn_item("300", "13", "显式溶剂化团簇构建 [2026.12.24+]", "NPT MD + 优化按相互作用强度构建溶质+溶剂团簇（需 Multiwfn 2026.12.24+）", "text", vec![], vec!["300", "13", "0", "0", "q"]),
             ],
         },
     ]

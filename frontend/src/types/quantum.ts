@@ -709,3 +709,62 @@ export interface BatchJobRecord {
     custom_stdout_tail?: string | null;
   })[];
 }
+
+export interface TransferIntegralPair {
+  channel: string;
+  orbitals_label: string;
+  raw_e1_ev?: number | null;
+  raw_e2_ev?: number | null;
+  raw_j12_mev?: number | null;
+  raw_s12?: number | null;
+  eff_e1_ev?: number | null;
+  eff_e2_ev?: number | null;
+  delta_e_mev?: number | null;
+  delta_e_ev?: number | null;
+  j_eff_signed_mev?: number | null;
+  j_eff_abs_mev?: number | null;
+  j_eff_abs_ev?: number | null;
+  j_eff_abs_au?: number | null;
+  near_degenerate_note?: string | null;
+  state_avg_12_mev?: number | null;
+  state_avg_21_mev?: number | null;
+  j_rss_mev?: number | null;
+}
+
+export interface CouplingMatrix {
+  row_labels: string[];
+  col_labels: string[];
+  values_mev: number[][];
+}
+
+export interface TransferIntegralResult {
+  method: string;
+  spin_type: string;
+  frag1_expr: string;
+  frag2_expr: string;
+  hole?: TransferIntegralPair | null;
+  electron?: TransferIntegralPair | null;
+  matrix?: CouplingMatrix | null;
+}
+
+export interface ExtractedExcitedState {
+  state_index: number;
+  spin_label: string;
+  excitation_ev: number;
+  total_energy_ha?: number | null;
+  oscillator_strength?: number | null;
+}
+
+export interface EnergyProfileExtractedPoint {
+  label: string;
+  file_path: string;
+  software: string;
+  electronic_energy_ha?: number | null;
+  zpe_corrected_ha?: number | null;
+  enthalpy_ha?: number | null;
+  gibbs_free_energy_ha?: number | null;
+  imaginary_freq_count: number;
+  lowest_freq_cm1?: number | null;
+  is_ts: boolean;
+  excited_states: ExtractedExcitedState[];
+}

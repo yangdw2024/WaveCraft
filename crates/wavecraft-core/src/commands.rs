@@ -358,7 +358,18 @@ impl CommandGenerator {
             .unwrap_or("");
         matches!(
             ext,
-            "fch" | "fchk" | "wfn" | "wfx" | "mwfn" | "molden" | "gbw" | "chk" | "47" | "gms"
+            "fch"
+                | "fchk"
+                | "wfn"
+                | "wfx"
+                | "mwfn"
+                | "bmwfn"
+                | "mokp"
+                | "molden"
+                | "gbw"
+                | "chk"
+                | "47"
+                | "gms"
         )
     }
 
@@ -743,17 +754,22 @@ impl CommandGenerator {
             "fch" | "fchk" => ("7", "fch"),
             "47" => ("8", "47"),
             "mwfn" => ("32", "mwfn"),
+            "bmwfn" => ("40", "bmwfn"),
             other => return Err(format!("不支持导出格式: {other}")),
         };
         let filename = format!("wavecraft_export.{ext}");
-        let cmds = vec![
+        let mut cmds = vec![
             "100".into(),
             "2".into(),
             fmt_num.into(),
             filename.clone(),
-            "0".into(),
-            "q".into(),
         ];
+        if ext == "bmwfn" {
+            // Multiwfn 2026.12.24+ asks: 0=wavefunction only, 1=+density matrix, 2=+overlap matrix
+            cmds.push("0".into());
+        }
+        cmds.push("0".into());
+        cmds.push("q".into());
         Ok((cmds, filename))
     }
 
@@ -837,6 +853,55 @@ impl CommandGenerator {
         cmds.push("0".into());
         cmds.push("q".into());
         cmds
+    }
+
+    /// Generate Multiwfn `2026.12.21+` Menu 300 -> 12 commands for fragment charge transfer
+    /// integral (electronic coupling) via POD2L (single file) or DIPRO (requires frag1/frag2 files).
+    pub fn transfer_integral_commands(
+        method: &str,
+        frag1: &str,
+        frag2: &str,
+        frag1_file: Option<&str>,
+        frag2_file: Option<&str>,
+        frontier_span: usize,
+    ) -> Result<Vec<String>, String> {
+        let f1 = frag1.trim();
+        let f2 = frag2.trim();
+        if f1.is_empty() || f2.is_empty() {
+            return Err("片段 1 与片段 2 原子范围均不能为空".to_string());
+        }
+        let span = frontier_span.clamp(1, 4);
+        let is_dipro = method.trim().eq_ignore_ascii_case("dipro");
+        let mut cmds = vec![
+            "300".into(),
+            "12".into(),
+            "2".into(),
+            f1.to_string(),
+            f2.to_string(),
+        ];
+        if is_dipro {
+            let p1 = frag1_file
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "DIPRO 方法必须提供片段 1 波函数文件路径".to_string())?;
+            let p2 = frag2_file
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "DIPRO 方法必须提供片段 2 波函数文件路径".to_string())?;
+            cmds.push("2".into());
+            cmds.push(p1.to_string());
+            cmds.push(p2.to_string());
+        } else {
+            cmds.push("1".into()); // POD2L (single-file recommended)
+        }
+        // Print pairwise frontier |J_eff| matrix (H-span .. L+span)
+        cmds.push("2".into());
+        cmds.push(span.to_string());
+        // Clean exit from post-processing -> Menu 300 -> Main menu -> quit
+        cmds.push("0".into());
+        cmds.push("0".into());
+        cmds.push("q".into());
+        Ok(cmds)
     }
 }
 

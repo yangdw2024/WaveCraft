@@ -5,10 +5,11 @@ use std::path::Path;
 use wavecraft_core::commands::CommandGenerator;
 use wavecraft_core::engine::MultiwfnEngine;
 use wavecraft_core::parser::{
-    parse_aim_paths, parse_aromaticity, parse_bond_orders, parse_cdft_fukui, parse_charges,
-    parse_critical_points, parse_electron_hole_metrics, parse_esp_surface,
-    parse_fuzzy_fragment_multipole, parse_fuzzy_lidi, parse_ifct_result, parse_line_txt,
-    parse_mpp_planarity, parse_multipole, parse_nto_eigenvalues,
+    extract_energy_profile_point, parse_aim_paths, parse_aromaticity, parse_bond_orders,
+    parse_cdft_fukui, parse_charges, parse_critical_points, parse_electron_hole_metrics,
+    parse_esp_surface, parse_fuzzy_fragment_multipole, parse_fuzzy_lidi, parse_ifct_result,
+    parse_line_txt, parse_mpp_planarity, parse_multipole, parse_nto_eigenvalues,
+    parse_transfer_integral,
 };
 
 use crate::state::{err_resp, resolve_multiwfn_timeout, ApiError, AppState};
@@ -144,6 +145,18 @@ pub(crate) async fn export_handler(
     State(state): State<AppState>,
     Json(req): Json<ExportReq>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    if req.format.trim().eq_ignore_ascii_case("bmwfn") {
+        let ver = state.engine.probe_multiwfn_version().await;
+        if !ver.supports_2026_12_24_features() {
+            return Err(err_resp(
+                StatusCode::BAD_REQUEST,
+                format!(
+                    "导出 .bmwfn 二进制波函数需要 Multiwfn 2026.12.24 及以上版本（当前检测到 {}）",
+                    ver.display_label()
+                ),
+            ));
+        }
+    }
     let (cmds, filename) = CommandGenerator::export_commands(&req.format)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
     let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
@@ -1005,5 +1018,244 @@ pub(crate) async fn ifct_handler(
         "ifct": ifct,
         "duration_ms": res.duration_ms,
         "stdout": res.stdout,
+    })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct TransferIntegralReq {
+    file_path: String,
+    method: Option<String>,
+    frag1: String,
+    frag2: String,
+    frag1_file: Option<String>,
+    frag2_file: Option<String>,
+    frontier_span: Option<usize>,
+    timeout_secs: Option<u64>,
+}
+
+fn has_basis_function_format(path: &str) -> bool {
+    let lower = path.trim().to_ascii_lowercase();
+    if lower.ends_with(".molden.input") {
+        return true;
+    }
+    let ext = Path::new(&lower)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("");
+    matches!(ext, "fch" | "fchk" | "molden" | "mwfn" | "bmwfn" | "47" | "gms")
+}
+
+pub(crate) async fn transfer_integral_handler(
+    State(state): State<AppState>,
+    Json(req): Json<TransferIntegralReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    if req.file_path.contains('\0') || req.file_path.contains('\r') || req.file_path.contains('\n') {
+        return Err(err_resp(StatusCode::BAD_REQUEST, "文件路径包含非法控制字符"));
+    }
+    let ver = state.engine.probe_multiwfn_version().await;
+    if !ver.supports_2026_12_21_coupling() {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "片段电荷转移积分 / 电子耦合 (POD2L / DIPRO, Menu 300→12) 需要 Multiwfn 2026.12.21 及以上版本；当前检测到 {}，请在引擎设置中切换至 Multiwfn 2026.12.24+",
+                ver.display_label()
+            ),
+        ));
+    }
+
+    require_wavefunction_file(&req.file_path, "电子耦合 / 电荷转移积分 (Menu 300-12)")?;
+    if !has_basis_function_format(&req.file_path) {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "POD2L / DIPRO 电子耦合需要包含完整基组信息的波函数文件（.fchk / .fch / .molden / .mwfn / .bmwfn）；.wfn/.wfx 仅含原函数，请改用 .fchk 或 .molden.input",
+        ));
+    }
+
+    let method = req
+        .method
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("POD2L")
+        .to_uppercase();
+    if !matches!(method.as_str(), "POD2L" | "DIPRO") {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            format!("不支持的电子耦合方法: {method}，仅支持 POD2L 或 DIPRO"),
+        ));
+    }
+
+    let inspection = state
+        .engine
+        .inspect_molecule(&req.file_path)
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("无法解析分子原子数: {e}")))?;
+    let max_atoms = inspection.atoms.len();
+    let idx1 = parse_atom_indices_expr(req.frag1.trim(), max_atoms)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("片段 1 范围无效: {e}")))?;
+    let idx2 = parse_atom_indices_expr(req.frag2.trim(), max_atoms)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("片段 2 范围无效: {e}")))?;
+    if idx1.iter().any(|a| idx2.contains(a)) {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "片段 1 与片段 2 存在重叠原子，请确保两个片段互斥",
+        ));
+    }
+
+    let clean_f1_file = req.frag1_file.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let clean_f2_file = req.frag2_file.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if method == "DIPRO" {
+        for (label, p_opt) in [("片段 1", clean_f1_file), ("片段 2", clean_f2_file)] {
+            let p = p_opt.ok_or_else(|| {
+                err_resp(
+                    StatusCode::BAD_REQUEST,
+                    format!("DIPRO 方法需要提供{label}波函数文件路径 (.fch/.fchk/.molden/.mwfn)"),
+                )
+            })?;
+            if p.contains('\0') || p.contains('\r') || p.contains('\n') {
+                return Err(err_resp(
+                    StatusCode::BAD_REQUEST,
+                    format!("{label}文件路径包含非法控制字符"),
+                ));
+            }
+            require_wavefunction_file(p, "DIPRO 片段波函数")?;
+            if !has_basis_function_format(p) {
+                return Err(err_resp(
+                    StatusCode::BAD_REQUEST,
+                    format!("{label}文件缺少基组信息，DIPRO 需要 .fchk/.fch/.molden/.mwfn"),
+                ));
+            }
+        }
+    }
+
+    let frontier_span = req.frontier_span.unwrap_or(2).clamp(1, 4);
+    let cmds = CommandGenerator::transfer_integral_commands(
+        &method,
+        req.frag1.trim(),
+        req.frag2.trim(),
+        clean_f1_file,
+        clean_f2_file,
+        frontier_span,
+    )
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+
+    let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let res = state
+        .engine
+        .run_multiwfn(
+            &req.file_path,
+            &cmds,
+            &format!("电子耦合 {method} (Menu 300-12)"),
+            timeout_secs,
+        )
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    let coupling = parse_transfer_integral(&res.stdout, &method, req.frag1.trim(), req.frag2.trim());
+
+    let mut csv = String::from("channel,orbitals,e1_eff_ev,e2_eff_ev,delta_e_mev,s12,j_eff_signed_mev,j_eff_abs_mev,j_eff_abs_ev,j_rss_mev\n");
+    for pair in [coupling.hole.as_ref(), coupling.electron.as_ref()].into_iter().flatten() {
+        csv.push_str(&format!(
+            "{},\"{}\",{},{},{},{},{},{},{},{}\n",
+            pair.channel,
+            pair.orbitals_label.replace('"', "'"),
+            pair.eff_e1_ev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+            pair.eff_e2_ev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+            pair.delta_e_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+            pair.raw_s12.map(|v| format!("{v:.6}")).unwrap_or_default(),
+            pair.j_eff_signed_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+            pair.j_eff_abs_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+            pair.j_eff_abs_ev.map(|v| format!("{v:.6}")).unwrap_or_default(),
+            pair.j_rss_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+        ));
+    }
+    if let Ok(cj) = serde_json::to_value(&coupling) {
+        persist_task_structured_artifacts(
+            &state.engine,
+            &res.task_id,
+            &res.run_dir,
+            &req.file_path,
+            &format!("transfer_integral_{}", method.to_lowercase()),
+            Some(&csv),
+            Some(&cj),
+        )
+        .await;
+    }
+
+    Ok(Json(serde_json::json!({
+        "task_id": res.task_id,
+        "coupling": coupling,
+        "duration_ms": res.duration_ms,
+        "stdout": res.stdout,
+    })))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct EnergyProfileExtractReq {
+    file_paths: Vec<String>,
+}
+
+pub(crate) async fn energy_profile_extract_handler(
+    Json(req): Json<EnergyProfileExtractReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    if req.file_paths.is_empty() {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "请至少提供一个 Gaussian/ORCA 输出文件路径 (.log/.out/.fchk)",
+        ));
+    }
+    if req.file_paths.len() > 64 {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            format!("单次最多提取 64 个文件，当前传入 {}", req.file_paths.len()),
+        ));
+    }
+
+    let mut points = Vec::new();
+    let mut errors = Vec::new();
+    for raw in &req.file_paths {
+        let p_str = crate::security::strip_matching_outer_quotes(raw);
+        let p_str = p_str.strip_prefix(r"\\?\").unwrap_or(p_str);
+        if p_str.contains('\0') || p_str.contains('\r') || p_str.contains('\n') {
+            errors.push(serde_json::json!({
+                "file_path": raw,
+                "error": "路径包含非法控制字符"
+            }));
+            continue;
+        }
+        if Path::new(p_str)
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            errors.push(serde_json::json!({
+                "file_path": raw,
+                "error": "安全拦截: 路径不允许包含 .. 穿越段"
+            }));
+            continue;
+        }
+        let ext = Path::new(p_str)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !matches!(ext.as_str(), "log" | "out" | "fch" | "fchk") {
+            errors.push(serde_json::json!({
+                "file_path": raw,
+                "error": format!("不支持的文件格式 (.{ext})，仅支持 .log / .out / .fch / .fchk")
+            }));
+            continue;
+        }
+        match extract_energy_profile_point(p_str) {
+            Ok(pt) => points.push(pt),
+            Err(e) => errors.push(serde_json::json!({
+                "file_path": raw,
+                "error": e
+            })),
+        }
+    }
+
+    Ok(Json(serde_json::json!({
+        "points": points,
+        "errors": errors,
     })))
 }

@@ -564,6 +564,34 @@ export const api = {
       body: JSON.stringify(params),
     }),
 
+  calculateTransferIntegral: (params: {
+    file_path: string;
+    method?: 'POD2L' | 'DIPRO';
+    frag1: string;
+    frag2: string;
+    frag1_file?: string;
+    frag2_file?: string;
+    frontier_span?: number;
+  }) =>
+    reqJson<{
+      task_id: string;
+      coupling: import('../types/quantum').TransferIntegralResult;
+      duration_ms: number;
+      stdout: string;
+    }>('/coupling/transfer-integral', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  extractEnergyProfile: (file_paths: string[]) =>
+    reqJson<{
+      points: import('../types/quantum').EnergyProfileExtractedPoint[];
+      errors: Array<{ file_path: string; error: string }>;
+    }>('/energy-profile/extract', {
+      method: 'POST',
+      body: JSON.stringify({ file_paths }),
+    }),
+
   calculateAromaticity: (file_path: string, method: string, ring_atoms: string) =>
     reqJson<{
       task_id: string;

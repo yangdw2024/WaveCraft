@@ -1,5 +1,15 @@
 use encoding_rs::{GBK, UTF_16BE, UTF_16LE};
 
+pub mod coupling;
+pub mod energy_profile;
+pub use coupling::{
+    parse_transfer_integral, CouplingMatrix, TransferIntegralPair, TransferIntegralResult,
+};
+pub use energy_profile::{
+    extract_energy_profile_point, parse_energy_profile_text, EnergyProfileExtractedPoint,
+    ExtractedExcitedState,
+};
+
 /// Compile a static regex exactly once using OnceLock (zero repeated compile overhead).
 macro_rules! cached_re {
     ($pat:expr) => {{

@@ -91,23 +91,34 @@ WaveCraft 建立了公开、可复现的 [**Scientific Validation Suite**](tests
 
 ---
 
-## 快速启动
+## 快速开始
 
-### 方式一：npm / npx 启动（推荐跨平台，优先自动下载校验三端原生预编译包）
+### 方式一：GitHub Releases 绿色便携包（首选推荐，免安装、无需 Python / Node.js）
+
+前往 [GitHub Releases（最新版）](https://github.com/yangdw2024/WaveCraft/releases/latest) 下载对应系统的预编译压缩包，解压即可直接运行：
+
+| 系统平台 | 预编译包文件名 | 启动方式 |
+| :--- | :--- | :--- |
+| **Windows (x64)** | `wavecraft-v*-windows-x86_64.zip` | 解压后直接双击 **`WaveCraft.bat`**（或 `wavecraft-app.exe`），自动打开浏览器 |
+| **Linux (x64)** | `wavecraft-v*-linux-x86_64.tar.gz` | 解压后运行 `./start_wavecraft.sh`（或 `./wavecraft-app`） |
+| **macOS (Apple Silicon)** | `wavecraft-v*-macos-arm64.tar.gz` | 解压后运行 `./start_wavecraft.sh`（自动处理 Gatekeeper 隔离属性） |
+| **macOS (Intel)** | `wavecraft-v*-macos-x86_64.tar.gz` | 解压后运行 `./start_wavecraft.sh`（或先执行 `xattr -d com.apple.quarantine ./wavecraft-app`） |
+
+- 所有预编译包均附带 `SHA256SUMS.txt` 校验文件；若 WaveCraft 已在运行，再次双击会直接复用现有服务并打开浏览器窗口。
+- **国内网络加速分流**：如直连 GitHub Releases 下载较慢，可复制对应压缩包链接并通过 GitHub Release 加速镜像下载（例如在资产 URL 前加上 `https://ghfast.top/`），或使用下方 `pip` / `npx` 命令行备选方式。
+
+### 方式二：npm / npx（开发者 / 命令行备选）
 ```bash
 npx @yangdw2024/wavecraft
 ```
-> 自带 `release.yml` 四目标原生预编译矩阵（`windows-x86_64`、`linux-x86_64`、`macos-arm64`、`macos-x86_64`）与 `SHA256SUMS.txt` 严格校验，**摆脱系统 Python / PEP 668 限制**；若离线或旧版本无预编译包则自动回退至 PEP-668 友好的 Python 启动器。（macOS 预编译包未做 Apple 公证签名，若首次运行被 Gatekeeper 拦截，可执行 `xattr -d com.apple.quarantine <二进制路径>`。）
+> 自动从 GitHub Releases 拉取对应平台的原生预编译二进制并按 `SHA256SUMS.txt` 严格校验，**无视系统 Python / PEP 668 限制**。
 
-### 方式二：PyPI 安装（同样支持三端预编译 SHA-256 自动拉取）
+### 方式三：PyPI 安装（开发者 / 命令行备选）
 ```bash
 pip install -U wavecraft-gui
 wavecraft
 ```
-*(Windows x64 / Linux x64 / macOS arm64 均自动从 GitHub Release 拉取并校验原生二进制；Debian 12 / Ubuntu 24.04 / Homebrew macOS 可使用 `pipx install wavecraft-gui` 或 `uv tool install wavecraft-gui`)*
-
-### 方式三：GitHub Releases 绿色便携包
-前往 [Releases](https://github.com/yangdw2024/WaveCraft/releases) 下载对应系统压缩包，解压后直接运行 `wavecraft-app`（或 `wavecraft-app.exe`）。
+*(同样支持 4 平台预编译二进制 SHA-256 自动拉取；Debian 12 / Ubuntu 24.04 / Homebrew macOS 请使用 `pipx install wavecraft-gui` 或 `uv tool install wavecraft-gui`)*
 
 ### 方式四：从源码构建（Windows / Linux / macOS）
 ```bash

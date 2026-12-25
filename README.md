@@ -86,21 +86,32 @@ WaveCraft maintains a public, reproducible [**Scientific Validation Suite**](tes
 
 ## Quick Start
 
-### Option 1: npm / npx (Recommended — auto-downloads SHA-256-verified native binary)
+### Option 1: GitHub Releases Portable Bundle (Recommended — No Python / Node.js Required)
+
+Download the prebuilt archive for your platform from [GitHub Releases (Latest)](https://github.com/yangdw2024/WaveCraft/releases/latest), extract, and run directly:
+
+| Platform | Package | How to Launch |
+| :--- | :--- | :--- |
+| **Windows (x64)** | `wavecraft-v*-windows-x86_64.zip` | Extract and double-click **`WaveCraft.bat`** (or `wavecraft-app.exe`) — auto-opens your browser |
+| **Linux (x64)** | `wavecraft-v*-linux-x86_64.tar.gz` | Extract and run `./start_wavecraft.sh` (or `./wavecraft-app`) |
+| **macOS (Apple Silicon)** | `wavecraft-v*-macos-arm64.tar.gz` | Extract and run `./start_wavecraft.sh` *(clears Gatekeeper quarantine automatically)* |
+| **macOS (Intel)** | `wavecraft-v*-macos-x86_64.tar.gz` | Extract and run `./start_wavecraft.sh` *(or `xattr -d com.apple.quarantine ./wavecraft-app`)* |
+
+- All release archives are accompanied by `SHA256SUMS.txt` for integrity verification. If WaveCraft is already running, launching it again reuses the running server and opens the browser window directly.
+- **Mainland China / Slow GitHub Downloads**: Prefix any GitHub Release asset URL with a community download mirror (e.g., `https://ghfast.top/<release_asset_url>`), or use the `pip` / `npx` CLI alternatives below.
+
+### Option 2: npm / npx (CLI Alternative)
 ```bash
 npx @yangdw2024/wavecraft
 ```
-Downloads the prebuilt `windows-x86_64`, `linux-x86_64`, `macos-arm64`, or `macos-x86_64` archive from GitHub Releases with strict `SHA256SUMS.txt` verification (no system Python / PEP 668 issues). Falls back gracefully to the PEP-668-aware Python launcher if unavailable. *(On macOS, prebuilt binaries are unsigned; run `xattr -d com.apple.quarantine <binary>` if Gatekeeper prompts.)*
+Auto-downloads the SHA-256-verified native binary for your OS from GitHub Releases (no system Python / PEP 668 issues), falling back gracefully to the Python launcher if needed.
 
-### Option 2: PyPI (Auto-downloads SHA-256-verified 4-target native binary)
+### Option 3: PyPI (CLI Alternative)
 ```bash
 pip install -U wavecraft-gui
 wavecraft
 ```
-*(Same 4-target prebuilt archive fetch + SHA-256 verification as `npx` — works out-of-the-box on Windows x64, Linux x64, macOS arm64, and Intel macOS x86_64. On PEP 668 systems such as Debian 12 / Ubuntu 24.04 / Homebrew macOS, use `pipx install wavecraft-gui` or `uv tool install wavecraft-gui`.)*
-
-### Option 3: GitHub Releases Portable Archives
-Download the archive for your OS from [Releases](https://github.com/yangdw2024/WaveCraft/releases), extract, and run `wavecraft-app` (`wavecraft-app.exe` on Windows).
+*(Auto-fetches and verifies the same 4-target prebuilt native binary. On PEP 668 systems such as Debian 12 / Ubuntu 24.04 / Homebrew macOS, use `pipx install wavecraft-gui` or `uv tool install wavecraft-gui`.)*
 
 ### Option 4: Build from Source
 ```bash
