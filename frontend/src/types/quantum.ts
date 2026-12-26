@@ -745,6 +745,9 @@ export interface TransferIntegralResult {
   hole?: TransferIntegralPair | null;
   electron?: TransferIntegralPair | null;
   matrix?: CouplingMatrix | null;
+  beta_hole?: TransferIntegralPair | null;
+  beta_electron?: TransferIntegralPair | null;
+  beta_matrix?: CouplingMatrix | null;
 }
 
 export interface ExtractedExcitedState {
@@ -759,6 +762,10 @@ export interface EnergyProfileExtractedPoint {
   label: string;
   file_path: string;
   software: string;
+  energy_method?: string | null;
+  normal_termination?: boolean;
+  converged?: boolean;
+  warnings?: string[];
   electronic_energy_ha?: number | null;
   zpe_corrected_ha?: number | null;
   enthalpy_ha?: number | null;

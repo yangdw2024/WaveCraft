@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { WorkspaceVisibilityContext } from './contexts/WorkspaceVisibilityContext';
 import { api } from './api/client';
 import type {
@@ -18,32 +18,138 @@ import { TopBar } from './components/TopBar';
 import { Sidebar } from './components/Sidebar';
 import { Loader2, PanelLeftOpen, Square } from 'lucide-react';
 import { CommandPalette } from './components/CommandPalette';
-import { ManualDrawer } from './components/ManualDrawer';
 import { FileHubWorkspace } from './workspaces/FileHubWorkspace';
-import { StructureOrbitalWorkspace } from './workspaces/StructureOrbitalWorkspace';
-import { RealSpaceWorkspace } from './workspaces/RealSpaceWorkspace';
-import {
-  BondOrderWorkspace,
-  ChargeAnalysisWorkspace,
-  OrbitalAnalysisWorkspace,
-} from './workspaces/ChargeBondOrbitalsWorkspaces';
-import {
-  DosWorkspace,
-  SpectrumWorkspace,
-  WeakInteractionWorkspace,
-} from './workspaces/DosSpectrumWeakWorkspaces';
-import {
-  AdvancedToolsWorkspace,
-  FunctionMenuWorkspace,
-} from './workspaces/AdvancedAndMenuWorkspaces';
-import { AiAgentWorkspace } from './workspaces/AiAgentWorkspace';
-import { ExportHubWorkspace } from './workspaces/ExportHubWorkspace';
-import { LinuxServerWorkspace } from './workspaces/LinuxServerWorkspace';
+
+const ManualDrawer = lazy(() =>
+  import('./components/ManualDrawer').then((m) => ({ default: m.ManualDrawer }))
+);
+const StructureOrbitalWorkspace = lazy(() =>
+  import('./workspaces/StructureOrbitalWorkspace').then((m) => ({
+    default: m.StructureOrbitalWorkspace,
+  }))
+);
+const RealSpaceWorkspace = lazy(() =>
+  import('./workspaces/RealSpaceWorkspace').then((m) => ({ default: m.RealSpaceWorkspace }))
+);
+const ChargeAnalysisWorkspace = lazy(() =>
+  import('./workspaces/ChargeBondOrbitalsWorkspaces').then((m) => ({
+    default: m.ChargeAnalysisWorkspace,
+  }))
+);
+const BondOrderWorkspace = lazy(() =>
+  import('./workspaces/ChargeBondOrbitalsWorkspaces').then((m) => ({
+    default: m.BondOrderWorkspace,
+  }))
+);
+const OrbitalAnalysisWorkspace = lazy(() =>
+  import('./workspaces/ChargeBondOrbitalsWorkspaces').then((m) => ({
+    default: m.OrbitalAnalysisWorkspace,
+  }))
+);
+const DosWorkspace = lazy(() =>
+  import('./workspaces/DosSpectrumWeakWorkspaces').then((m) => ({ default: m.DosWorkspace }))
+);
+const SpectrumWorkspace = lazy(() =>
+  import('./workspaces/DosSpectrumWeakWorkspaces').then((m) => ({ default: m.SpectrumWorkspace }))
+);
+const WeakInteractionWorkspace = lazy(() =>
+  import('./workspaces/DosSpectrumWeakWorkspaces').then((m) => ({
+    default: m.WeakInteractionWorkspace,
+  }))
+);
+const AdvancedToolsWorkspace = lazy(() =>
+  import('./workspaces/AdvancedAndMenuWorkspaces').then((m) => ({
+    default: m.AdvancedToolsWorkspace,
+  }))
+);
+const FunctionMenuWorkspace = lazy(() =>
+  import('./workspaces/MenuExplorerWorkspace').then((m) => ({
+    default: m.FunctionMenuWorkspace,
+  }))
+);
+const AiAgentWorkspace = lazy(() =>
+  import('./workspaces/AiAgentWorkspace').then((m) => ({ default: m.AiAgentWorkspace }))
+);
+const ExportHubWorkspace = lazy(() =>
+  import('./workspaces/ExportHubWorkspace').then((m) => ({ default: m.ExportHubWorkspace }))
+);
+const LinuxServerWorkspace = lazy(() =>
+  import('./workspaces/LinuxServerWorkspace').then((m) => ({ default: m.LinuxServerWorkspace }))
+);
+
+const WorkspaceFallback = (
+  <div className="glass-panel rounded-2xl p-8 flex items-center justify-center gap-2 text-xs text-slate-300">
+    <Loader2 className="w-4 h-4 text-sky-400 animate-spin" />
+    <span>正在加载分析工作台模块...</span>
+  </div>
+);
+
+// Built-in cold-start 3D preview molecule (Benzene, D6h) so users without
+// Multiwfn / examples configured immediately see a live interactive 3D viewport.
+const BUILTIN_PREVIEW_MOLECULE: MoleculeInspection = {
+  file_path: '',
+  file_name: 'benzene_preview.xyz (内置演示)',
+  extension: 'xyz',
+  file_size: 0,
+  atoms: [
+    { index: 1, symbol: 'C', atomic_number: 6, x: 1.395, y: 0.0, z: 0.0, color: '#909090', covalent_radius: 0.76, vdw_radius: 1.7 },
+    { index: 2, symbol: 'C', atomic_number: 6, x: 0.6975, y: 1.2081, z: 0.0, color: '#909090', covalent_radius: 0.76, vdw_radius: 1.7 },
+    { index: 3, symbol: 'C', atomic_number: 6, x: -0.6975, y: 1.2081, z: 0.0, color: '#909090', covalent_radius: 0.76, vdw_radius: 1.7 },
+    { index: 4, symbol: 'C', atomic_number: 6, x: -1.395, y: 0.0, z: 0.0, color: '#909090', covalent_radius: 0.76, vdw_radius: 1.7 },
+    { index: 5, symbol: 'C', atomic_number: 6, x: -0.6975, y: -1.2081, z: 0.0, color: '#909090', covalent_radius: 0.76, vdw_radius: 1.7 },
+    { index: 6, symbol: 'C', atomic_number: 6, x: 0.6975, y: -1.2081, z: 0.0, color: '#909090', covalent_radius: 0.76, vdw_radius: 1.7 },
+    { index: 7, symbol: 'H', atomic_number: 1, x: 2.482, y: 0.0, z: 0.0, color: '#ffffff', covalent_radius: 0.31, vdw_radius: 1.2 },
+    { index: 8, symbol: 'H', atomic_number: 1, x: 1.241, y: 2.1495, z: 0.0, color: '#ffffff', covalent_radius: 0.31, vdw_radius: 1.2 },
+    { index: 9, symbol: 'H', atomic_number: 1, x: -1.241, y: 2.1495, z: 0.0, color: '#ffffff', covalent_radius: 0.31, vdw_radius: 1.2 },
+    { index: 10, symbol: 'H', atomic_number: 1, x: -2.482, y: 0.0, z: 0.0, color: '#ffffff', covalent_radius: 0.31, vdw_radius: 1.2 },
+    { index: 11, symbol: 'H', atomic_number: 1, x: -1.241, y: -2.1495, z: 0.0, color: '#ffffff', covalent_radius: 0.31, vdw_radius: 1.2 },
+    { index: 12, symbol: 'H', atomic_number: 1, x: 1.241, y: -2.1495, z: 0.0, color: '#ffffff', covalent_radius: 0.31, vdw_radius: 1.2 },
+  ],
+  bonds: [
+    { atom1: 1, atom2: 2, symbol1: 'C', symbol2: 'C', length: 1.395, order: 1.5 },
+    { atom1: 2, atom2: 3, symbol1: 'C', symbol2: 'C', length: 1.395, order: 1.5 },
+    { atom1: 3, atom2: 4, symbol1: 'C', symbol2: 'C', length: 1.395, order: 1.5 },
+    { atom1: 4, atom2: 5, symbol1: 'C', symbol2: 'C', length: 1.395, order: 1.5 },
+    { atom1: 5, atom2: 6, symbol1: 'C', symbol2: 'C', length: 1.395, order: 1.5 },
+    { atom1: 6, atom2: 1, symbol1: 'C', symbol2: 'C', length: 1.395, order: 1.5 },
+    { atom1: 1, atom2: 7, symbol1: 'C', symbol2: 'H', length: 1.087, order: 1.0 },
+    { atom1: 2, atom2: 8, symbol1: 'C', symbol2: 'H', length: 1.087, order: 1.0 },
+    { atom1: 3, atom2: 9, symbol1: 'C', symbol2: 'H', length: 1.087, order: 1.0 },
+    { atom1: 4, atom2: 10, symbol1: 'C', symbol2: 'H', length: 1.087, order: 1.0 },
+    { atom1: 5, atom2: 11, symbol1: 'C', symbol2: 'H', length: 1.087, order: 1.0 },
+    { atom1: 6, atom2: 12, symbol1: 'C', symbol2: 'H', length: 1.087, order: 1.0 },
+  ],
+  summary: {
+    formula: 'C6 H6',
+    num_atoms: 12,
+    point_group: 'D6h',
+    molecular_weight: 78.11,
+    title: '内置冷启动 3D 预览分子（请打开本地波函数或配置 Multiwfn）',
+  },
+  orbitals: [],
+  raw_output: '',
+  capabilities: {
+    source_extension: 'xyz',
+    format_family: 'builtin_preview',
+    has_geometry: true,
+    has_energy: false,
+    has_wavefunction: false,
+    has_orbital_energies: false,
+    has_homo_lumo: false,
+    has_vibrational_frequencies: false,
+    has_excited_states: false,
+    has_thermochemistry: false,
+    wavefunction_note: '内置 3D 几何演示分子（不含波函数）。请点击顶部「打开文件」载入本地 .fchk/.wfn/.molden/.log 或配置 Multiwfn 路径。',
+    supported_analyses: ['structure_3d', 'geometry'],
+    limitations: ['仅提供冷启动 3D 几何交互预览，不含波函数与光谱数据'],
+    remediation: ['点击顶部「打开文件」加载本地量化文件，或在波函数中心配置 Multiwfn 目录'],
+  },
+};
 
 export function App() {
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>('file-hub');
   const [visitedWorkspaces, setVisitedWorkspaces] = useState<Set<WorkspaceId>>(
-    () => new Set<WorkspaceId>(['file-hub', 'weak-interaction'])
+    () => new Set<WorkspaceId>(['file-hub'])
   );
 
   useEffect(() => {
@@ -71,13 +177,29 @@ export function App() {
   const [selectedMenuTemplate, setSelectedMenuTemplate] =
     useState<MenuFunctionTemplate | null>(null);
 
-  // Poll live running Multiwfn calculations so users always see elapsed time, stdout progress, and Cancel button!
+  const liveTasksSigRef = useRef<string>('');
+
+  // Poll live running Multiwfn calculations without causing idle React re-renders.
   useEffect(() => {
     let active = true;
     const poll = async () => {
       try {
         const res = await api.getLiveTasks();
-        if (active) setLiveTasks(res.active || []);
+        if (!active) return;
+        const list = res.active || [];
+        const sig =
+          list.length === 0
+            ? ''
+            : list
+                .map(
+                  (t) =>
+                    `${t.task_id}|${Math.floor(t.elapsed_ms / 250)}|${t.progress_pct ?? ''}|${t.latest_line}`
+                )
+                .join(';');
+        if (sig !== liveTasksSigRef.current) {
+          liveTasksSigRef.current = sig;
+          setLiveTasks(list);
+        }
       } catch {
         // ignore transient network errors
       }
@@ -99,20 +221,33 @@ export function App() {
     }
   }, []);
 
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const loadEpochRef = useRef<number>(0);
+
   const loadFile = useCallback(
     async (filePath: string) => {
+      loadAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      loadAbortRef.current = ctrl;
+      const epoch = ++loadEpochRef.current;
+
       setLoading(true);
       setGlobalError(null);
       try {
-        const res = await api.inspectMolecule(filePath);
+        const res = await api.inspectMolecule(filePath, ctrl.signal);
+        if (epoch !== loadEpochRef.current) return;
         setInspection(res);
         const updatedCfg = await api.getConfig();
+        if (epoch !== loadEpochRef.current) return;
         setConfig(updatedCfg);
         await refreshTasks();
       } catch (e: unknown) {
+        if (ctrl.signal.aborted || epoch !== loadEpochRef.current) return;
         setGlobalError((e instanceof Error ? e.message : String(e)) || `加载文件失败: ${filePath}`);
       } finally {
-        setLoading(false);
+        if (epoch === loadEpochRef.current) {
+          setLoading(false);
+        }
       }
     },
     [refreshTasks]
@@ -170,6 +305,8 @@ export function App() {
           exList[0];
         if (defaultEx) {
           await loadFile(defaultEx.path);
+        } else {
+          setInspection(BUILTIN_PREVIEW_MOLECULE);
         }
       } catch (e: unknown) {
         setGlobalError(
@@ -324,10 +461,12 @@ export function App() {
           {visitedWorkspaces.has('structure-orbital') && (
             <div style={{ display: activeWorkspace === 'structure-orbital' ? 'block' : 'none' }}>
               <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'structure-orbital'}>
-                <StructureOrbitalWorkspace
-                  key={inspection?.file_path || 'none'}
-                  inspection={inspection}
-                />
+                <Suspense fallback={WorkspaceFallback}>
+                  <StructureOrbitalWorkspace
+                    key={inspection?.file_path || 'none'}
+                    inspection={inspection}
+                  />
+                </Suspense>
               </WorkspaceVisibilityContext.Provider>
             </div>
           )}
@@ -335,11 +474,12 @@ export function App() {
           {visitedWorkspaces.has('realspace') && (
             <div style={{ display: activeWorkspace === 'realspace' ? 'block' : 'none' }}>
               <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'realspace'}>
-                <RealSpaceWorkspace
-                  key={inspection?.file_path || 'none'}
-                  inspection={inspection}
-                  functions={realspaceFunctions}
-                />
+                <Suspense fallback={WorkspaceFallback}>
+                  <RealSpaceWorkspace
+                    inspection={inspection}
+                    functions={realspaceFunctions}
+                  />
+                </Suspense>
               </WorkspaceVisibilityContext.Provider>
             </div>
           )}
@@ -347,10 +487,11 @@ export function App() {
           {visitedWorkspaces.has('charges') && (
             <div style={{ display: activeWorkspace === 'charges' ? 'block' : 'none' }}>
               <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'charges'}>
-                <ChargeAnalysisWorkspace
-                  key={inspection?.file_path || 'none'}
-                  inspection={inspection}
-                />
+                <Suspense fallback={WorkspaceFallback}>
+                  <ChargeAnalysisWorkspace
+                    inspection={inspection}
+                  />
+                </Suspense>
               </WorkspaceVisibilityContext.Provider>
             </div>
           )}
@@ -358,10 +499,11 @@ export function App() {
           {visitedWorkspaces.has('bonds') && (
             <div style={{ display: activeWorkspace === 'bonds' ? 'block' : 'none' }}>
               <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'bonds'}>
-                <BondOrderWorkspace
-                  key={inspection?.file_path || 'none'}
-                  inspection={inspection}
-                />
+                <Suspense fallback={WorkspaceFallback}>
+                  <BondOrderWorkspace
+                    inspection={inspection}
+                  />
+                </Suspense>
               </WorkspaceVisibilityContext.Provider>
             </div>
           )}
@@ -369,7 +511,9 @@ export function App() {
           {visitedWorkspaces.has('orbitals') && (
             <div style={{ display: activeWorkspace === 'orbitals' ? 'block' : 'none' }}>
               <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'orbitals'}>
-                <OrbitalAnalysisWorkspace inspection={inspection} />
+                <Suspense fallback={WorkspaceFallback}>
+                  <OrbitalAnalysisWorkspace inspection={inspection} />
+                </Suspense>
               </WorkspaceVisibilityContext.Provider>
             </div>
           )}
@@ -377,10 +521,12 @@ export function App() {
           {visitedWorkspaces.has('dos') && (
             <div style={{ display: activeWorkspace === 'dos' ? 'block' : 'none' }}>
               <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'dos'}>
-                <DosWorkspace
-                  key={inspection?.file_path || 'none'}
-                  inspection={inspection}
-                />
+                <Suspense fallback={WorkspaceFallback}>
+                  <DosWorkspace
+                    key={inspection?.file_path || 'none'}
+                    inspection={inspection}
+                  />
+                </Suspense>
               </WorkspaceVisibilityContext.Provider>
             </div>
           )}
@@ -388,11 +534,13 @@ export function App() {
           {visitedWorkspaces.has('spectrum') && (
             <div style={{ display: activeWorkspace === 'spectrum' ? 'block' : 'none' }}>
               <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'spectrum'}>
-                <SpectrumWorkspace
-                  inspection={inspection}
-                  examples={examples}
-                  onSelectFile={loadFile}
-                />
+                <Suspense fallback={WorkspaceFallback}>
+                  <SpectrumWorkspace
+                    inspection={inspection}
+                    examples={examples}
+                    onSelectFile={loadFile}
+                  />
+                </Suspense>
               </WorkspaceVisibilityContext.Provider>
             </div>
           )}
@@ -400,10 +548,12 @@ export function App() {
           {visitedWorkspaces.has('weak-interaction') && (
             <div style={{ display: activeWorkspace === 'weak-interaction' ? 'block' : 'none' }}>
               <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'weak-interaction'}>
-                <WeakInteractionWorkspace
-                  key={inspection?.file_path || 'none'}
-                  inspection={inspection}
-                />
+                <Suspense fallback={WorkspaceFallback}>
+                  <WeakInteractionWorkspace
+                    key={inspection?.file_path || 'none'}
+                    inspection={inspection}
+                  />
+                </Suspense>
               </WorkspaceVisibilityContext.Provider>
             </div>
           )}
@@ -411,7 +561,9 @@ export function App() {
           {visitedWorkspaces.has('ai-agent') && (
             <div style={{ display: activeWorkspace === 'ai-agent' ? 'block' : 'none' }}>
               <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'ai-agent'}>
-                <AiAgentWorkspace inspection={inspection} />
+                <Suspense fallback={WorkspaceFallback}>
+                  <AiAgentWorkspace inspection={inspection} />
+                </Suspense>
               </WorkspaceVisibilityContext.Provider>
             </div>
           )}
@@ -419,14 +571,16 @@ export function App() {
           {visitedWorkspaces.has('export-hub') && (
             <div style={{ display: activeWorkspace === 'export-hub' ? 'block' : 'none' }}>
               <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'export-hub'}>
-                <ExportHubWorkspace
-                  inspection={inspection}
-                  tasks={tasks}
-                  onReuseAnalysis={(payload) => {
-                    setReusedPayload(payload);
-                    setActiveWorkspace('advanced');
-                  }}
-                />
+                <Suspense fallback={WorkspaceFallback}>
+                  <ExportHubWorkspace
+                    inspection={inspection}
+                    tasks={tasks}
+                    onReuseAnalysis={(payload) => {
+                      setReusedPayload(payload);
+                      setActiveWorkspace('advanced');
+                    }}
+                  />
+                </Suspense>
               </WorkspaceVisibilityContext.Provider>
             </div>
           )}
@@ -434,10 +588,12 @@ export function App() {
           {visitedWorkspaces.has('linux-server') && (
             <div style={{ display: activeWorkspace === 'linux-server' ? 'block' : 'none' }}>
               <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'linux-server'}>
-                <LinuxServerWorkspace
-                  inspection={inspection}
-                  onSelectFile={loadFile}
-                />
+                <Suspense fallback={WorkspaceFallback}>
+                  <LinuxServerWorkspace
+                    inspection={inspection}
+                    onSelectFile={loadFile}
+                  />
+                </Suspense>
               </WorkspaceVisibilityContext.Provider>
             </div>
           )}
@@ -445,12 +601,13 @@ export function App() {
           {visitedWorkspaces.has('advanced') && (
             <div style={{ display: activeWorkspace === 'advanced' ? 'block' : 'none' }}>
               <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'advanced'}>
-                <AdvancedToolsWorkspace
-                  key={inspection?.file_path || 'none'}
-                  inspection={inspection}
-                  reusedPayload={reusedPayload}
-                  onReusedPayloadConsumed={() => setReusedPayload(null)}
-                />
+                <Suspense fallback={WorkspaceFallback}>
+                  <AdvancedToolsWorkspace
+                    inspection={inspection}
+                    reusedPayload={reusedPayload}
+                    onReusedPayloadConsumed={() => setReusedPayload(null)}
+                  />
+                </Suspense>
               </WorkspaceVisibilityContext.Provider>
             </div>
           )}
@@ -458,14 +615,16 @@ export function App() {
           {visitedWorkspaces.has('menu-explorer') && (
             <div style={{ display: activeWorkspace === 'menu-explorer' ? 'block' : 'none' }}>
               <WorkspaceVisibilityContext.Provider value={activeWorkspace === 'menu-explorer'}>
-                <FunctionMenuWorkspace
-                  inspection={inspection}
-                  categories={categories}
-                  tasks={tasks}
-                  selectedTemplate={selectedMenuTemplate}
-                  onSelectTemplate={setSelectedMenuTemplate}
-                  onRefreshTasks={refreshTasks}
-                />
+                <Suspense fallback={WorkspaceFallback}>
+                  <FunctionMenuWorkspace
+                    inspection={inspection}
+                    categories={categories}
+                    tasks={tasks}
+                    selectedTemplate={selectedMenuTemplate}
+                    onSelectTemplate={setSelectedMenuTemplate}
+                    onRefreshTasks={refreshTasks}
+                  />
+                </Suspense>
               </WorkspaceVisibilityContext.Provider>
             </div>
           )}
@@ -482,7 +641,11 @@ export function App() {
           setActiveWorkspace('menu-explorer');
         }}
       />
-      <ManualDrawer open={manualOpen} onClose={() => setManualOpen(false)} />
+      {manualOpen && (
+        <Suspense fallback={null}>
+          <ManualDrawer open={manualOpen} onClose={() => setManualOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

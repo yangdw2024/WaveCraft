@@ -95,7 +95,8 @@ export const FunctionMenuWorkspace: React.FC<{
   const [intSessionId, setIntSessionId] = useState<string | null>(null);
   const [intAlive, setIntAlive] = useState(false);
   const [intOutput, setIntOutput] = useState('');
-  const [intCursor, setIntCursor] = useState(0);
+  const intCursorRef = useRef(0);
+  const intPollingRef = useRef(false);
   const [intInput, setIntInput] = useState('');
   const [intHistory, setIntHistory] = useState<string[]>([]);
   const [intFiles, setIntFiles] = useState<GeneratedFileInfo[]>([]);
@@ -109,30 +110,37 @@ export const FunctionMenuWorkspace: React.FC<{
     if (lastSlash !== -1) setIntExportDir(inspection.file_path.substring(0, lastSlash));
   }, [inspection?.file_path]);
 
-  // Poll live output & generated files from active interactive Multiwfn process
+  // Poll live output & generated files without concurrent duplicate cursor requests
   useEffect(() => {
     if (!intSessionId || !intAlive) return;
     let active = true;
     const timer = window.setInterval(async () => {
+      if (intPollingRef.current) return;
+      intPollingRef.current = true;
       try {
-        const res = await api.pollInteractiveSession(intSessionId, intCursor);
+        const res = await api.pollInteractiveSession(intSessionId, intCursorRef.current);
         if (!active) return;
-        if (res.chunk) {
-          setIntOutput((prev) => prev + res.chunk);
-          setIntCursor(res.next_cursor);
+        if (res.next_cursor > intCursorRef.current) {
+          intCursorRef.current = res.next_cursor;
+          if (res.chunk) {
+            setIntOutput((prev) => prev + res.chunk);
+          }
         }
         setIntAlive(res.alive);
         setIntHistory(res.command_history || []);
         setIntFiles(res.generated_files || []);
       } catch {
         // ignore transient poll error
+      } finally {
+        intPollingRef.current = false;
       }
     }, 550);
     return () => {
       active = false;
+      intPollingRef.current = false;
       window.clearInterval(timer);
     };
-  }, [intSessionId, intAlive, intCursor]);
+  }, [intSessionId, intAlive]);
 
   useEffect(() => {
     if (intPreRef.current) {
@@ -159,7 +167,7 @@ export const FunctionMenuWorkspace: React.FC<{
       setIntSessionId(res.session_id);
       setIntAlive(res.alive);
       setIntOutput(res.chunk || '');
-      setIntCursor(res.next_cursor || 0);
+      intCursorRef.current = res.next_cursor || 0;
       setIntHistory(res.command_history || []);
       setIntFiles(res.generated_files || []);
     } catch (e: unknown) {
@@ -177,17 +185,23 @@ export const FunctionMenuWorkspace: React.FC<{
     try {
       await api.sendInteractiveInput(intSessionId, val);
       window.setTimeout(async () => {
+        if (intPollingRef.current) return;
+        intPollingRef.current = true;
         try {
-          const res = await api.pollInteractiveSession(intSessionId, intCursor);
-          if (res.chunk) {
-            setIntOutput((prev) => prev + res.chunk);
-            setIntCursor(res.next_cursor);
+          const res = await api.pollInteractiveSession(intSessionId, intCursorRef.current);
+          if (res.next_cursor > intCursorRef.current) {
+            intCursorRef.current = res.next_cursor;
+            if (res.chunk) {
+              setIntOutput((prev) => prev + res.chunk);
+            }
           }
           setIntAlive(res.alive);
           setIntHistory(res.command_history || []);
           setIntFiles(res.generated_files || []);
         } catch {
           // ignore
+        } finally {
+          intPollingRef.current = false;
         }
       }, 220);
     } catch (e: unknown) {

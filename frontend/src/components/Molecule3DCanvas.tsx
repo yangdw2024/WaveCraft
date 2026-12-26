@@ -194,7 +194,28 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
   const controlsRef = useRef<MolecularControls | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const invalidate = useRef<() => void>(() => {});
-  useEffect(() => { invalidate.current(); });
+  const selectionRingsRef = useRef<THREE.Mesh[]>([]);
+  const isoGroupRef = useRef<THREE.Group | null>(null);
+  const isoMatRefs = useRef<{
+    posMat: THREE.MeshPhysicalMaterial | null;
+    negMat: THREE.MeshPhysicalMaterial | null;
+    posDepth: THREE.Mesh | null;
+    negDepth: THREE.Mesh | null;
+    posMesh: THREE.Mesh | null;
+    negMesh: THREE.Mesh | null;
+    posHasColors: boolean;
+    negHasColors: boolean;
+  }>({
+    posMat: null,
+    negMat: null,
+    posDepth: null,
+    negDepth: null,
+    posMesh: null,
+    negMesh: null,
+    posHasColors: false,
+    negHasColors: false,
+  });
+  const labelScopeUserSetRef = useRef(false);
   const centerOffsetRef = useRef<THREE.Vector3>(new THREE.Vector3());
   const vibAtomsRef = useRef<AtomInstance[]>([]);
   const bondItemsRef = useRef<BondInstance[]>([]);
@@ -273,6 +294,15 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
   // Rotation control mode: trackball (unconstrained 360° tumbling with no polar lock) vs orbit
   // 3D Rotation control mode: 'free' = 360° unconstrained molecular trackball tumbling ("上下翻转"); 'horizon' = locked world-Y up
   const [rotationMode, setRotationMode] = useState<'free' | 'horizon'>('free');
+  const [controlPreset, setControlPreset] = useState<'wavecraft' | 'gaussview' | 'vmd' | 'pymol'>(() => {
+    try {
+      const saved = localStorage.getItem('wavecraft_3d_control_preset');
+      if (saved === 'wavecraft' || saved === 'gaussview' || saved === 'vmd' || saved === 'pymol') return saved;
+    } catch {
+      // ignore
+    }
+    return 'wavecraft';
+  });
   const [dragAction, setDragAction] = useState<'rotate' | 'pan'>('rotate');
   const [selectMode, setSelectMode] = useState<'none' | 'box' | 'lasso'>('none');
   const [boxSelect, setBoxSelect] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
@@ -460,6 +490,16 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
     invalidate.current();
   };
 
+  const setCameraPresetRef = useRef(setCameraPreset);
+  setCameraPresetRef.current = setCameraPreset;
+
+  // Auto-default labelScope to heavy atoms on large >150-atom molecules (unless user overrode)
+  useEffect(() => {
+    if (!labelScopeUserSetRef.current) {
+      setLabelScope(atoms.length > 150 ? 'heavy' : 'all');
+    }
+  }, [atoms.length]);
+
   // AI Agent & External Software Command Listener
   useEffect(() => {
     const handle3DAction = (ev: Event) => {
@@ -477,9 +517,9 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
       } else if (action === 'toggleIndices') {
         setShowIndices((v) => !v);
       } else if (action === 'resetCamera' || action === 'fit') {
-        setCameraPreset('fit');
+        setCameraPresetRef.current('fit');
       } else if (action === 'setCameraPreset' && (value === 'side' || value === 'top' || value === 'front' || value === 'fit')) {
-        setCameraPreset(value);
+        setCameraPresetRef.current(value);
       } else if (action === 'setRotationMode' && (value === 'free' || value === 'horizon')) {
         setRotationMode(value);
       } else if (action === 'setSelectMode') {
@@ -660,7 +700,7 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
       if ((lastObservedW <= 10 && w > 50) || !hasFittedVisibleRef.current) {
         hasFittedVisibleRef.current = true;
         requestAnimationFrame(() => {
-          setCameraPreset('fit');
+          setCameraPresetRef.current('fit');
         });
       }
       lastObservedW = w;
@@ -670,7 +710,7 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
     const handleWorkspaceSwitch = () => {
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-          setCameraPreset('fit');
+          setCameraPresetRef.current('fit');
         });
       });
     };
@@ -690,13 +730,12 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
       }
       ctrl?.update();
 
-      // 1. Billboarding for all selection rings so they NEVER disappear or turn into flat lines during "上下翻转"
-      if (camera) {
-        scene.traverse((obj) => {
-          if (obj.userData?.isSelectionRing) {
-            obj.quaternion.copy(camera.quaternion);
-          }
-        });
+      // 1. Direct O(k) billboarding for selection rings (zero per-frame scene.traverse!)
+      if (camera && selectionRingsRef.current.length > 0) {
+        const rings = selectionRingsRef.current;
+        for (let i = 0; i < rings.length; i++) {
+          rings[i].quaternion.copy(camera.quaternion);
+        }
       }
 
       // 2. Dynamically orient each atom label sprite on the front hemisphere surface facing the camera
@@ -773,15 +812,20 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
     };
   }, []);
 
-  // Synchronize rotationMode ('free' | 'horizon') and dragAction ('rotate' | 'pan') seamlessly
+  // Synchronize rotationMode ('free' | 'horizon'), dragAction, and controlPreset seamlessly
   useEffect(() => {
     if (controlsRef.current) {
       controlsRef.current.rotationMode = rotationMode;
       controlsRef.current.dragAction = dragAction;
+      controlsRef.current.controlPreset = controlPreset;
       controlsRef.current.enabled = selectMode === 'none';
     }
-  }, [rotationMode, dragAction, selectMode]);
+    invalidate.current();
+  }, [rotationMode, dragAction, controlPreset, selectMode]);
 
+  useEffect(() => {
+    invalidate.current();
+  }, [autoRotate, vibrationalMode, vibPlaying, vibAmplitude, vibSpeed]);
 
   const positiveGeometry = useRef<THREE.BufferGeometry | null>(null);
   useEffect(() => {
@@ -789,23 +833,174 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
     const geom = positiveGeometry.current;
     if (colors && geom && geom.getAttribute('position').count * 3 === colors.length) {
       updateMeshColors(geom, colors);
+      invalidate.current();
     }
   }, [isosurface?.positive.colors]);
 
-  // Populate / update geometry when molecule, style, charges, or isosurface changes
+  const moleculeCenter = useMemo(() => {
+    const c = new THREE.Vector3();
+    if (atoms.length > 0) {
+      for (const a of atoms) {
+        c.x += a.x;
+        c.y += a.y;
+        c.z += a.z;
+      }
+      c.divideScalar(atoms.length);
+    }
+    return c;
+  }, [atoms]);
+
+  // Layer 2 (Stratified): Dedicated Isosurface Geometry Layer (never rebuilds atoms/bonds or runs on opacity drag)
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    if (isoGroupRef.current) {
+      disposeObject(isoGroupRef.current);
+      scene.remove(isoGroupRef.current);
+      isoGroupRef.current = null;
+    }
+    positiveGeometry.current = null;
+    isoMatRefs.current = {
+      posMat: null,
+      negMat: null,
+      posDepth: null,
+      negDepth: null,
+      posMesh: null,
+      negMesh: null,
+      posHasColors: false,
+      negHasColors: false,
+    };
+
+    if (!isosurface) {
+      invalidate.current();
+      return;
+    }
+
+    const isoGroup = new THREE.Group();
+    isoGroup.name = 'wavecraft-iso-group';
+    isoGroup.visible = showIso;
+    const center = moleculeCenter;
+    centerOffsetRef.current.copy(center);
+    const isOpaque = isoOpacity >= 0.99;
+
+    const addLobe = (
+      meshData: NonNullable<DualIsosurfaceResult['positive']>,
+      colorHex: number,
+      isPos: boolean
+    ) => {
+      const hasColors = !!(meshData.colors && meshData.colors.length > 0);
+      const geom = buildMeshGeometry(meshData);
+      if (isPos) positiveGeometry.current = geom;
+
+      const depthMat = new THREE.MeshBasicMaterial({
+        colorWrite: false,
+        depthWrite: true,
+        depthTest: true,
+        transparent: true,
+        opacity: 1.0,
+        side: THREE.FrontSide,
+      });
+      const depthMesh = new THREE.Mesh(geom, depthMat);
+      depthMesh.position.set(-center.x, -center.y, -center.z);
+      depthMesh.renderOrder = 10;
+      depthMesh.visible = !isOpaque && !isoWireframe;
+      isoGroup.add(depthMesh);
+
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: hasColors ? 0xffffff : colorHex,
+        vertexColors: hasColors,
+        transparent: !isOpaque,
+        opacity: isOpaque ? 1.0 : isoOpacity,
+        roughness: 0.28,
+        metalness: 0.08,
+        side: isoWireframe ? THREE.DoubleSide : THREE.FrontSide,
+        wireframe: isoWireframe,
+        depthWrite: isOpaque,
+        depthTest: true,
+        depthFunc: THREE.LessEqualDepth,
+      });
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.position.set(-center.x, -center.y, -center.z);
+      mesh.renderOrder = isOpaque ? 2 : 11;
+      isoGroup.add(mesh);
+
+      if (isPos) {
+        isoMatRefs.current.posMat = mat;
+        isoMatRefs.current.posDepth = depthMesh;
+        isoMatRefs.current.posMesh = mesh;
+        isoMatRefs.current.posHasColors = hasColors;
+      } else {
+        isoMatRefs.current.negMat = mat;
+        isoMatRefs.current.negDepth = depthMesh;
+        isoMatRefs.current.negMesh = mesh;
+        isoMatRefs.current.negHasColors = hasColors;
+      }
+    };
+
+    if (isosurface.positive && isosurface.positive.triangle_count > 0) {
+      addLobe(isosurface.positive, new THREE.Color(isoPosColor || '#0ea5e9').getHex(), true);
+    }
+    if (isosurface.negative && isosurface.negative.triangle_count > 0) {
+      addLobe(isosurface.negative, new THREE.Color(isoNegColor || '#f43f5e').getHex(), false);
+    }
+
+    scene.add(isoGroup);
+    isoGroupRef.current = isoGroup;
+    invalidate.current();
+  }, [
+    atoms,
+    moleculeCenter,
+    isosurface?.positive.positions,
+    isosurface?.positive.indices,
+    isosurface?.positive.normals,
+    !!isosurface?.positive.colors?.length,
+    isosurface?.negative,
+  ]);
+
+  // Layer 3 (Stratified): Zero-rebuild Material-Only updates (instant 60fps opacity slider / wireframe / color pick)
+  useEffect(() => {
+    const isoGroup = isoGroupRef.current;
+    if (!isoGroup) return;
+    isoGroup.visible = showIso;
+    const isOpaque = isoOpacity >= 0.99;
+    const refs = isoMatRefs.current;
+    const apply = (
+      mat: THREE.MeshPhysicalMaterial | null,
+      depth: THREE.Mesh | null,
+      mesh: THREE.Mesh | null,
+      hasColors: boolean,
+      hex: string
+    ) => {
+      if (!mat) return;
+      if (!hasColors) mat.color.set(hex);
+      mat.transparent = !isOpaque;
+      mat.opacity = isOpaque ? 1.0 : isoOpacity;
+      mat.wireframe = isoWireframe;
+      mat.side = isoWireframe ? THREE.DoubleSide : THREE.FrontSide;
+      mat.depthWrite = isOpaque;
+      mat.needsUpdate = true;
+      if (depth) depth.visible = !isOpaque && !isoWireframe;
+      if (mesh) mesh.renderOrder = isOpaque ? 2 : 11;
+    };
+    apply(refs.posMat, refs.posDepth, refs.posMesh, refs.posHasColors, isoPosColor || '#0ea5e9');
+    apply(refs.negMat, refs.negDepth, refs.negMesh, refs.negHasColors, isoNegColor || '#f43f5e');
+    invalidate.current();
+  }, [showIso, isoOpacity, isoPosColor, isoNegColor, isoWireframe]);
+
+  // Layer 1: Populate / update molecular skeleton & overlays when molecule, style, charges, or overlays change
   useEffect(() => {
     const scene = sceneRef.current;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     if (!scene || !camera || !controls) return;
 
-    positiveGeometry.current = null;
-    // Remove previous dynamic group
+    // Remove previous dynamic skeleton group
     const prevGroup = scene.getObjectByName('wavecraft-mol-group');
     if (prevGroup) {
       disposeObject(prevGroup);
       scene.remove(prevGroup);
     }
+    selectionRingsRef.current = [];
 
     const group = new THREE.Group();
     group.name = 'wavecraft-mol-group';
@@ -816,16 +1011,8 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
     pickableObjectsRef.current = [];
     labelsRef.current = [];
 
-    // Compute molecule centroid
-    const center = new THREE.Vector3();
-    if (atoms.length > 0) {
-      for (const a of atoms) {
-        center.x += a.x;
-        center.y += a.y;
-        center.z += a.z;
-      }
-      center.divideScalar(atoms.length);
-    }
+    // Use synchronous molecule centroid shared with Layer 2
+    const center = moleculeCenter.clone();
     centerOffsetRef.current.copy(center);
 
     const sphereGeo = new THREE.SphereGeometry(1, 32, 24);
@@ -865,6 +1052,7 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
       }
     }
 
+    const outlineInstances: { pos: THREE.Vector3; radius: number }[] = [];
     const atomFinish = {
       roughness: hasPlanarityColor ? 0.22 : 0.25,
       metalness: hasPlanarityColor ? 0.08 : 0.15,
@@ -900,7 +1088,7 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
       };
       atomArrayIdxByNum.set(atom.index, atomItems.length);
       atomItems.push(item);
-      if (isSelected || atomOpacity < 0.999 || (outlineMat && dev !== undefined)) {
+      if (isSelected || atomOpacity < 0.999) {
         const mat = new THREE.MeshStandardMaterial({
           ...atomFinish, color: colorHex,
           transparent: atomOpacity < 0.999, opacity: atomOpacity, depthWrite: atomOpacity >= 0.5,
@@ -913,10 +1101,7 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
       }
 
       if (outlineMat && dev !== undefined) {
-        const outlineMesh = new THREE.Mesh(sphereGeo, outlineMat);
-        item.outline = outlineMesh;
-        outlineMesh.scale.setScalar(radius * 1.11);
-        group.add(outlineMesh);
+        outlineInstances.push({ pos: item.base, radius: radius * 1.11 });
       }
 
       if (isSelected) {
@@ -929,8 +1114,25 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
         item.ring = ring;
         ring.userData = { atomIndex: atom.index, isSelectionRing: true };
         group.add(ring);
+        selectionRingsRef.current.push(ring);
         pickableObjectsRef.current.push(ring);
       }
+    }
+
+    // Batched InstancedMesh for VMD dark back-face outlines (1 draw call instead of N meshes!)
+    if (outlineMat && outlineInstances.length > 0) {
+      const outlineInst = new THREE.InstancedMesh(sphereGeo, outlineMat, outlineInstances.length);
+      const dummy = new THREE.Object3D();
+      for (let oi = 0; oi < outlineInstances.length; oi++) {
+        dummy.position.copy(outlineInstances[oi].pos);
+        dummy.scale.setScalar(outlineInstances[oi].radius);
+        dummy.updateMatrix();
+        outlineInst.setMatrixAt(oi, dummy.matrix);
+      }
+      outlineInst.instanceMatrix.needsUpdate = true;
+      group.add(outlineInst);
+    } else if (outlineMat) {
+      outlineMat.dispose();
     }
 
     // Bonds
@@ -1015,7 +1217,13 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
       spheres.userData.atomIndices = atomItems.filter(a => !a.mesh).map(a => a.index);
       pickableObjectsRef.current.push(spheres);
     }
+    if (atoms.length === 0) {
+      sphereGeo.dispose();
+    }
     const cylinders = batchOpaque(group, cylGeo, bondFinish, bondItems);
+    if (!cylinders && !bondItems.some((b) => b.mesh)) {
+      cylGeo.dispose();
+    }
     bondItemsRef.current = bondItems;
     transformsRef.current = createMoleculeTransforms(atomItems, bondItems, spheres, cylinders);
     transformsRef.current(null, 0);
@@ -1025,7 +1233,6 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
       const hAtomMap = new Map<number, Atom3D>();
       for (const a of atoms) hAtomMap.set(a.index, a);
       const hUp = new THREE.Vector3(0, 1, 0);
-      const hCylGeo = new THREE.CylinderGeometry(1, 1, 1, 16);
       const hPts: { atom: Atom3D; pos: THREE.Vector3 }[] = [];
       for (const idx of highlightedAtoms) {
         const a = hAtomMap.get(idx);
@@ -1051,23 +1258,32 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
           halo.position.copy(hp.pos);
           group.add(halo);
         }
-        const tubeMat = new THREE.MeshStandardMaterial({
-          color: 0xfbbf24,
-          emissive: 0xf59e0b,
-          emissiveIntensity: 0.55,
-          roughness: 0.25,
-        });
-        for (let k = 0; k < hPts.length - 1; k++) {
-          const pA = hPts[k].pos;
-          const pB = hPts[k + 1].pos;
-          const seg = new THREE.Vector3().subVectors(pB, pA);
-          const segLen = seg.length();
-          if (segLen > 1e-4) {
-            const cyl = new THREE.Mesh(hCylGeo, tubeMat);
-            cyl.position.copy(pA).add(pB).multiplyScalar(0.5);
-            cyl.quaternion.setFromUnitVectors(hUp, seg.clone().normalize());
-            cyl.scale.set(0.145, segLen, 0.145);
-            group.add(cyl);
+        if (hPts.length >= 2) {
+          const hCylGeo = new THREE.CylinderGeometry(1, 1, 1, 16);
+          const tubeMat = new THREE.MeshStandardMaterial({
+            color: 0xfbbf24,
+            emissive: 0xf59e0b,
+            emissiveIntensity: 0.55,
+            roughness: 0.25,
+          });
+          let addedHCyl = false;
+          for (let k = 0; k < hPts.length - 1; k++) {
+            const pA = hPts[k].pos;
+            const pB = hPts[k + 1].pos;
+            const seg = new THREE.Vector3().subVectors(pB, pA);
+            const segLen = seg.length();
+            if (segLen > 1e-4) {
+              const cyl = new THREE.Mesh(hCylGeo, tubeMat);
+              cyl.position.copy(pA).add(pB).multiplyScalar(0.5);
+              cyl.quaternion.setFromUnitVectors(hUp, seg.clone().normalize());
+              cyl.scale.set(0.145, segLen, 0.145);
+              group.add(cyl);
+              addedHCyl = true;
+            }
+          }
+          if (!addedHCyl) {
+            hCylGeo.dispose();
+            tubeMat.dispose();
           }
         }
         // Angle arc for 3 highlighted atoms (a - b - c)
@@ -1226,58 +1442,8 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
       }
     }
 
-    // Dual-phase 3D Marching Cubes Isosurface (Zero-penetration opaque OR 2-pass FrontSide depth-prepass translucent)
-    if (showIso && isosurface) {
-      const isOpaque = isoOpacity >= 0.99;
-      const addIsosurfaceLayer = (geom: THREE.BufferGeometry, colorHex: number, hasColors: boolean) => {
-        if (!isOpaque && !isoWireframe) {
-          // Pass 1: Depth Pre-Pass locks ONLY the closest outward shell so back faces & far dimer lobes NEVER stripe or bleed through
-          const depthMat = new THREE.MeshBasicMaterial({
-            colorWrite: false,
-            depthWrite: true,
-            depthTest: true,
-            side: THREE.FrontSide,
-          });
-          const depthMesh = new THREE.Mesh(geom, depthMat);
-          depthMesh.position.set(-center.x, -center.y, -center.z);
-          depthMesh.renderOrder = 10;
-          group.add(depthMesh);
-        }
-
-        const mat = new THREE.MeshPhysicalMaterial({
-          color: hasColors ? 0xffffff : colorHex,
-          vertexColors: hasColors,
-          transparent: !isOpaque,
-          opacity: isOpaque ? 1.0 : isoOpacity,
-          roughness: 0.28,
-          metalness: 0.08,
-          side: isoWireframe ? THREE.DoubleSide : THREE.FrontSide,
-          wireframe: isoWireframe,
-          depthWrite: isOpaque,
-          depthTest: true,
-          depthFunc: isOpaque ? THREE.LessEqualDepth : THREE.LessEqualDepth,
-        });
-        const mesh = new THREE.Mesh(geom, mat);
-        mesh.position.set(-center.x, -center.y, -center.z);
-        mesh.renderOrder = isOpaque ? 2 : 11;
-        group.add(mesh);
-      };
-
-      if (isosurface.positive && isosurface.positive.triangle_count > 0) {
-        const hasColors = !!(isosurface.positive.colors && isosurface.positive.colors.length > 0);
-        const posGeom = buildMeshGeometry(isosurface.positive);
-        positiveGeometry.current = posGeom;
-        const posColorHex = new THREE.Color(isoPosColor || '#0ea5e9').getHex();
-        addIsosurfaceLayer(posGeom, posColorHex, hasColors);
-      }
-
-      if (isosurface.negative && isosurface.negative.triangle_count > 0) {
-        const hasColors = !!(isosurface.negative.colors && isosurface.negative.colors.length > 0);
-        const negGeom = buildMeshGeometry(isosurface.negative);
-        const negColorHex = new THREE.Color(isoNegColor || '#f43f5e').getHex();
-        addIsosurfaceLayer(negGeom, negColorHex, hasColors);
-      }
-    }
+    // (Isosurface layer is managed independently in Layer 2/3 above so opacity/color/wireframe
+    //  edits and atom picking never trigger cross-layer GPU rebuilds.)
 
     // Native WebGL Sprite Atom Labels (Zero lag, dual-color crisp pill, camera-facing anchor)
     const showScalarLabels = Boolean(scalarOverlay?.showValues && scalarMap.size > 0);
@@ -1561,11 +1727,12 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
         hasFittedVisibleRef.current = false;
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
-            setCameraPreset('fit');
+            setCameraPresetRef.current('fit');
           });
         });
       }
     }
+    invalidate.current();
   }, [
     atoms,
     bonds,
@@ -1575,16 +1742,6 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
     chargeMap,
     bondOrderMap,
     selectedIndices,
-    isosurface?.positive.positions,
-    isosurface?.positive.indices,
-    isosurface?.positive.normals,
-    !!isosurface?.positive.colors?.length,
-    isosurface?.negative,
-    showIso,
-    isoOpacity,
-    isoPosColor,
-    isoNegColor,
-    isoWireframe,
     dipoleVector,
     fragmentDipoles,
     dipoleStyle,
@@ -1657,6 +1814,7 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
   useEffect(() => {
     if (sceneRef.current) {
       sceneRef.current.background = new THREE.Color(canvasBg);
+      invalidate.current();
     }
   }, [canvasBg]);
 
@@ -1710,6 +1868,8 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
 
   const handleCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (selectMode !== 'none') return;
+    // Suppress accidental atom click / deselect after rotating or panning (>4px pointer drag)
+    if ((controlsRef.current?.lastDragDistance ?? 0) > 4) return;
     const el = containerRef.current;
     const cam = cameraRef.current;
     if (!el || !cam || vibAtomsRef.current.length === 0) return;
@@ -2191,6 +2351,7 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
             >
               <button
                 onClick={() => {
+                  labelScopeUserSetRef.current = true;
                   setLabelScope((prev) => {
                     if (prev === 'all') return 'heavy';
                     if (prev === 'heavy') return 'selected';
@@ -2313,6 +2474,32 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
               <Move className="w-3.5 h-3.5" />
               <span>{dragAction === 'pan' ? '平移中' : '平移'}</span>
             </button>
+          </Tooltip>
+
+          <Tooltip
+            content="切换键鼠操作习惯预设（支持 Shift+左键绕屏幕法线 Z 轴滚转）：WaveCraft 默认 / GaussView (Shift+左键平移, 右键缩放) / VMD / PyMOL (中键平移, 右键缩放)"
+            title="键鼠交互习惯预设"
+            position="bottom"
+          >
+            <select
+              value={controlPreset}
+              onChange={(e) => {
+                const v = e.target.value as 'wavecraft' | 'gaussview' | 'vmd' | 'pymol';
+                setControlPreset(v);
+                try {
+                  localStorage.setItem('wavecraft_3d_control_preset', v);
+                } catch {
+                  // ignore
+                }
+              }}
+              aria-label="3D 键鼠习惯预设"
+              className="px-1.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-[10px] text-slate-300 hover:text-white cursor-pointer"
+            >
+              <option value="wavecraft">WaveCraft</option>
+              <option value="gaussview">GaussView</option>
+              <option value="vmd">VMD</option>
+              <option value="pymol">PyMOL</option>
+            </select>
           </Tooltip>
 
           {/* Quick height presets */}

@@ -749,7 +749,7 @@ export const MultiMolEnergyDiagram: React.FC<{
                         {it.lumoEv.toFixed(2)}
                       </text>
                     )}
-                    {gapPx > 28 && (
+                    {showGapLabels && gapPx > 28 && (
                       <line
                         x1={cx}
                         y1={yL + 8}
@@ -761,17 +761,21 @@ export const MultiMolEnergyDiagram: React.FC<{
                         markerEnd="url(#wc-gap-arrow-end)"
                       />
                     )}
-                    <rect
-                      x={cx - 30}
-                      y={yMid - 10}
-                      width={60}
-                      height={20}
-                      rx={4}
-                      fill={exportBg === 'transparent' ? 'rgba(255,255,255,0.85)' : exportBg}
-                    />
-                    <text x={cx} y={yMid + 4.5} textAnchor="middle" fontSize={effFont - 1} fontWeight="bold" fill={gapColor}>
-                      {it.gapEv.toFixed(2)} eV
-                    </text>
+                    {showGapLabels && (
+                      <>
+                        <rect
+                          x={cx - 30}
+                          y={yMid - 10}
+                          width={60}
+                          height={20}
+                          rx={4}
+                          fill={exportBg === 'transparent' ? 'rgba(255,255,255,0.85)' : exportBg}
+                        />
+                        <text x={cx} y={yMid + 4.5} textAnchor="middle" fontSize={effFont - 1} fontWeight="bold" fill={gapColor}>
+                          {it.gapEv.toFixed(2)} eV
+                        </text>
+                      </>
+                    )}
                     <line x1={cx - halfBar} y1={yH} x2={cx + halfBar} y2={yH} stroke={homoColor} strokeWidth={strokeWidth} strokeLinecap="round" />
                     {showEnergyLabels && (
                       <text x={cx + halfBar + 6} y={yH + 4} fontSize={effFont - 1.5} fontWeight="bold" fill={homoColor}>

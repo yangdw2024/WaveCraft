@@ -33,15 +33,73 @@ import { decodeSlice, decodeSurface, type CubeRequest, type PackedSlice, type Pa
   type RemoteCubeMeta, type SlicePlane } from './remoteCube';
 
 const BASE = '/api';
+const BOOT_STORAGE_KEY = 'wavecraft_boot_nonce_v1';
 let cachedSessionToken: string | null = null;
 let pendingSessionPromise: Promise<string> | null = null;
+
+function captureBootNonce(): string {
+  try {
+    if (typeof window !== 'undefined') {
+      const hash = window.location.hash || '';
+      const m = hash.match(/(?:^|[#&])boot=([^&]{8,256})/);
+      if (m && m[1]) {
+        let nonce = m[1];
+        try {
+          nonce = decodeURIComponent(m[1]);
+        } catch {
+          nonce = m[1];
+        }
+        try {
+          window.sessionStorage.setItem(BOOT_STORAGE_KEY, nonce);
+        } catch {
+          // ignore storage quota errors
+        }
+        // Scrub #boot= from the address bar so screenshots / bookmarks don't leak it.
+        const cleanedHash = hash
+          .replace(/^#/, '')
+          .split('&')
+          .filter((seg) => !seg.startsWith('boot='))
+          .join('&');
+        const nextUrl =
+          window.location.pathname +
+          window.location.search +
+          (cleanedHash ? `#${cleanedHash}` : '');
+        try {
+          window.history.replaceState(null, '', nextUrl);
+        } catch {
+          // ignore history errors
+        }
+        return nonce;
+      }
+      const stored = window.sessionStorage.getItem(BOOT_STORAGE_KEY);
+      if (stored) return stored;
+    }
+  } catch {
+    // ignore non-browser env
+  }
+  return '';
+}
+
+const initialBootNonce = captureBootNonce();
+
+function getBootNonce(): string {
+  return captureBootNonce() || initialBootNonce;
+}
 
 async function ensureSessionToken(forceRefresh = false): Promise<string> {
   if (cachedSessionToken && !forceRefresh) {
     return cachedSessionToken;
   }
   if (!pendingSessionPromise || forceRefresh) {
-    pendingSessionPromise = fetch(`${BASE}/session`, { cache: 'no-store' })
+    const boot = getBootNonce();
+    const qs = boot ? `?boot=${encodeURIComponent(boot)}` : '';
+    const headers: Record<string, string> = {};
+    if (boot) headers['X-WaveCraft-Boot'] = boot;
+    pendingSessionPromise = fetch(`${BASE}/session${qs}`, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers,
+    })
       .then(async (res) => {
         if (!res.ok) return '';
         const data = await res.json();
@@ -80,6 +138,7 @@ async function sessionFetch(url: string, init?: RequestInit): Promise<Response> 
 
   let res = await safeFetch(`${BASE}${url}`, {
     ...init,
+    credentials: 'same-origin',
     headers: buildHeaders(token),
   });
   if (res.status === 401 && !isPublic) {
@@ -87,6 +146,7 @@ async function sessionFetch(url: string, init?: RequestInit): Promise<Response> 
     if (refreshed) {
       res = await safeFetch(`${BASE}${url}`, {
         ...init,
+        credentials: 'same-origin',
         headers: buildHeaders(refreshed),
       });
     }
@@ -169,10 +229,10 @@ export const api = {
     }
   },
 
-  openNativeFileDialog: () =>
-    reqJson<{ file_path: string | null; cancelled: boolean }>('/dialog/open-file', {
+  openNativeFileDialog: (opts?: { mode?: 'quantum' | 'executable'; multiple?: boolean }) =>
+    reqJson<{ file_path: string | null; file_paths?: string[]; cancelled: boolean }>('/dialog/open-file', {
       method: 'POST',
-      body: '{}',
+      body: JSON.stringify(opts || {}),
     }),
 
   openNativeFolderDialog: () =>
@@ -181,15 +241,16 @@ export const api = {
       body: '{}',
     }),
 
-  inspectMolecule: (file_path: string) => {
+  inspectMolecule: (file_path: string, signal?: AbortSignal) => {
     const cleanPath = file_path.trim().replace(/^["']|["']$/g, '');
     return reqJson<MoleculeInspection>('/inspect', {
       method: 'POST',
       body: JSON.stringify({ file_path: cleanPath }),
+      signal,
     });
   },
 
-  calculateCharges: (file_path: string, method: string) =>
+  calculateCharges: (file_path: string, method: string, signal?: AbortSignal) =>
     reqJson<{
       task_id: string;
       method: string;
@@ -199,17 +260,19 @@ export const api = {
     }>('/charges', {
       method: 'POST',
       body: JSON.stringify({ file_path, method }),
+      signal,
     }),
 
-  compareCharges: (file_path: string, methods: string[]) =>
+  compareCharges: (file_path: string, methods: string[], signal?: AbortSignal) =>
     reqJson<{
       series: { method: string; charges: ChargeEntry[]; duration_ms: number }[];
     }>('/charges/compare', {
       method: 'POST',
       body: JSON.stringify({ file_path, methods }),
+      signal,
     }),
 
-  calculateBondOrders: (file_path: string, method: string) =>
+  calculateBondOrders: (file_path: string, method: string, signal?: AbortSignal) =>
     reqJson<{
       task_id: string;
       method: string;
@@ -219,9 +282,15 @@ export const api = {
     }>('/bonds', {
       method: 'POST',
       body: JSON.stringify({ file_path, method }),
+      signal,
     }),
 
-  calculateOrbitalComposition: (file_path: string, orbital_index: number, method: string) =>
+  calculateOrbitalComposition: (
+    file_path: string,
+    orbital_index: number,
+    method: string,
+    signal?: AbortSignal
+  ) =>
     reqJson<{
       task_id: string;
       orbital_index: number;
@@ -232,59 +301,87 @@ export const api = {
     }>('/orbital/composition', {
       method: 'POST',
       body: JSON.stringify({ file_path, orbital_index, method }),
+      signal,
     }),
 
-  computeOrbitalCube: (
+  computeOrbitalCube: async (
     file_path: string,
     orbital_index: number,
     grid_quality: string,
-    isovalue: number
-  ) =>
-    reqJson<{
+    isovalue: number,
+    signal?: AbortSignal
+  ) => {
+    const res = await reqJson<{
       task_id: string;
       cube_id: string;
       cube_path: string;
       duration_ms: number;
       slice_2d: Slice2DData;
-      isosurface: DualIsosurfaceResult;
+      isosurface: DualIsosurfaceResult | null;
       stdout: string;
     }>('/orbital/cube', {
       method: 'POST',
-      body: JSON.stringify({ file_path, orbital_index, grid_quality, isovalue }),
-    }),
+      body: JSON.stringify({
+        file_path,
+        orbital_index,
+        grid_quality,
+        isovalue,
+        omit_inline_mesh: true,
+      }),
+      signal,
+    });
+    const isosurface =
+      res.isosurface ??
+      (res.cube_id ? await api.getCubeIsosurface(res.cube_id, isovalue, undefined, signal) : null);
+    return { ...res, isosurface: isosurface as DualIsosurfaceResult };
+  },
 
-  computeRealspace: (params: {
-    file_path: string;
-    func_id: string;
-    grid_quality: string;
-    isovalue: number;
-    plane: string;
-  }) =>
-    reqJson<{
+  computeRealspace: async (
+    params: {
+      file_path: string;
+      func_id: string;
+      grid_quality: string;
+      isovalue: number;
+      plane: string;
+    },
+    signal?: AbortSignal
+  ) => {
+    const res = await reqJson<{
       task_id: string;
       cube_id: string;
       cube_path: string;
       duration_ms: number;
       slice_2d: Slice2DData;
-      isosurface: DualIsosurfaceResult;
+      isosurface: DualIsosurfaceResult | null;
       stdout: string;
     }>('/realspace', {
       method: 'POST',
-      body: JSON.stringify(params),
-    }),
+      body: JSON.stringify({ ...params, omit_inline_mesh: true }),
+      signal,
+    });
+    const isosurface =
+      res.isosurface ??
+      (res.cube_id
+        ? await api.getCubeIsosurface(res.cube_id, params.isovalue, undefined, signal)
+        : null);
+    return { ...res, isosurface: isosurface as DualIsosurfaceResult };
+  },
 
-  computeEspMappedSurface: (params: {
-    file_path: string;
-    grid_quality?: string;
-    isovalue?: number;
-    color_min_au?: number;
-    color_max_au?: number;
-    auto_range?: boolean;
-    color_low?: string;
-    color_mid?: string;
-    color_high?: string;
-  }) =>
-    reqJson<{
+  computeEspMappedSurface: async (
+    params: {
+      file_path: string;
+      grid_quality?: string;
+      isovalue?: number;
+      color_min_au?: number;
+      color_max_au?: number;
+      auto_range?: boolean;
+      color_low?: string;
+      color_mid?: string;
+      color_high?: string;
+    },
+    signal?: AbortSignal
+  ) => {
+    const res = await reqJson<{
       task_id: string;
       cube_id: string | null;
       color_cube_id: string | null;
@@ -297,8 +394,28 @@ export const api = {
       stdout: string;
     }>('/realspace/esp-mapped', {
       method: 'POST',
-      body: JSON.stringify(params),
-    }),
+      body: JSON.stringify({ ...params, omit_inline_mesh: true }),
+      signal,
+    });
+    if (!res.isosurface && res.cube_id) {
+      res.isosurface = await api.getCubeIsosurface(
+        res.cube_id,
+        params.isovalue ?? 0.001,
+        {
+          color_cube_id: res.color_cube_id,
+          color_mode: 'bwr',
+          color_min: res.color_range_au?.[0],
+          color_max: res.color_range_au?.[1],
+          color_low: params.color_low,
+          color_mid: params.color_mid,
+          color_high: params.color_high,
+          include_colors: true,
+        },
+        signal
+      );
+    }
+    return res;
+  },
 
   getCubeSlice: (cube_id: string, plane: string, index?: number) => {
     const q = new URLSearchParams({ plane });
@@ -369,12 +486,15 @@ export const api = {
       }>;
     }>('/manual/info'),
 
-  calculateDos: (params: {
-    file_path: string;
-    fwhm_ev: number;
-    broadening: string;
-    num_points?: number;
-  }) =>
+  calculateDos: (
+    params: {
+      file_path: string;
+      fwhm_ev: number;
+      broadening: string;
+      num_points?: number;
+    },
+    signal?: AbortSignal
+  ) =>
     reqJson<{
       curve: DosCurve;
       orbitals: OrbitalInfo[];
@@ -383,14 +503,18 @@ export const api = {
     }>('/dos', {
       method: 'POST',
       body: JSON.stringify(params),
+      signal,
     }),
 
-  calculateSpectrum: (params: {
-    file_path: string;
-    spec_type: string;
-    fwhm: number;
-    broadening: string;
-  }) =>
+  calculateSpectrum: (
+    params: {
+      file_path: string;
+      spec_type: string;
+      fwhm: number;
+      broadening: string;
+    },
+    signal?: AbortSignal
+  ) =>
     reqJson<{
       curve: SpectrumCurve;
       thermochemistry: Record<string, any>;
@@ -399,17 +523,21 @@ export const api = {
     }>('/spectrum', {
       method: 'POST',
       body: JSON.stringify(params),
+      signal,
     }),
 
-  calculateWeakInteraction: (params: {
-    file_path: string;
-    method: string;
-    grid_quality: string;
-    output_mode: 'scatter' | 'cube' | 'both';
-    fragment_atoms?: string;
-    isovalue?: number;
-  }) =>
-    reqJson<{
+  calculateWeakInteraction: async (
+    params: {
+      file_path: string;
+      method: string;
+      grid_quality: string;
+      output_mode: 'scatter' | 'cube' | 'both';
+      fragment_atoms?: string;
+      isovalue?: number;
+    },
+    signal?: AbortSignal
+  ) => {
+    const res = await reqJson<{
       task_id: string;
       method: string;
       mode: string;
@@ -426,8 +554,29 @@ export const api = {
       stdout: string;
     }>('/weak-interaction', {
       method: 'POST',
-      body: JSON.stringify(params),
-    }),
+      body: JSON.stringify({ ...params, omit_inline_mesh: true }),
+      signal,
+    });
+    if (!res.isosurface && res.cube_id && params.output_mode !== 'scatter') {
+      const mUpper = params.method.toUpperCase();
+      const defaultIso = mUpper === 'IGMH' || mUpper === 'IGM' || mUpper === 'MIGM' ? 0.005 : 0.5;
+      res.isosurface = await api.getCubeIsosurface(
+        res.cube_id,
+        params.isovalue ?? defaultIso,
+        res.color_cube_id
+          ? {
+              color_cube_id: res.color_cube_id,
+              color_mode: 'bgr',
+              color_min: -0.05,
+              color_max: 0.05,
+              include_colors: true,
+            }
+          : undefined,
+        signal
+      );
+    }
+    return res;
+  },
 
   fetchWeakInteractionRawScatter: async (
     taskId: string
@@ -466,7 +615,7 @@ export const api = {
     return { xy, count, isIntra };
   },
 
-  calculateAim: (file_path: string) =>
+  calculateAim: (file_path: string, signal?: AbortSignal) =>
     reqJson<{
       task_id: string;
       critical_points: CriticalPoint[];
@@ -476,29 +625,49 @@ export const api = {
     }>('/aim', {
       method: 'POST',
       body: JSON.stringify({ file_path }),
+      signal,
     }),
 
-  calculateElectronHole: (params: {
-    file_path: string;
-    excit_log_path: string;
-    state_index?: number;
-    grid_quality?: 'low' | 'medium' | 'high';
-    isovalue?: number;
-  }) =>
-    reqJson<{
+  calculateElectronHole: async (
+    params: {
+      file_path: string;
+      excit_log_path: string;
+      state_index?: number;
+      grid_quality?: 'low' | 'medium' | 'high';
+      isovalue?: number;
+    },
+    signal?: AbortSignal
+  ) => {
+    const res = await reqJson<{
       task_id: string;
       state_index: number;
       isovalue: number;
       metrics: Record<string, number | null | undefined>;
       isosurface?: DualIsosurfaceResult | null;
+      hole_cube_id?: string | null;
+      electron_cube_id?: string | null;
       hole_cube_path?: string | null;
       electron_cube_path?: string | null;
       duration_ms: number;
       stdout: string;
     }>('/excited/hole-electron', {
       method: 'POST',
-      body: JSON.stringify(params),
-    }),
+      body: JSON.stringify({ ...params, omit_inline_mesh: true }),
+      signal,
+    });
+    if (!res.isosurface && res.hole_cube_id && res.electron_cube_id) {
+      const [holeIso, elecIso] = await Promise.all([
+        api.getCubeIsosurface(res.hole_cube_id, res.isovalue, undefined, signal),
+        api.getCubeIsosurface(res.electron_cube_id, res.isovalue, undefined, signal),
+      ]);
+      res.isosurface = {
+        ...holeIso,
+        has_negative: elecIso.positive.triangle_count > 0,
+        negative: elecIso.positive.triangle_count > 0 ? elecIso.positive : null,
+      };
+    }
+    return res;
+  },
 
   calculateNto: (params: {
     file_path: string;
@@ -564,15 +733,18 @@ export const api = {
       body: JSON.stringify(params),
     }),
 
-  calculateTransferIntegral: (params: {
-    file_path: string;
-    method?: 'POD2L' | 'DIPRO';
-    frag1: string;
-    frag2: string;
-    frag1_file?: string;
-    frag2_file?: string;
-    frontier_span?: number;
-  }) =>
+  calculateTransferIntegral: (
+    params: {
+      file_path: string;
+      method?: 'POD2L' | 'DIPRO';
+      frag1: string;
+      frag2: string;
+      frag1_file?: string;
+      frag2_file?: string;
+      frontier_span?: number;
+    },
+    signal?: AbortSignal
+  ) =>
     reqJson<{
       task_id: string;
       coupling: import('../types/quantum').TransferIntegralResult;
@@ -581,18 +753,25 @@ export const api = {
     }>('/coupling/transfer-integral', {
       method: 'POST',
       body: JSON.stringify(params),
+      signal,
     }),
 
-  extractEnergyProfile: (file_paths: string[]) =>
+  extractEnergyProfile: (file_paths: string[], signal?: AbortSignal) =>
     reqJson<{
       points: import('../types/quantum').EnergyProfileExtractedPoint[];
       errors: Array<{ file_path: string; error: string }>;
     }>('/energy-profile/extract', {
       method: 'POST',
       body: JSON.stringify({ file_paths }),
+      signal,
     }),
 
-  calculateAromaticity: (file_path: string, method: string, ring_atoms: string) =>
+  calculateAromaticity: (
+    file_path: string,
+    method: string,
+    ring_atoms: string,
+    signal?: AbortSignal
+  ) =>
     reqJson<{
       task_id: string;
       method: string;
@@ -603,6 +782,7 @@ export const api = {
     }>('/aromaticity', {
       method: 'POST',
       body: JSON.stringify({ file_path, method, ring_atoms }),
+      signal,
     }),
 
   calculateLine: (params: {
@@ -624,7 +804,7 @@ export const api = {
       body: JSON.stringify(params),
     }),
 
-  calculateFuzzy: (file_path: string, method = 'li_di') =>
+  calculateFuzzy: (file_path: string, method = 'li_di', signal?: AbortSignal) =>
     reqJson<{
       task_id: string;
       analysis: string;
@@ -634,9 +814,10 @@ export const api = {
     }>('/fuzzy', {
       method: 'POST',
       body: JSON.stringify({ file_path, method }),
+      signal,
     }),
 
-  calculateCdft: (file_path: string, method = 'ow_fukui') =>
+  calculateCdft: (file_path: string, method = 'ow_fukui', signal?: AbortSignal) =>
     reqJson<{
       task_id: string;
       mode: string;
@@ -646,9 +827,10 @@ export const api = {
     }>('/cdft', {
       method: 'POST',
       body: JSON.stringify({ file_path, method }),
+      signal,
     }),
 
-  calculateMultipole: (file_path: string) =>
+  calculateMultipole: (file_path: string, signal?: AbortSignal) =>
     reqJson<{
       task_id: string;
       multipole: MultipoleResult;
@@ -657,20 +839,25 @@ export const api = {
     }>('/multipole', {
       method: 'POST',
       body: JSON.stringify({ file_path }),
+      signal,
     }),
 
-  calculateFragmentMultipole: (params: {
-    file_path: string;
-    fragments: string[];
-    partition?: 'becke' | 'hirshfeld';
-    origin_mode?: 'centroid' | 'origin';
-  }) =>
+  calculateFragmentMultipole: (
+    params: {
+      file_path: string;
+      fragments: string[];
+      partition?: 'becke' | 'hirshfeld';
+      origin_mode?: 'centroid' | 'origin';
+    },
+    signal?: AbortSignal
+  ) =>
     reqJson<import('../types/quantum').FragmentDipoleResponse>('/multipole/fragments', {
       method: 'POST',
       body: JSON.stringify(params),
+      signal,
     }),
 
-  calculatePlanarity: (file_path: string, heavy_only = true) =>
+  calculatePlanarity: (file_path: string, heavy_only = true, signal?: AbortSignal) =>
     reqJson<{
       task_id: string;
       heavy_only: boolean;
@@ -680,9 +867,10 @@ export const api = {
     }>('/planarity', {
       method: 'POST',
       body: JSON.stringify({ file_path, heavy_only }),
+      signal,
     }),
 
-  calculateEspSurface: (file_path: string, grid_spacing = 0.25) =>
+  calculateEspSurface: (file_path: string, grid_spacing = 0.25, signal?: AbortSignal) =>
     reqJson<{
       task_id: string;
       grid_spacing: number;
@@ -692,6 +880,7 @@ export const api = {
     }>('/esp-surface', {
       method: 'POST',
       body: JSON.stringify({ file_path, grid_spacing }),
+      signal,
     }),
 
   runOscBatchWorkflow: (params: {

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, ChevronLeft, ChevronRight, Columns, LayoutGrid, Loader2, MoveUpRight, Pause, Play, Rows, Sparkles, Waves } from 'lucide-react';
 import { api } from '../api/client';
+import { isAbortError, useAbortableRequest } from '../hooks/useAbortableRequest';
 import type {
   DosCurve,
   DualIsosurfaceResult,
@@ -45,22 +46,30 @@ export const DosWorkspace: React.FC<{
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const { nextSignal } = useAbortableRequest();
+
   const runDos = async (nextFwhm?: number, nextBroad?: 'Gaussian' | 'Lorentzian') => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
+    const signal = nextSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.calculateDos({
-        file_path: inspection.file_path,
-        fwhm_ev: nextFwhm ?? fwhm,
-        broadening: nextBroad ?? broadening,
-      });
+      const res = await api.calculateDos(
+        {
+          file_path: inspection.file_path,
+          fwhm_ev: nextFwhm ?? fwhm,
+          broadening: nextBroad ?? broadening,
+        },
+        signal
+      );
+      if (signal.aborted) return;
       setCurve(res.curve);
       setOrbitals(res.orbitals);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError((e instanceof Error ? e.message : String(e)) || 'DOS 计算失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
@@ -282,8 +291,10 @@ export const SpectrumWorkspace: React.FC<{
       return score(a.name) - score(b.name);
     });
 
+  const { nextSignal } = useAbortableRequest();
+
   const runSpectrum = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
     const ext = inspection.extension.toLowerCase();
     if (!['out', 'log', 'txt', 'dat', 'csv'].includes(ext)) {
       setError(
@@ -291,15 +302,20 @@ export const SpectrumWorkspace: React.FC<{
       );
       return;
     }
+    const signal = nextSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.calculateSpectrum({
-        file_path: inspection.file_path,
-        spec_type: specType,
-        fwhm,
-        broadening,
-      });
+      const res = await api.calculateSpectrum(
+        {
+          file_path: inspection.file_path,
+          spec_type: specType,
+          fwhm,
+          broadening,
+        },
+        signal
+      );
+      if (signal.aborted) return;
       setCurve(res.curve);
       const modes = res.normal_modes || [];
       setNormalModes(modes);
@@ -326,9 +342,10 @@ export const SpectrumWorkspace: React.FC<{
         );
       }
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError((e instanceof Error ? e.message : String(e)) || '光谱解析失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
@@ -973,8 +990,10 @@ export const WeakInteractionWorkspace: React.FC<{
       ? `2 片段（${activeFragments[0]} ↔ 互补集 c）`
       : `${activeFragments.length} 片段（${activeFragments.join(' / ')}）`;
 
+  const { nextSignal } = useAbortableRequest();
+
   const runWeak = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
     const totalAtoms = inspection.atoms.length;
     if (activeFragments.length > 0) {
       for (let i = 0; i < activeFragments.length; i++) {
@@ -1017,17 +1036,22 @@ export const WeakInteractionWorkspace: React.FC<{
         }
       }
     }
+    const signal = nextSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.calculateWeakInteraction({
-        file_path: inspection.file_path,
-        method,
-        grid_quality: gridQuality,
-        output_mode: outputMode,
-        fragment_atoms: fragmentAtoms || undefined,
-        isovalue,
-      });
+      const res = await api.calculateWeakInteraction(
+        {
+          file_path: inspection.file_path,
+          method,
+          grid_quality: gridQuality,
+          output_mode: outputMode,
+          fragment_atoms: fragmentAtoms || undefined,
+          isovalue,
+        },
+        signal
+      );
+      if (signal.aborted) return;
       setPoints(res.scatter_points);
       setPackedXyB64(res.scatter_packed_b64 || '');
       setRawScatterCount(res.scatter_raw_count || res.scatter_points.length);
@@ -1043,17 +1067,24 @@ export const WeakInteractionWorkspace: React.FC<{
         bgrColorScale.high.toLowerCase() === '#ff0000';
       if (!isDefaultVmd && res.cube_id && res.color_cube_id) {
         try {
-          const recolored = await api.getCubeIsosurface(res.cube_id, isovalue, {
-            color_cube_id: res.color_cube_id,
-            color_mode: 'bgr',
-            color_min: bgrColorScale.min,
-            color_max: bgrColorScale.max,
-            color_low: bgrColorScale.low,
-            color_mid: bgrColorScale.mid,
-            color_high: bgrColorScale.high,
-          });
+          const recolored = await api.getCubeIsosurface(
+            res.cube_id,
+            isovalue,
+            {
+              color_cube_id: res.color_cube_id,
+              color_mode: 'bgr',
+              color_min: bgrColorScale.min,
+              color_max: bgrColorScale.max,
+              color_low: bgrColorScale.low,
+              color_mid: bgrColorScale.mid,
+              color_high: bgrColorScale.high,
+            },
+            signal
+          );
+          if (signal.aborted) return;
           setIsosurface(recolored);
-        } catch {
+        } catch (err) {
+          if (signal.aborted || isAbortError(err)) return;
           setIsosurface(res.isosurface || null);
         }
       } else {
@@ -1061,9 +1092,10 @@ export const WeakInteractionWorkspace: React.FC<{
       }
       setStdout(res.stdout);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError((e instanceof Error ? e.message : String(e)) || '弱相互作用计算失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 

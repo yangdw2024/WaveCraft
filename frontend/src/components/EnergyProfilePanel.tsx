@@ -1,5 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Download,
   FilePlus2,
   FolderOpen,
@@ -9,6 +12,7 @@ import {
   SlidersHorizontal,
   Trash2,
   TrendingUp,
+  Upload,
 } from 'lucide-react';
 import { api } from '../api/client';
 import {
@@ -16,7 +20,10 @@ import {
   type ChartStylePreset,
 } from '../utils/chartTheme';
 import {
+  HA_TO_UNIT,
+  buildCombinedOriginWorksheetTxt,
   buildOriginPlotAndScatterTxt,
+  convertEnergyUnit,
   convertHartreeDelta,
   createDemoEnergyPathways,
   type EnergyPathway,
@@ -25,6 +32,8 @@ import {
 } from '../utils/energyProfile';
 import { getErrorMessage } from '../utils/error';
 import { FloatingPlotCard } from './FloatingPlotCard';
+
+const ENERGY_PROFILE_STORAGE_KEY = 'wavecraft_energy_profile_state_v1';
 
 const PATHWAY_COLORS = [
   '#0072B2', // Okabe-Ito Blue
@@ -49,9 +58,31 @@ function downloadTextFile(filename: string, content: string, mime = 'text/plain;
 }
 
 export const EnergyProfilePanel: React.FC = () => {
-  const [pathways, setPathways] = useState<EnergyPathway[]>(() => createDemoEnergyPathways());
-  const [activePathId, setActivePathId] = useState<string>('path-s0');
-  const [unit, setUnit] = useState<EnergyUnit>('kcal/mol');
+  const [pathways, setPathways] = useState<EnergyPathway[]>(() => {
+    try {
+      const raw = localStorage.getItem(ENERGY_PROFILE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.pathways) && parsed.pathways.length > 0) {
+          return parsed.pathways;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return createDemoEnergyPathways();
+  });
+  const [activePathId, setActivePathId] = useState<string>(() => pathways[0]?.id || 'path-s0');
+  const [unit, setUnit] = useState<EnergyUnit>(() => {
+    try {
+      const raw = localStorage.getItem(ENERGY_PROFILE_STORAGE_KEY);
+      const u = raw ? JSON.parse(raw)?.unit : null;
+      if (u === 'kcal/mol' || u === 'kJ/mol' || u === 'eV' || u === 'cm-1') return u;
+    } catch {
+      // ignore
+    }
+    return 'kcal/mol';
+  });
   const [thermoField, setThermoField] = useState<ThermoField>('gibbs');
   const [includeExcited, setIncludeExcited] = useState<boolean>(true);
   const [presetKey, setPresetKey] = useState<string>('acs-bold');
@@ -71,7 +102,35 @@ export const EnergyProfilePanel: React.FC = () => {
   const [batchPathsText, setBatchPathsText] = useState<string>('');
   const [extracting, setExtracting] = useState<boolean>(false);
   const [extractMsg, setExtractMsg] = useState<string | null>(null);
+  const [extractWarnings, setExtractWarnings] = useState<string[]>([]);
   const svgRef = useRef<SVGSVGElement | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        ENERGY_PROFILE_STORAGE_KEY,
+        JSON.stringify({ pathways, unit, yTitle }),
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [pathways, unit, yTitle]);
+
+  const handleUnitChange = (nextUnit: EnergyUnit) => {
+    if (nextUnit === unit) return;
+    setPathways((prev) =>
+      prev.map((p) => ({
+        ...p,
+        steps: p.steps.map((s) => ({
+          ...s,
+          energy: Number(convertEnergyUnit(s.energy, unit, nextUnit).toFixed(decimals >= 2 ? decimals : 2)),
+        })),
+      })),
+    );
+    setYMinInput('');
+    setYMaxInput('');
+    setUnit(nextUnit);
+  };
 
   const chartStyle: ChartStylePreset['config'] = useMemo(
     () => (CHART_STYLE_PRESETS.find((p) => p.id === presetKey) || CHART_STYLE_PRESETS[0]).config,
@@ -85,13 +144,20 @@ export const EnergyProfilePanel: React.FC = () => {
 
   const handleBrowseAddFile = async () => {
     try {
-      const res = await api.openNativeFileDialog();
-      const fp = res.file_path;
-      if (fp) {
-        setBatchPathsText((prev) => (prev.trim() ? `${prev.trim()}\n${fp}` : fp));
+      const res = await api.openNativeFileDialog({ multiple: true });
+      const fps = res.file_paths && res.file_paths.length > 0
+        ? res.file_paths
+        : res.file_path
+          ? [res.file_path]
+          : [];
+      if (fps.length > 0) {
+        setBatchPathsText((prev) => {
+          const existing = prev.trim();
+          return existing ? `${existing}\n${fps.join('\n')}` : fps.join('\n');
+        });
       }
-    } catch {
-      // cancelled
+    } catch (e) {
+      setExtractMsg(`无法打开文件对话框：${getErrorMessage(e)}`);
     }
   };
 
@@ -106,6 +172,7 @@ export const EnergyProfilePanel: React.FC = () => {
     }
     setExtracting(true);
     setExtractMsg(null);
+    setExtractWarnings([]);
     try {
       const res = await api.extractEnergyProfile(paths);
       if (res.points.length === 0) {
@@ -114,19 +181,41 @@ export const EnergyProfilePanel: React.FC = () => {
         return;
       }
 
-      const pickEnergy = (pt: (typeof res.points)[number]): number | null => {
-        if (thermoField === 'gibbs') return pt.gibbs_free_energy_ha ?? pt.electronic_energy_ha ?? null;
-        if (thermoField === 'enthalpy') return pt.enthalpy_ha ?? pt.electronic_energy_ha ?? null;
-        if (thermoField === 'zpe') return pt.zpe_corrected_ha ?? pt.electronic_energy_ha ?? null;
+      const warningsList: string[] = [];
+      for (const pt of res.points) {
+        if (pt.warnings && pt.warnings.length > 0) {
+          for (const w of pt.warnings) warningsList.push(`[${pt.label}] ${w}`);
+        } else if (pt.normal_termination === false) {
+          warningsList.push(`[${pt.label}] 文件未正常结束 (non-normal termination)，请核实结果可靠性。`);
+        }
+      }
+
+      // P0-03: Forbid silent mixing of thermal G/H/ZPE with bare electronic energy E_elec!
+      const rawFieldOf = (pt: (typeof res.points)[number], field: ThermoField): number | null => {
+        if (field === 'gibbs') return pt.gibbs_free_energy_ha ?? null;
+        if (field === 'enthalpy') return pt.enthalpy_ha ?? null;
+        if (field === 'zpe') return pt.zpe_corrected_ha ?? null;
         return pt.electronic_energy_ha ?? null;
       };
 
+      let effectiveField: ThermoField = thermoField;
+      if (thermoField !== 'electronic') {
+        const missingThermo = res.points.filter((pt) => rawFieldOf(pt, thermoField) === null);
+        if (missingThermo.length > 0) {
+          warningsList.unshift(
+            `已禁止混用热化学能与纯电子能：以下 ${missingThermo.length} 个文件缺少 ${thermoField.toUpperCase()} 数据（${missingThermo.map((p) => p.label).join(', ')}），全部驻点已统一回退为纯电子能 (ΔE_elec) 以保证物理基准一致。`,
+          );
+          effectiveField = 'electronic';
+        }
+      }
+
       const validPts = res.points
-        .map((pt, i) => ({ pt, rawHa: pickEnergy(pt), idx: i }))
+        .map((pt, i) => ({ pt, rawHa: rawFieldOf(pt, effectiveField), idx: i }))
         .filter((x) => x.rawHa !== null);
 
       if (validPts.length === 0) {
         setExtractMsg('文件中未找到 SCF / Gibbs 能量记录');
+        setExtractWarnings(warningsList);
         return;
       }
 
@@ -140,37 +229,54 @@ export const EnergyProfilePanel: React.FC = () => {
         sourceFile: pt.file_path,
       }));
 
+      const groundName =
+        effectiveField === 'gibbs'
+          ? 'S0 自由能路径 (ΔG)'
+          : effectiveField === 'enthalpy'
+            ? 'S0 热焓路径 (ΔH)'
+            : effectiveField === 'zpe'
+              ? 'S0 零点能路径 (ΔE+ZPE)'
+              : 'S0 电子能路径 (ΔE)';
+
       const newPathways: EnergyPathway[] = [
         {
           id: `path-ground-${Date.now()}`,
-          name: thermoField === 'gibbs' ? 'S0 自由能路径 (ΔG)' : 'S0 电子能路径 (ΔE)',
+          name: groundName,
           color: PATHWAY_COLORS[0],
           steps: groundSteps,
         },
       ];
 
+      // P0-03: Align S1/T1 excited-state energies consistently on top of each point's ground baseline:
+      // ΔE(S1/T1) = (groundHa - refHa) + E_exc(eV) / HA_TO_UNIT['eV']
+      // Never subtract Gibbs G from raw TD-DFT electronic total energy!
       if (includeExcited) {
         const s1Steps: EnergyStepNode[] = [];
         const t1Steps: EnergyStepNode[] = [];
-        validPts.forEach(({ pt, idx }) => {
-          const s1 = pt.excited_states.find((s) => s.spin_label.startsWith('S')) || pt.excited_states[0];
+        validPts.forEach(({ pt, rawHa, idx }) => {
+          const groundDeltaHa = (rawHa as number) - refHa;
+          const s1 =
+            pt.excited_states.find((s) => s.spin_label.startsWith('S')) ||
+            pt.excited_states.find((s) => !s.spin_label.startsWith('T'));
           const t1 = pt.excited_states.find((s) => s.spin_label.startsWith('T'));
-          if (s1 && s1.total_energy_ha !== null && s1.total_energy_ha !== undefined) {
+          if (s1 && Number.isFinite(s1.excitation_ev)) {
+            const s1DeltaHa = groundDeltaHa + s1.excitation_ev / HA_TO_UNIT['eV'];
             s1Steps.push({
               id: `ext-s1-${idx}-${Date.now()}`,
               xIndex: idx,
               label: `${pt.label} (${s1.spin_label})`,
-              energy: Number(convertHartreeDelta(s1.total_energy_ha - refHa, unit).toFixed(2)),
+              energy: Number(convertHartreeDelta(s1DeltaHa, unit).toFixed(2)),
               isTs: pt.is_ts,
               sourceFile: pt.file_path,
             });
           }
-          if (t1 && t1.total_energy_ha !== null && t1.total_energy_ha !== undefined) {
+          if (t1 && Number.isFinite(t1.excitation_ev)) {
+            const t1DeltaHa = groundDeltaHa + t1.excitation_ev / HA_TO_UNIT['eV'];
             t1Steps.push({
               id: `ext-t1-${idx}-${Date.now()}`,
               xIndex: idx,
               label: `${pt.label} (${t1.spin_label})`,
-              energy: Number(convertHartreeDelta(t1.total_energy_ha - refHa, unit).toFixed(2)),
+              energy: Number(convertHartreeDelta(t1DeltaHa, unit).toFixed(2)),
               isTs: pt.is_ts,
               sourceFile: pt.file_path,
             });
@@ -197,15 +303,66 @@ export const EnergyProfilePanel: React.FC = () => {
 
       setPathways(newPathways);
       setActivePathId(newPathways[0].id);
+      setYTitle(effectiveField === 'gibbs' ? 'Relative Free Energy ΔG' : 'Relative Energy ΔE');
+      setExtractWarnings(warningsList);
       const tsCount = validPts.filter((x) => x.pt.is_ts).length;
       const errNote = res.errors.length > 0 ? `（跳过 ${res.errors.length} 个异常文件）` : '';
       setExtractMsg(
-        `已从 ${validPts.length} 个量子化学输出文件提取相对能量（参考态：${validPts[0].pt.label} = 0.0 ${unit}，自动识别 ${tsCount} 个 TS 过渡态）${errNote}`,
+        `已从 ${validPts.length} 个量子化学输出文件提取相对能量（参考态：${validPts[0].pt.label} = 0.0 ${unit}，口径：${effectiveField}，自动识别 ${tsCount} 个 TS 过渡态）${errNote}`,
       );
     } catch (e) {
       setExtractMsg(`提取失败：${getErrorMessage(e)}`);
     } finally {
       setExtracting(false);
+    }
+  };
+
+  const moveStep = (pathId: string, stepId: string, delta: -1 | 1) => {
+    const target = pathways.find((p) => p.id === pathId);
+    if (!target) return;
+    const sorted = [...target.steps].sort((a, b) => a.xIndex - b.xIndex);
+    const pos = sorted.findIndex((s) => s.id === stepId);
+    const swapPos = pos + delta;
+    if (pos < 0 || swapPos < 0 || swapPos >= sorted.length) return;
+    const curX = sorted[pos].xIndex;
+    const otherX = sorted[swapPos].xIndex;
+    const otherId = sorted[swapPos].id;
+    updatePathway(pathId, {
+      steps: target.steps.map((s) => {
+        if (s.id === stepId) return { ...s, xIndex: otherX };
+        if (s.id === otherId) return { ...s, xIndex: curX };
+        return s;
+      }),
+    });
+  };
+
+  const handleExportProjectJson = () => {
+    downloadTextFile(
+      'wavecraft_energy_profile.wavecraft.json',
+      JSON.stringify({ version: 1, unit, yTitle, pathways }, null, 2),
+      'application/json;charset=utf-8',
+    );
+  };
+
+  const handleImportProjectJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (Array.isArray(parsed?.pathways) && parsed.pathways.length > 0) {
+        setPathways(parsed.pathways);
+        setActivePathId(parsed.pathways[0].id);
+        if (parsed.unit === 'kcal/mol' || parsed.unit === 'kJ/mol' || parsed.unit === 'eV' || parsed.unit === 'cm-1') {
+          setUnit(parsed.unit);
+        }
+        if (typeof parsed.yTitle === 'string' && parsed.yTitle.trim()) {
+          setYTitle(parsed.yTitle);
+        }
+        setExtractMsg(`已导入能垒工程文件 ${file.name}（${parsed.pathways.length} 条路径）`);
+      }
+    } catch (err) {
+      setExtractMsg(`导入能垒 JSON 失败：${getErrorMessage(err)}`);
     }
   };
 
@@ -338,6 +495,11 @@ export const EnergyProfilePanel: React.FC = () => {
     img.src = url;
   };
 
+  const exportOriginCombined = () => {
+    const txt = buildCombinedOriginWorksheetTxt(pathways, unit, plateauWidth, decimals);
+    downloadTextFile('wavecraft_energy_profile_origin_all.txt', txt);
+  };
+
   const exportOriginFiles = (targetPathways: EnergyPathway[]) => {
     for (const p of targetPathways) {
       const { safeSlug, plotTxt, scatterTxt } = buildOriginPlotAndScatterTxt(p, plateauWidth, decimals);
@@ -345,6 +507,34 @@ export const EnergyProfilePanel: React.FC = () => {
       downloadTextFile(`${safeSlug}_scatter.txt`, scatterTxt);
     }
   };
+
+  // Same-xIndex vertical label collision avoidance (minimum 14px separation)
+  const labelYOffsetMap = useMemo(() => {
+    const byX = new Map<number, Array<{ id: string; py: number }>>();
+    for (const p of pathways) {
+      for (const s of p.steps) {
+        const key = Math.round(s.xIndex * 10);
+        const list = byX.get(key) || [];
+        list.push({ id: s.id, py: toY(s.energy) });
+        byX.set(key, list);
+      }
+    }
+    const offsets = new Map<string, number>();
+    for (const list of byX.values()) {
+      list.sort((a, b) => a.py - b.py);
+      let prevValY = -1e9;
+      for (const item of list) {
+        let off = 0;
+        const desiredValY = item.py - 8;
+        if (desiredValY - prevValY < 16) {
+          off = prevValY + 16 - desiredValY;
+        }
+        offsets.set(item.id, off);
+        prevValY = desiredValY + off;
+      }
+    }
+    return offsets;
+  }, [pathways, yMin, yMax, reverseY]);
 
   const fontScale = chartStyle.fontScale || 1.1;
   const fontFamily = chartStyle.fontFamily || 'Arial, sans-serif';
@@ -386,12 +576,24 @@ export const EnergyProfilePanel: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => exportOriginFiles(pathways)}
+            onClick={exportOriginCombined}
             className="px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-xs text-amber-200 font-semibold flex items-center gap-1"
-            title="为每条路径分别导出 Origin 用的 plot.txt（折线）与 scatter.txt（标签）"
+            title="导出合并单文件 Origin 工作表（含全部路径坐标与标签，避免浏览器拦截多文件下载）"
           >
-            <Download className="w-3.5 h-3.5" /> Origin (plot+scatter)
+            <Download className="w-3.5 h-3.5" /> Origin (单文件汇总)
           </button>
+          <button
+            type="button"
+            onClick={handleExportProjectJson}
+            className="px-2 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 flex items-center gap-1"
+            title="保存能垒工程 JSON 以便日后继续编辑"
+          >
+            <Download className="w-3.5 h-3.5" /> JSON
+          </button>
+          <label className="px-2 py-1.5 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 flex items-center gap-1 cursor-pointer">
+            <Upload className="w-3.5 h-3.5" /> 导入
+            <input type="file" accept=".json" className="hidden" onChange={handleImportProjectJson} />
+          </label>
         </div>
       </div>
 
@@ -415,7 +617,7 @@ export const EnergyProfilePanel: React.FC = () => {
             </select>
             <select
               value={unit}
-              onChange={(e) => setUnit(e.target.value as EnergyUnit)}
+              onChange={(e) => handleUnitChange(e.target.value as EnergyUnit)}
               className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
             >
               <option value="kcal/mol">kcal/mol</option>
@@ -463,6 +665,19 @@ export const EnergyProfilePanel: React.FC = () => {
         {extractMsg && (
           <div className="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-2.5 py-1.5">
             {extractMsg}
+          </div>
+        )}
+        {extractWarnings.length > 0 && (
+          <div className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/35 rounded-lg px-2.5 py-2 space-y-1">
+            <div className="font-semibold flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>能量一致性与收敛性提示 ({extractWarnings.length})</span>
+            </div>
+            {extractWarnings.map((w, idx) => (
+              <div key={idx} className="leading-snug text-amber-100/90">
+                • {w}
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -631,7 +846,7 @@ export const EnergyProfilePanel: React.FC = () => {
                       {showValues && (
                         <text
                           x={xm}
-                          y={py - 8}
+                          y={py - 8 + (labelYOffsetMap.get(s.id) || 0)}
                           textAnchor="middle"
                           fontSize={10.5 * fontScale}
                           fontWeight={fontWeight}
@@ -643,7 +858,7 @@ export const EnergyProfilePanel: React.FC = () => {
                       )}
                       <text
                         x={xm}
-                        y={py + 16}
+                        y={py + 16 + (labelYOffsetMap.get(s.id) || 0)}
                         textAnchor="middle"
                         fontSize={10 * fontScale}
                         fontWeight={fontWeight}
@@ -659,10 +874,13 @@ export const EnergyProfilePanel: React.FC = () => {
             );
           })}
 
-          {/* Legend */}
+          {/* Wrapping Legend (3 items per row so >=4 pathways never clip off right edge) */}
           <g transform={`translate(${margin.left + 12}, ${margin.top + 14})`}>
-            {pathways.map((p, i) => (
-              <g key={`leg-${p.id}`} transform={`translate(${i * 150}, 0)`}>
+            {pathways.map((p, i) => {
+              const col = i % 3;
+              const row = Math.floor(i / 3);
+              return (
+              <g key={`leg-${p.id}`} transform={`translate(${col * 220}, ${row * 20})`}>
                 <line
                   x1={0}
                   x2={22}
@@ -683,7 +901,8 @@ export const EnergyProfilePanel: React.FC = () => {
                   {p.name}
                 </text>
               </g>
-            ))}
+              );
+            })}
           </g>
         </svg>
       </div>
@@ -828,7 +1047,23 @@ export const EnergyProfilePanel: React.FC = () => {
                             onChange={(e) => updateStep(activePath.id, step.id, { isTs: e.target.checked })}
                           />
                         </td>
-                        <td className="py-1 px-2 text-right">
+                        <td className="py-1 px-2 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => moveStep(activePath.id, step.id, -1)}
+                            className="text-slate-400 hover:text-cyan-300 p-1"
+                            title="左移 / 提前一步"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => moveStep(activePath.id, step.id, 1)}
+                            className="text-slate-400 hover:text-cyan-300 p-1"
+                            title="右移 / 延后一步"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => deleteStep(activePath.id, step.id)}

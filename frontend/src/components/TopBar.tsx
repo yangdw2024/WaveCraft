@@ -435,17 +435,23 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
-        {/* Engine Status Pill */}
+        {/* Engine Status Pill (clickable to jump to FileHub engine config) */}
         <Tooltip
-          content={health?.multiwfn_path ? `内核路径: ${health.multiwfn_path}` : '未检测到 Multiwfn.exe，请在配置中指定路径'}
+          content={
+            health?.multiwfn_path
+              ? `内核路径: ${health.multiwfn_path} · 点击前往波函数中心管理引擎`
+              : '未检测到 Multiwfn，点击前往波函数中心自动探测或手动指定路径'
+          }
           title="计算内核状态"
           position="bottom"
         >
-          <div
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs border ${
+          <button
+            type="button"
+            onClick={onJumpToFileHub}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs border transition cursor-pointer ${
               health?.multiwfn_found
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
+                : 'bg-amber-500/15 border-amber-500/45 text-amber-200 hover:bg-amber-500/25'
             }`}
           >
             {health?.multiwfn_found ? (
@@ -454,10 +460,10 @@ export const TopBar: React.FC<TopBarProps> = ({
               <AlertTriangle className="w-3.5 h-3.5" />
             )}
             <span className="hidden lg:inline font-medium">
-              {loading ? '计算中...' : health?.multiwfn_found ? `Multiwfn ${health.multiwfn_version || '3.8'} 就绪` : '未配置内核'}
+              {loading ? '计算中...' : health?.multiwfn_found ? `Multiwfn ${health.multiwfn_version || '3.8'} 就绪` : '未配置内核 · 点击配置'}
             </span>
             <Cpu className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-sky-400' : ''}`} />
-          </div>
+          </button>
         </Tooltip>
       </div>
     </header>

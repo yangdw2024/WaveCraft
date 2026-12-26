@@ -35,6 +35,11 @@ export function convertHartreeDelta(deltaHa: number, unit: EnergyUnit): number {
   return deltaHa * HA_TO_UNIT[unit];
 }
 
+export function convertEnergyUnit(value: number, from: EnergyUnit, to: EnergyUnit): number {
+  if (from === to) return value;
+  return (value / HA_TO_UNIT[from]) * HA_TO_UNIT[to];
+}
+
 export function sanitizeSlug(name: string): string {
   const cleaned = name
     .trim()
@@ -84,6 +89,62 @@ export function buildOriginPlotAndScatterTxt(
     plotTxt: plotLines.join('\n') + '\n',
     scatterTxt: scatterLines.join('\n') + '\n',
   };
+}
+
+/**
+ * Combine all pathways into a single multi-column Origin tab-separated worksheet
+ * (avoids browser multi-download blocking when exporting 3+ pathways at once).
+ */
+export function buildCombinedOriginWorksheetTxt(
+  pathways: EnergyPathway[],
+  unit: EnergyUnit,
+  plateauWidth = 0.42,
+  decimals = 2,
+): string {
+  const w = Math.max(0.1, Math.min(0.85, plateauWidth));
+  const half = w / 2;
+  const cols: Array<{ headerX: string; headerY: string; rows: Array<[string, string]> }> = [];
+  let maxRows = 0;
+
+  for (const p of pathways) {
+    const sorted = [...p.steps].sort((a, b) => a.xIndex - b.xIndex);
+    const rows: Array<[string, string]> = [];
+    for (const s of sorted) {
+      const yStr = s.energy.toFixed(decimals);
+      rows.push([(s.xIndex - half).toFixed(4), yStr]);
+      rows.push([(s.xIndex + half).toFixed(4), yStr]);
+    }
+    maxRows = Math.max(maxRows, rows.length);
+    cols.push({
+      headerX: `X_${sanitizeSlug(p.name)}`,
+      headerY: `Y_${sanitizeSlug(p.name)} (${unit})`,
+      rows,
+    });
+  }
+
+  const lines: string[] = [
+    `# WaveCraft Combined Origin Energy Profile Worksheet (${pathways.length} pathways, unit: ${unit})`,
+    cols.flatMap((c) => [c.headerX, c.headerY]).join('\t'),
+  ];
+  for (let r = 0; r < maxRows; r++) {
+    lines.push(
+      cols
+        .flatMap((c) => (r < c.rows.length ? c.rows[r] : ['', '']))
+        .join('\t'),
+    );
+  }
+  lines.push('');
+  lines.push('# --- Plateau Midpoint Labels (for Origin Scatter / Text Label Layer) ---');
+  lines.push('Pathway\tX\tY\tLabel\tIsTS');
+  for (const p of pathways) {
+    const sorted = [...p.steps].sort((a, b) => a.xIndex - b.xIndex);
+    for (const s of sorted) {
+      lines.push(
+        `${p.name}\t${s.xIndex.toFixed(4)}\t${s.energy.toFixed(decimals)}\t${s.label}\t${s.isTs ? 'TS' : ''}`,
+      );
+    }
+  }
+  return lines.join('\n') + '\n';
 }
 
 export function createDemoEnergyPathways(): EnergyPathway[] {

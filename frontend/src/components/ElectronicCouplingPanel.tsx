@@ -125,8 +125,14 @@ export const ElectronicCouplingPanel: React.FC<{
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<TransferIntegralResult | null>(null);
+  const [spinView, setSpinView] = useState<'alpha' | 'beta'>('alpha');
   const [durationMs, setDurationMs] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+
+  const hasBetaSpin = Boolean(result?.beta_hole || result?.beta_electron || result?.beta_matrix);
+  const activeHole = spinView === 'beta' && hasBetaSpin ? result?.beta_hole : result?.hole;
+  const activeElectron = spinView === 'beta' && hasBetaSpin ? result?.beta_electron : result?.electron;
+  const activeMatrix = spinView === 'beta' && hasBetaSpin ? result?.beta_matrix : result?.matrix;
 
   useEffect(() => {
     setResult(null);
@@ -196,23 +202,29 @@ export const ElectronicCouplingPanel: React.FC<{
   };
 
   const matrixMax = useMemo(() => {
-    if (!result?.matrix) return 1;
+    if (!activeMatrix) return 1;
     let m = 0;
-    for (const row of result.matrix.values_mev) {
+    for (const row of activeMatrix.values_mev) {
       for (const v of row) {
         if (Number.isFinite(v) && Math.abs(v) > m) m = Math.abs(v);
       }
     }
     return m > 0 ? m : 1;
-  }, [result]);
+  }, [activeMatrix]);
 
   const exportRows = useMemo(() => {
     if (!result) return [];
     const rows: Record<string, string | number>[] = [];
-    for (const pair of [result.hole, result.electron]) {
+    const entries: Array<[string, TransferIntegralPair | null | undefined]> = [
+      ['Alpha Hole (HOMO-HOMO)', result.hole],
+      ['Alpha Electron (LUMO-LUMO)', result.electron],
+      ['Beta Hole (HOMO-HOMO)', result.beta_hole],
+      ['Beta Electron (LUMO-LUMO)', result.beta_electron],
+    ];
+    for (const [label, pair] of entries) {
       if (!pair) continue;
       rows.push({
-        Channel: pair.channel === 'hole' ? 'Hole (HOMO-HOMO)' : 'Electron (LUMO-LUMO)',
+        Channel: hasBetaSpin ? label : label.replace(/^Alpha /, ''),
         Orbitals: pair.orbitals_label,
         'e1_eff (eV)': pair.eff_e1_ev ?? '',
         'e2_eff (eV)': pair.eff_e2_ev ?? '',
@@ -225,7 +237,7 @@ export const ElectronicCouplingPanel: React.FC<{
       });
     }
     return rows;
-  }, [result]);
+  }, [result, hasBetaSpin]);
 
   const downloadMatrixSvg = () => {
     const svg = svgRef.current;
@@ -245,7 +257,7 @@ export const ElectronicCouplingPanel: React.FC<{
   const padTop = 46;
   const padRight = 24;
   const padBottom = 26;
-  const mat = result?.matrix;
+  const mat = activeMatrix;
   const svgW = mat ? padLeft + mat.col_labels.length * cellSize + padRight : 420;
   const svgH = mat ? padTop + mat.row_labels.length * cellSize + padBottom : 260;
 
@@ -390,9 +402,43 @@ export const ElectronicCouplingPanel: React.FC<{
         </div>
       )}
 
+      {hasBetaSpin && (
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-slate-400">开壳层自旋通道 (UKS/UHF):</span>
+          <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5">
+            <button
+              type="button"
+              onClick={() => setSpinView('alpha')}
+              className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                spinView === 'alpha' ? 'bg-sky-500/25 text-sky-200' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Alpha (α) 自旋
+            </button>
+            <button
+              type="button"
+              onClick={() => setSpinView('beta')}
+              className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                spinView === 'beta' ? 'bg-rose-500/25 text-rose-200' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Beta (β) 自旋
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-        <PairCard title="空穴传输积分 · Hole (HOMO–HOMO)" accent="text-sky-400" pair={result?.hole} />
-        <PairCard title="电子传输积分 · Electron (LUMO–LUMO)" accent="text-emerald-400" pair={result?.electron} />
+        <PairCard
+          title={hasBetaSpin ? `空穴传输积分 (${spinView === 'beta' ? 'β' : 'α'}) · Hole` : '空穴传输积分 · Hole (HOMO–HOMO)'}
+          accent="text-sky-400"
+          pair={activeHole}
+        />
+        <PairCard
+          title={hasBetaSpin ? `电子传输积分 (${spinView === 'beta' ? 'β' : 'α'}) · Electron` : '电子传输积分 · Electron (LUMO–LUMO)'}
+          accent="text-emerald-400"
+          pair={activeElectron}
+        />
       </div>
 
       {mat && (

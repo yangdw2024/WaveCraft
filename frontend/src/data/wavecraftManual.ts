@@ -39,7 +39,7 @@ export const CAPABILITY_MATRIX: CapabilityMatrixRow[] = [
     vibrational: '—',
     excited: '—',
     thermo: '—',
-    note: '含基组与 MO 系数，可用于 Multiwfn 波函数分析；ORCA 可用 orca_2mkl job -molden 生成 .molden.input。',
+    note: '可用于实空间/ESP/AIM/IGMH 等波函数分析；其中 .mwfn/.molden.input 含完整收缩基函数信息（支持 POD2L/轨道成分/Mulliken），.wfn/.wfx 仅含笛卡尔 GTF 原函数信息。ORCA 可用 orca_2mkl job -molden 生成 .molden.input。',
   },
   {
     format: '.gbw / .json（ORCA）',
@@ -93,13 +93,13 @@ export const CAPABILITY_MATRIX: CapabilityMatrixRow[] = [
   },
   {
     format: '.cub / .cube',
-    geometry: '—',
+    geometry: '✓（含原子坐标与网格）',
     wavefunction: '✗',
     orbitalLevels: '✗',
     vibrational: '—',
     excited: '—',
     thermo: '—',
-    note: '三维格点数据，可用于等值面/切片展示；不携带基函数或 MO 系数。',
+    note: '包含三维格点与分子几何坐标，可直接展示 3D 结构、等值面与 2D 切面；不携带基函数或 MO 系数。',
   },
 ];
 
@@ -210,7 +210,7 @@ export const WAVECRAFT_MANUAL_SECTIONS: ManualSection[] = [
     steps: [
       '在「结构与轨道」中旋转/缩放/平移分子，检查键长与原子标签；元素配色与共价半径用于自动成键与键级显示。',
       '选择 HOMO / LUMO / 任意分子轨道与等值面数值生成正负相位等值面；网格越细越平滑但耗时与内存越高，可按需选择质量或自定义格点。',
-      '「ESP 表面映射」将分子表面静电势用 BGR 色标映射；当等值面数值为 0.001 a.u. 时优先复用壳层优化，修改为其他数值会自动重算完整网格，并可手动点击「重算全网格 ESP」。',
+      '「ESP 表面映射」将分子表面静电势用 VMD 经典 BWR（蓝-白-红）双单位色标映射（负静电势呈红、中性呈白、正静电势呈蓝，也可自定义三段色标）；当等值面数值为 0.001 a.u. 时优先复用壳层优化，修改为其他数值会自动重算完整网格，并可手动点击「重算全网格 ESP」。',
       '实空间切片/等值面可切换 f(x) 函数（电子密度、ELF、LOL、自旋密度等）；功能列表来自后端统一目录，公式与符号含义随项目显示。',
       'cubegen 并发线程限制在 4 以内；若出现内存不足会自动降低线程（最多下调到 2，再失败则禁用）并给出提示。取消或超时会终止整个进程树。',
       '复制脚本按钮可把当前 Multiwfn 指令序列复制到剪贴板，便于在终端中复现或写入论文补充材料。',
@@ -228,6 +228,8 @@ export const WAVECRAFT_MANUAL_SECTIONS: ManualSection[] = [
       '电荷工作区支持 Hirshfeld / ADCH / CM5 / RESP 等方案；键级工作区支持 Mayer / Wiberg / Fuzzy / IBSI，并支持表格行与 3D 模型联动高亮。Advanced 工作区覆盖 AIM 拓扑、芳香性、平面性（MPP/SDP）、CDFT 等。',
     steps: [
       '原子电荷（支持全部 20 种方案，分 3 大类按场景选型）：① 密度划分/偶极校正类（推荐用于分析分子内电荷分布、给受体推拉电子 Δq 与化学直觉）：ADCH（物理意义最优、严格重现偶极矩，综合首选）、CM5（极快、基组依赖小）、Hirshfeld / Hirshfeld-I（内置 atmrad 径向密度，无需调用外部 Gaussian）、MBIS、VDD、Becke、AIM（2026.12+ 支持 Menu 7→14 一键计算）；② 静电势拟合类（推荐用于 GROMACS / AMBER / GAFF 分子动力学力场参数化）：RESP、CHELPG、MK、HLY（2026.12+）；③ 半经验/力场/基函数类：MMFF94 / AM1-BCC / ABCG2（2026.12+，极速）、EEM、Gasteiger、Mulliken / Lowdin / SCPA（仅作快速定性参考，大基组/含弥散函数下基组依赖极强，请勿直接用于定量结论）。',
+      '电子耦合 / 电荷转移积分（Menu 300-12，Multiwfn 2026.12.21+）：支持双片段 POD2L（单份含基组二聚体波函数，自动兼容 RKS 闭壳层与 UKS α/β 开壳层独立通道）与 DIPRO（二聚体+双单体投影），输出有效转移积分 |J_eff|、重叠积分 S₁₂、前线耦合热图与 CSV/SVG。',
+      '反应与激发态能垒图工坊：支持批量读取 Gaussian / ORCA 几何优化、频率、双杂化（B2PLYP/MP2/CCSD(T)）、--Link1-- 高精度单点+热校正以及 TD-DFT 日志，严格对齐 ΔG / ΔE_elec 与 S₁/T₁ 激发态基线，防止异常/未收敛文件静默混入，并一键导出单文件 Origin 工作表与出版级 SVG/PNG。',
       '顶刊论文电荷出图规范：3D 视口已拆分为「电荷着色」与「电荷数值」两个独立开关——投稿图建议开启「电荷着色」+ 关闭「电荷数值」（配右上角红-白-蓝色标，避免数字遮挡球棍），或使用右侧「片段净电荷 Δq」汇总给体 D / 受体 A 电荷转移并导出 600 DPI 柱状图与 .chg 文件。',
       '键级：运行后可查看原子对键级并排序；点击表格行或原子可高亮 3D 视图中的对应原子/键，方便核对。',
       '平面性：MPP/SDP 按原子坐标计算，输出每个原子偏离平面的距离；结果可直接用于讨论共轭骨架的扭曲程度。',

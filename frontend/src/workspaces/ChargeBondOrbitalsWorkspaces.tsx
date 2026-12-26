@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart3, Layers, Link2, Loader2, Play, Zap } from 'lucide-react';
 import { api } from '../api/client';
+import { isAbortError, useAbortableRequest } from '../hooks/useAbortableRequest';
 import type {
   BondOrderEntry,
   ChargeEntry,
@@ -99,43 +100,49 @@ export const ChargeAnalysisWorkspace: React.FC<{
   }, [charges, fragExpr, inspection]);
 
   const methodMeta = CHARGE_METHODS.find((m) => m.id === method);
+  const { nextSignal } = useAbortableRequest();
 
   const runCharge = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
+    const signal = nextSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.calculateCharges(inspection.file_path, method);
+      const res = await api.calculateCharges(inspection.file_path, method, signal);
+      if (signal.aborted) return;
       setCharges(res.charges);
       setStdout(res.stdout);
       setDurationMs(res.duration_ms);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError((e instanceof Error ? e.message : String(e)) || '电荷计算失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
   const runCompare = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
+    const signal = nextSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.compareCharges(inspection.file_path, [
-        'Mulliken',
-        'Hirshfeld',
-        'ADCH',
-        'CM5',
-      ]);
+      const res = await api.compareCharges(
+        inspection.file_path,
+        ['Mulliken', 'Hirshfeld', 'ADCH', 'CM5'],
+        signal
+      );
+      if (signal.aborted) return;
       setCompareSeries(res.series);
       if (res.series.length > 0) {
         const adch = res.series.find((s) => s.method === 'ADCH') || res.series[0];
         setCharges(adch.charges);
       }
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError((e instanceof Error ? e.message : String(e)) || '多方法对比失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
@@ -572,20 +579,25 @@ export const BondOrderWorkspace: React.FC<{
     return { lengths, angles, dihedrals };
   }, [inspection]);
 
+  const { nextSignal } = useAbortableRequest();
+
   const runBonds = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
+    const signal = nextSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.calculateBondOrders(inspection.file_path, method);
+      const res = await api.calculateBondOrders(inspection.file_path, method, signal);
+      if (signal.aborted) return;
       setBonds(res.bond_orders);
       setGeomTab('orders');
       setStdout(res.stdout);
       setDurationMs(res.duration_ms);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError((e instanceof Error ? e.message : String(e)) || '键级计算失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
@@ -959,8 +971,11 @@ export const OrbitalAnalysisWorkspace: React.FC<{
     }
   }, [inspection?.file_path, inspection?.summary?.homo_index]);
 
+  const { nextSignal } = useAbortableRequest();
+
   const runComp = async (idx?: number) => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
+    const signal = nextSignal();
     const target = idx ?? orbitalIdx;
     setOrbitalIdx(target);
     setBusy(true);
@@ -969,14 +984,17 @@ export const OrbitalAnalysisWorkspace: React.FC<{
       const res = await api.calculateOrbitalComposition(
         inspection.file_path,
         target,
-        method
+        method,
+        signal
       );
+      if (signal.aborted) return;
       setComps(res.compositions);
       setStdout(res.stdout);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError((e instanceof Error ? e.message : String(e)) || '轨道成分分析失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 

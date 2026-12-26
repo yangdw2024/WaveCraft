@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+export type ControlPreset = 'wavecraft' | 'gaussview' | 'vmd' | 'pymol';
+
 export interface MolecularControlsOptions {
   rotateSpeed?: number;
   panSpeed?: number;
@@ -7,6 +9,7 @@ export interface MolecularControlsOptions {
   dampingFactor?: number;
   enableDamping?: boolean;
   rotationMode?: 'free' | 'horizon';
+  controlPreset?: ControlPreset;
   minDistance?: number;
   maxDistance?: number;
 }
@@ -42,11 +45,16 @@ export class MolecularControls {
   // 'free' = 360° unconstrained trackball tumbling ("上下翻转"); 'horizon' = locked world-Y up
   rotationMode: 'free' | 'horizon' = 'free';
   dragAction: 'rotate' | 'pan' = 'rotate';
+  controlPreset: ControlPreset = 'wavecraft';
+
+  /** Pixel distance moved during the most recent pointer interaction (used to suppress click-after-drag). */
+  lastDragDistance: number = 0;
 
   private isPointerDown: boolean = false;
   private activePointerId: number | null = null;
+  private downPointer: THREE.Vector2 = new THREE.Vector2();
   private prevPointer: THREE.Vector2 = new THREE.Vector2();
-  private activeAction: 'rotate' | 'pan' | null = null;
+  private activeAction: 'rotate' | 'pan' | 'roll' | 'zoom' | null = null;
 
   rotVelocity: THREE.Vector2 = new THREE.Vector2();
   panVelocity: THREE.Vector2 = new THREE.Vector2();
@@ -72,6 +80,7 @@ export class MolecularControls {
     if (options?.dampingFactor !== undefined) this.dampingFactor = options.dampingFactor;
     if (options?.enableDamping !== undefined) this.enableDamping = options.enableDamping;
     if (options?.rotationMode !== undefined) this.rotationMode = options.rotationMode;
+    if (options?.controlPreset !== undefined) this.controlPreset = options.controlPreset;
     if (options?.minDistance !== undefined) this.minDistance = options.minDistance;
     if (options?.maxDistance !== undefined) this.maxDistance = options.maxDistance;
 
@@ -105,19 +114,30 @@ export class MolecularControls {
     if (!this.enabled) return;
     if (this.isPointerDown) return;
 
-    // Determine action from button and dragAction state
+    // Determine action from button, modifier keys, dragAction, and scientific software preset.
     // Button 0 = Left, 1 = Middle, 2 = Right
     if (e.button === 0) {
-      this.activeAction = this.dragAction === 'pan' ? 'pan' : 'rotate';
-    } else if (e.button === 1 || e.button === 2) {
+      if (this.dragAction === 'pan') {
+        this.activeAction = 'pan';
+      } else if (e.shiftKey) {
+        this.activeAction = this.controlPreset === 'gaussview' ? 'pan' : 'roll';
+      } else {
+        this.activeAction = 'rotate';
+      }
+    } else if (e.button === 1) {
       this.activeAction = 'pan';
+    } else if (e.button === 2) {
+      this.activeAction =
+        this.controlPreset === 'gaussview' || this.controlPreset === 'pymol' ? 'zoom' : 'pan';
     } else {
       return;
     }
 
     this.isPointerDown = true;
     this.activePointerId = e.pointerId;
+    this.downPointer.set(e.clientX, e.clientY);
     this.prevPointer.set(e.clientX, e.clientY);
+    this.lastDragDistance = 0;
     this.rotVelocity.set(0, 0);
     this.panVelocity.set(0, 0);
 
@@ -133,6 +153,10 @@ export class MolecularControls {
     const dx = e.clientX - this.prevPointer.x;
     const dy = e.clientY - this.prevPointer.y;
     this.prevPointer.set(e.clientX, e.clientY);
+    const totalDist = Math.hypot(e.clientX - this.downPointer.x, e.clientY - this.downPointer.y);
+    if (totalDist > this.lastDragDistance) {
+      this.lastDragDistance = totalDist;
+    }
 
     if (this.activeAction === 'rotate') {
       this.rotate(dx, dy);
@@ -140,7 +164,28 @@ export class MolecularControls {
     } else if (this.activeAction === 'pan') {
       this.pan(dx, dy);
       this.panVelocity.set(dx, dy);
+    } else if (this.activeAction === 'roll') {
+      this.roll(dx);
+    } else if (this.activeAction === 'zoom') {
+      this.zoom(dy * 2.5);
     }
+  }
+
+  /**
+   * In-plane Z-axis roll around the viewing direction (Shift + Left-Drag).
+   * Lets chemists align planar conjugated rings horizontally/vertically on screen.
+   */
+  roll(deltaX: number) {
+    const el = this.domElement;
+    const w = el.clientWidth || window.innerWidth || 800;
+    const angle = (deltaX / w) * Math.PI * 2.0 * this.rotateSpeed;
+    const cam = this.camera;
+    const forward = new THREE.Vector3().subVectors(this.target, cam.position).normalize();
+    if (forward.lengthSq() < 1e-6) return;
+    const qRoll = new THREE.Quaternion().setFromAxisAngle(forward, angle);
+    cam.up.applyQuaternion(qRoll).normalize();
+    cam.lookAt(this.target);
+    this.onChange?.();
   }
 
   private onPointerUp(e: PointerEvent) {

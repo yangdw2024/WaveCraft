@@ -117,7 +117,7 @@ export const FileHubWorkspace: React.FC<FileHubWorkspaceProps> = ({
 
   const handleBrowseMultiwfn = async () => {
     try {
-      const res = await api.openNativeFileDialog();
+      const res = await api.openNativeFileDialog({ mode: 'executable' });
       if (!res.cancelled && res.file_path) {
         setMwfnPathInput(res.file_path);
       }

@@ -93,15 +93,21 @@ export const FuzzyDiHeatmap: React.FC<FuzzyDiHeatmapProps> = ({
   const [whiteBg, setWhiteBg] = useState(true);
   const [showNumbers, setShowNumbers] = useState(diMatrix.length <= 16);
   const [hover, setHover] = useState<{ i: number; j: number; val: number } | null>(null);
+  const MAX_WINDOW = 60;
+  const [winStart, setWinStart] = useState(0);
 
   const n = diMatrix.length;
+  const effectiveStart = Math.min(winStart, Math.max(0, n - MAX_WINDOW));
+  const winLen = Math.min(n - effectiveStart, MAX_WINDOW);
+  const winEnd = effectiveStart + winLen;
   const labels = useMemo(
     () =>
-      Array.from({ length: n }, (_, i) => {
+      Array.from({ length: winLen }, (_, k) => {
+        const i = effectiveStart + k;
         const entry = liEntries[i];
         return entry ? `${entry.element}${entry.index}` : `#${i + 1}`;
       }),
-    [liEntries, n],
+    [liEntries, winLen, effectiveStart],
   );
 
   const maxOffDiag = useMemo(() => {
@@ -116,12 +122,12 @@ export const FuzzyDiHeatmap: React.FC<FuzzyDiHeatmapProps> = ({
     return m > 1e-6 ? m : 1.0;
   }, [diMatrix, n]);
 
-  const cellSize = n <= 8 ? 52 : n <= 16 ? 38 : Math.max(20, Math.floor(540 / n));
+  const cellSize = winLen <= 8 ? 52 : winLen <= 16 ? 38 : Math.max(16, Math.floor(540 / winLen));
   const padLeft = 62;
   const padTop = 58;
   const padRight = 92;
   const padBottom = 34;
-  const gridPx = cellSize * n;
+  const gridPx = cellSize * winLen;
   const svgW = padLeft + gridPx + padRight;
   const svgH = padTop + gridPx + padBottom;
   const textColor = whiteBg ? '#0f172a' : '#e2e8f0';
@@ -207,6 +213,29 @@ export const FuzzyDiHeatmap: React.FC<FuzzyDiHeatmapProps> = ({
           >
             {showNumbers ? '隐藏数值' : '显示数值'}
           </button>
+          {n > MAX_WINDOW && (
+            <div className="flex items-center gap-1 ml-1 px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-400/30 text-amber-200">
+              <span>
+                窗口 {effectiveStart + 1}–{winEnd} / {n}
+              </span>
+              <button
+                type="button"
+                disabled={effectiveStart === 0}
+                onClick={() => setWinStart(Math.max(0, effectiveStart - MAX_WINDOW))}
+                className="px-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+              >
+                ◀
+              </button>
+              <button
+                type="button"
+                disabled={winEnd >= n}
+                onClick={() => setWinStart(Math.min(n - MAX_WINDOW, effectiveStart + MAX_WINDOW))}
+                className="px-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+              >
+                ▶
+              </button>
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -268,28 +297,33 @@ export const FuzzyDiHeatmap: React.FC<FuzzyDiHeatmapProps> = ({
               y={padTop - 8}
               textAnchor="middle"
               fill={textColor}
-              fontSize={n <= 12 ? 11 : 9}
+              fontSize={winLen <= 12 ? 11 : 9}
               fontWeight="bold"
             >
               {lbl}
             </text>
           ))}
 
-          {/* Row Labels & Heatmap Cells */}
-          {diMatrix.map((row, i) => (
-            <g key={`row-${i}`}>
+          {/* Row Labels & Heatmap Cells (60×60 windowed for large molecules) */}
+          {Array.from({ length: winLen }, (_, ri) => {
+            const absI = effectiveStart + ri;
+            const row = diMatrix[absI] || [];
+            return (
+            <g key={`row-${absI}`}>
               <text
                 x={padLeft - 8}
-                y={padTop + i * cellSize + cellSize / 2 + 4}
+                y={padTop + ri * cellSize + cellSize / 2 + 4}
                 textAnchor="end"
                 fill={textColor}
-                fontSize={n <= 12 ? 11 : 9}
+                fontSize={winLen <= 12 ? 11 : 9}
                 fontWeight="bold"
               >
-                {labels[i]}
+                {labels[ri]}
               </text>
-              {row.map((val, j) => {
-                const isDiag = i === j;
+              {Array.from({ length: winLen }, (_, cj) => {
+                const absJ = effectiveStart + cj;
+                const val = row[absJ] ?? 0;
+                const isDiag = absI === absJ;
                 const t = isDiag ? 0 : Math.min(1, Math.max(0, val / maxOffDiag));
                 const fill = isDiag
                   ? whiteBg
@@ -301,24 +335,24 @@ export const FuzzyDiHeatmap: React.FC<FuzzyDiHeatmapProps> = ({
                   : luminanceOf(palette, t) > 0.56
                     ? '#0f172a'
                     : '#f8fafc';
-                const isHovered = hover?.i === i && hover?.j === j;
+                const isHovered = hover?.i === ri && hover?.j === cj;
                 return (
                   <g
-                    key={`cell-${i}-${j}`}
+                    key={`cell-${absI}-${absJ}`}
                     style={{ cursor: onSelectPair ? 'pointer' : 'default' }}
-                    onMouseEnter={() => setHover({ i, j, val })}
+                    onMouseEnter={() => setHover({ i: ri, j: cj, val })}
                     onMouseLeave={() => setHover(null)}
                     onClick={() => {
                       if (!isDiag && onSelectPair) {
-                        const a1 = liEntries[i]?.index ?? i + 1;
-                        const a2 = liEntries[j]?.index ?? j + 1;
+                        const a1 = liEntries[absI]?.index ?? absI + 1;
+                        const a2 = liEntries[absJ]?.index ?? absJ + 1;
                         onSelectPair(a1, a2, val);
                       }
                     }}
                   >
                     <rect
-                      x={padLeft + j * cellSize}
-                      y={padTop + i * cellSize}
+                      x={padLeft + cj * cellSize}
+                      y={padTop + ri * cellSize}
                       width={cellSize - 1}
                       height={cellSize - 1}
                       rx={3}
@@ -328,8 +362,8 @@ export const FuzzyDiHeatmap: React.FC<FuzzyDiHeatmapProps> = ({
                     />
                     {showNumbers && (
                       <text
-                        x={padLeft + j * cellSize + (cellSize - 1) / 2}
-                        y={padTop + i * cellSize + (cellSize - 1) / 2 + 4}
+                        x={padLeft + cj * cellSize + (cellSize - 1) / 2}
+                        y={padTop + ri * cellSize + (cellSize - 1) / 2 + 4}
                         textAnchor="middle"
                         fill={cellTextColor}
                         fontSize={cellSize >= 44 ? 10 : cellSize >= 32 ? 8.5 : 7}
@@ -342,7 +376,8 @@ export const FuzzyDiHeatmap: React.FC<FuzzyDiHeatmapProps> = ({
                 );
               })}
             </g>
-          ))}
+            );
+          })}
 
           {/* Colorbar */}
           <rect
