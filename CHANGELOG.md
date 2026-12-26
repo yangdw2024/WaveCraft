@@ -2,6 +2,14 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.1.1] - 2026-12-26
+
+Final follow-up polish closing the remaining 3 items from the Round 3 external audit:
+
+- **Strict `owner_job_id` Batch Cancellation (`engine/types.rs`, `engine/mod.rs`, `batch.rs`)**: Tracked `owner_job_id` on `ActiveTaskSlot` and switched `batch_job_cancel_handler` to `cancel_tasks_for_owner(&job_id)` so cancelling a batch job never aborts a foreground single-molecule calculation on the same file.
+- **Glued Negative Gaussian Frequencies (`spectra.rs`)**: Replaced `split_whitespace()` inside `parse_g_3col` with regex tokenization so glued adjacent negative floats (e.g., `-123.4567-234.5678`) and Fortran `D/d` exponents parse accurately without shifting columns.
+- **Complete `AbortSignal` Coverage (`client.ts`, 4 components)**: Wired `useAbortableRequest` into `AdvancedAndMenuWorkspaces`, `RealSpaceWorkspace` (`main` / `line` / `slice`), `ExcitedStatePanel`, and `ElectronicCouplingPanel`, aborting stale requests cleanly on molecule switch and unmount.
+
 ## [v4.1.0] - 2026-12-26
 
 Three rounds of independent external red-team & scientific audits (`71 → 76 → 86/100`) resolved across security, scientific accuracy, concurrency/lifecycle, WebGL performance, and cross-platform packaging:
