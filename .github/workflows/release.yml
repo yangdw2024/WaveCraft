@@ -116,6 +116,8 @@ jobs:
           shutil.copy2(bin_src, bin_dst)
           if os.name != "nt":
               os.chmod(bin_dst, 0o755)
+          if sys.platform == "darwin":
+              subprocess.run(["codesign", "--force", "--sign", "-", str(bin_dst)], check=True)
 
           shutil.copytree("frontend/dist", stage_dir / "frontend" / "dist")
           shutil.copy2("scripts/linux_bridge.py", stage_dir / "scripts" / "linux_bridge.py")

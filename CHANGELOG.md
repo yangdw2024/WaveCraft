@@ -2,6 +2,30 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.1.0] - 2026-12-26
+
+Three rounds of independent external red-team & scientific audits (`71 → 76 → 86/100`) resolved across security, scientific accuracy, concurrency/lifecycle, WebGL performance, and cross-platform packaging:
+
+- **Security & Process Lifecycle (`proc_guard.rs`, `security.rs`, `main.rs`, `remote.rs`, `linux_bridge.py`)**:
+  - Added fail-closed `#boot=` bootstrap exchanged into an `HttpOnly; SameSite=Strict; Path=/` session cookie (with `WAVECRAFT_AUTH_TOKEN` env var support, supporting multi-tab, bookmarks, and refresh).
+  - Scoped `work_dir_root` sandbox strictly to `workspace_runs` (allowing `~/.wavecraft/workspace_runs` on macOS/Linux while explicitly blocking `config/` and `bin/`).
+  - Blocked `/api/download` from serving internal staged/control files (`settings.ini`, `nouseout`, `input_0.*`, `input_int.*`, `aux_in_*`), added `spawn_blocking` offload, and added SSRF guards for `198.18.0.0/15` (Fake-IP) and IPv6 NAT64 `64:ff9b::/96`.
+  - Added RAII `ProcessTreeGuard` (Windows Job Object with `AssignProcessToJobObject` status check; Unix direct `extern "C" kill` with `pgid > 1` guard) and `disarm()` after `child.wait()`.
+  - Fixed `linux_bridge.py` cross-OS `ALLOWED_WORKDIR=~/...` expansion (never calls local Windows `os.path.expanduser("~")` for remote SSH paths) and blocked `/mnt/<drive>/` access when `WAVECRAFT_DISABLE_WSL_EXEC=1`.
+- **Scientific Correctness & Format Compatibility (`coupling.rs`, `energy_profile.rs`, `spectra.rs`, `structure.rs`, `parser/mod.rs`)**:
+  - Separated UKS `POD2L / DIPRO` Alpha and Beta channels end-to-end (parser + CSV export) and guarded UKS Mayer `Alpha/Beta/Total` bond orders.
+  - Completed the full `Z=1..=118` periodic table with O(1) lookup.
+  - Fixed TD-DFT excited-state energy baseline double-counting (`td_target_energy_ha` tracked separately from `electronic_energy_ha`) and prevented pure triplet runs from synthesizing fake `S1` pathways.
+  - Fixed combined `TD + Freq` logs routing IR/Raman/VCD/ROA into UV-Vis wavelength peaks, and stopped ECD from spoofing positive Cotton effects using oscillator strength `f` when rotatory strength `R` is absent.
+  - Added `canonical_qc_extension()` to support ORCA `*.molden.input`, `.bmwfn`, `.mokp`, `.47`, and `.gms` consistently across inspection, engine execution, and batch scanning.
+  - Wired `expand_cif_symmetry()` into `parse_cif_stream()` so non-`P 1` crystals (e.g., `Urea.cif`: `16` atoms `C2H8N4O2`) expand properly.
+  - Fixed `esp_suite` ionic color-scale inversion (`color_low_au > color_high_au`) and corrected `menu_catalog.rs` (`18_1`, `100_1..100_40`) and exported `.py/.sh/.bat` batch workflow command sequences.
+- **ASCII Staging, Frontend Architecture & WebGL (`Molecule3DCanvas.tsx`, `BatchQueueSection.tsx`, `vite.config.ts`)**:
+  - Protected `input_0.*` / `aux_in_*` internal staged files from OOM retry deletion and excluded them from output artifact scans.
+  - Added synchronous `moleculeCenter` shared by WebGL skeleton & isosurface layers (preventing centroid desync), `depthMat.transparent = true`, immediate `canvasBg` repaint, `InstancedMesh` outlines, inactive-tab WebGL context disposal, and `WCISO001` binary first-load.
+  - Split initial Vite bundle (`2.10 MB → 220 kB`), decomposed `BatchQueueSection.tsx` and `dto.rs`, removed `key={file_path}` on 3 comparison workspaces, added `useAbortableRequest`, and added built-in cold-start Benzene 3D preview when no Multiwfn/examples are configured.
+  - Added `.gitattributes` `eol=lf` rules (`*.bat` `eol=crlf`) to protect Unix shebangs.
+
 ## [v4.0.42] - 2026-12-25
 
 - **Multiwfn `2026.12.24` Full Ecosystem Sync**:

@@ -60,12 +60,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Verify Python syntax, CLI entry, and validation manifest integrity
+      - name: Verify Python syntax, CLI entry, packaging & manifest version sync
         run: |
           python -m py_compile scripts/linux_bridge.py wavecraft_gui/__init__.py wavecraft_gui/cli.py tests/scientific_validation/generate_fixtures.py tests/scientific_validation/verify_against_multiwfn.py tests/scientific_validation/test_manifest_integrity.py tests/scientific_validation/test_security_redlines.py
           python -m wavecraft_gui.cli --version
           python -m unittest discover -s tests/scientific_validation -p "test_*.py" -v
           python -m unittest discover -s scripts -p "test_linux_bridge_cube.py" -v
+          python -c "import json, pathlib, re; cargo=re.search(r'version\s*=\s*\"([^\"]+)\"', pathlib.Path('Cargo.toml').read_text()).group(1); py=re.search(r'__version__\s*=\s*\"([^\"]+)\"', pathlib.Path('wavecraft_gui/__init__.py').read_text()).group(1); pyp=re.search(r'version\s*=\s*\"([^\"]+)\"', pathlib.Path('pyproject.toml').read_text()).group(1); npm=json.loads(pathlib.Path('npm/package.json').read_text())['version']; fe=json.loads(pathlib.Path('frontend/package.json').read_text())['version']; assert len({cargo,py,pyp,npm,fe})==1, f'Version drift: {(cargo,py,pyp,npm,fe)}'; print('Manifest versions synced:', cargo)"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify npm package tarball hygiene
+        working-directory: npm
+        run: npm pack --dry-run
 
   ui-smoke-browser:
     name: Headless Browser UI Smoke (Contrast, Clipping & WebGL Leak Guard)
@@ -100,7 +107,7 @@ jobs:
       - name: Run headless browser UI smoke
         run: |
           python -m py_compile tests/scientific_validation/ui_smoke.py
-          ./target/release/wavecraft-app --port 18426 --no-open &
+          ./target/release/wavecraft-app --port 18426 --no-open --auth-token ci-smoke-boot-token &
           SERVER_PID=$!
           trap "kill $SERVER_PID 2>/dev/null || true" EXIT
-          python tests/scientific_validation/ui_smoke.py --url http://127.0.0.1:18426
+          python tests/scientific_validation/ui_smoke.py --url "http://127.0.0.1:18426/#boot=ci-smoke-boot-token"

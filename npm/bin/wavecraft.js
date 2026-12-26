@@ -4,9 +4,11 @@
 const { spawnSync } = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
+const http = require("http");
 const https = require("https");
 const os = require("os");
 const path = require("path");
+const tls = require("tls");
 const pkg = require("../package.json");
 
 const REPO = "yangdw2024/WaveCraft";
@@ -36,28 +38,109 @@ function getCacheRoot() {
   return path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "wavecraft", "bin");
 }
 
+function getProxyForHost(hostname) {
+  const noProxy = (process.env.NO_PROXY || process.env.no_proxy || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const hostLower = hostname.toLowerCase();
+  if (
+    noProxy.some(
+      (entry) =>
+        entry === "*" ||
+        hostLower === entry ||
+        (entry.startsWith(".") && hostLower.endsWith(entry)) ||
+        hostLower.endsWith(`.${entry}`)
+    )
+  ) {
+    return null;
+  }
+  const raw = process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy;
+  if (!raw || !raw.trim()) return null;
+  try {
+    return new URL(raw.trim());
+  } catch {
+    return null;
+  }
+}
+
+function createHttpsViaProxy(targetUrl, proxyUrl, headers) {
+  return new Promise((resolve, reject) => {
+    const port = Number(targetUrl.port) || 443;
+    const proxyHeaders = { Host: `${targetUrl.hostname}:${port}` };
+    if (proxyUrl.username || proxyUrl.password) {
+      const auth = Buffer.from(
+        `${decodeURIComponent(proxyUrl.username)}:${decodeURIComponent(proxyUrl.password)}`
+      ).toString("base64");
+      proxyHeaders["Proxy-Authorization"] = `Basic ${auth}`;
+    }
+    const connectReq = http.request({
+      host: proxyUrl.hostname,
+      port: Number(proxyUrl.port) || 8080,
+      method: "CONNECT",
+      path: `${targetUrl.hostname}:${port}`,
+      headers: proxyHeaders,
+      timeout: 25000,
+    });
+    connectReq.on("connect", (res, socket) => {
+      if (res.statusCode !== 200) {
+        socket.destroy();
+        return reject(new Error(`Proxy CONNECT failed with HTTP ${res.statusCode}`));
+      }
+      const tlsSocket = tls.connect({ socket, servername: targetUrl.hostname });
+      const req = https.request(
+        {
+          hostname: targetUrl.hostname,
+          port,
+          path: `${targetUrl.pathname}${targetUrl.search}`,
+          method: "GET",
+          headers,
+          createConnection: () => tlsSocket,
+          timeout: 25000,
+        },
+        resolve
+      );
+      req.on("timeout", () => req.destroy(new Error(`Timeout downloading ${targetUrl.toString()}`)));
+      req.on("error", reject);
+      req.end();
+    });
+    connectReq.on("timeout", () => connectReq.destroy(new Error("Proxy CONNECT timeout")));
+    connectReq.on("error", reject);
+    connectReq.end();
+  });
+}
+
 function httpsGetBuffer(url, redirectsLeft = 5) {
   return new Promise((resolve, reject) => {
-    const req = https.get(
-      url,
-      { headers: { "User-Agent": `wavecraft-npm/${pkg.version}` }, timeout: 25000 },
-      (res) => {
-        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
-          res.resume();
-          if (redirectsLeft <= 0) return reject(new Error("Too many redirects"));
-          const next = new URL(res.headers.location, url).toString();
-          if (!next.startsWith("https://")) return reject(new Error("Refusing non-HTTPS redirect"));
-          return resolve(httpsGetBuffer(next, redirectsLeft - 1));
-        }
-        if (res.statusCode !== 200) {
-          res.resume();
-          return reject(new Error(`HTTP ${res.statusCode} for ${url}`));
-        }
-        const chunks = [];
-        res.on("data", (c) => chunks.push(c));
-        res.on("end", () => resolve(Buffer.concat(chunks)));
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:") {
+      return reject(new Error(`Refusing non-HTTPS URL: ${url}`));
+    }
+    const headers = { "User-Agent": `wavecraft-npm/${pkg.version}` };
+    const handleResponse = (res) => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+        res.resume();
+        if (redirectsLeft <= 0) return reject(new Error("Too many redirects"));
+        const next = new URL(res.headers.location, url).toString();
+        if (!next.startsWith("https://")) return reject(new Error("Refusing non-HTTPS redirect"));
+        return resolve(httpsGetBuffer(next, redirectsLeft - 1));
       }
-    );
+      if (res.statusCode !== 200) {
+        res.resume();
+        return reject(new Error(`HTTP ${res.statusCode} for ${url}`));
+      }
+      const chunks = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("end", () => resolve(Buffer.concat(chunks)));
+    };
+
+    const proxyUrl = getProxyForHost(parsed.hostname);
+    if (proxyUrl && (proxyUrl.protocol === "http:" || proxyUrl.protocol === "https:")) {
+      createHttpsViaProxy(parsed, proxyUrl, headers).then(handleResponse).catch(reject);
+      return;
+    }
+
+    const req = https.get(url, { headers, timeout: 25000 }, handleResponse);
     req.on("timeout", () => req.destroy(new Error(`Timeout downloading ${url}`)));
     req.on("error", reject);
   });
@@ -83,7 +166,11 @@ async function ensureNativeBinary() {
   const exePath = path.join(cacheDir, folderName, info.bin);
   if (fs.existsSync(exePath)) return exePath;
 
-  const baseUrl = `https://github.com/${REPO}/releases/download/v${pkg.version}`;
+  const customBase = (process.env.WAVECRAFT_RELEASE_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (customBase && !customBase.startsWith("https://")) {
+    throw new Error(`WAVECRAFT_RELEASE_BASE_URL must use https://: ${customBase}`);
+  }
+  const baseUrl = customBase || `https://github.com/${REPO}/releases/download/v${pkg.version}`;
   console.log(`[WaveCraft] Fetching native binary ${assetName}...`);
 
   const sumsBuf = await httpsGetBuffer(`${baseUrl}/SHA256SUMS.txt`);
@@ -99,7 +186,9 @@ async function ensureNativeBinary() {
   }
 
   fs.mkdirSync(cacheDir, { recursive: true });
-  const tmpArchive = path.join(cacheDir, assetName);
+  const tmpStage = path.join(cacheDir, `.extract_${process.pid}_${crypto.randomBytes(4).toString("hex")}`);
+  const tmpArchive = path.join(tmpStage, assetName);
+  fs.mkdirSync(tmpStage, { recursive: true });
   fs.writeFileSync(tmpArchive, archiveBuf);
   try {
     let extractRes;
@@ -109,22 +198,37 @@ async function ensureNativeBinary() {
         [
           "-NoProfile",
           "-Command",
-          `Expand-Archive -LiteralPath '${tmpArchive.replace(/'/g, "''")}' -DestinationPath '${cacheDir.replace(/'/g, "''")}' -Force`,
+          `Expand-Archive -LiteralPath '${tmpArchive.replace(/'/g, "''")}' -DestinationPath '${tmpStage.replace(/'/g, "''")}' -Force`,
         ],
         { stdio: "inherit" }
       );
     } else {
-      extractRes = spawnSync("tar", ["-xzf", tmpArchive, "-C", cacheDir], { stdio: "inherit" });
+      extractRes = spawnSync("tar", ["-xzf", tmpArchive, "-C", tmpStage], { stdio: "inherit" });
     }
-    if (extractRes.status !== 0 || !fs.existsSync(exePath)) {
+    const stagedFolder = path.join(tmpStage, folderName);
+    const stagedExe = path.join(stagedFolder, info.bin);
+    if (extractRes.status !== 0 || !fs.existsSync(stagedExe)) {
       throw new Error(`Failed to extract ${assetName}`);
     }
     if (process.platform !== "win32") {
-      fs.chmodSync(exePath, 0o755);
+      fs.chmodSync(stagedExe, 0o755);
+    }
+    if (process.platform === "darwin") {
+      spawnSync("xattr", ["-dr", "com.apple.quarantine", stagedFolder], { stdio: "ignore" });
+    }
+    const finalFolder = path.join(cacheDir, folderName);
+    if (!fs.existsSync(exePath)) {
+      try {
+        fs.renameSync(stagedFolder, finalFolder);
+      } catch {
+        if (!fs.existsSync(exePath)) {
+          fs.cpSync(stagedFolder, finalFolder, { recursive: true });
+        }
+      }
     }
   } finally {
     try {
-      fs.unlinkSync(tmpArchive);
+      fs.rmSync(tmpStage, { recursive: true, force: true });
     } catch {}
   }
 

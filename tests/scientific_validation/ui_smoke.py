@@ -120,17 +120,18 @@ AUDIT_JS = r"""
 
 
 def wait_for_server(url: str, timeout_s: int = 30) -> None:
+    base = url.split("#", 1)[0].rstrip("/")
     deadline = time.time() + timeout_s
     last_err: Exception | None = None
     while time.time() < deadline:
         try:
-            with urllib.request.urlopen(f"{url}/api/health", timeout=3) as resp:
+            with urllib.request.urlopen(f"{base}/api/health", timeout=3) as resp:
                 if resp.status == 200:
                     return
         except Exception as exc:
             last_err = exc
             time.sleep(0.4)
-    raise RuntimeError(f"WaveCraft server did not become ready at {url}: {last_err}")
+    raise RuntimeError(f"WaveCraft server did not become ready at {base}: {last_err}")
 
 
 def click_button_containing(page, label: str) -> bool:
