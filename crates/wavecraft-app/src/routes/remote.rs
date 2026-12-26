@@ -43,7 +43,85 @@ fn find_linux_bridge_script() -> Result<PathBuf, String> {
         })
 }
 
+fn is_wsl_exec_disabled() -> bool {
+    env::var("WAVECRAFT_DISABLE_WSL_EXEC")
+        .ok()
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+}
+
+fn payload_uses_wsl(payload: &serde_json::Value) -> bool {
+    if payload["is_wsl"].as_bool() == Some(true) {
+        return true;
+    }
+    matches!(
+        payload["host"].as_str().unwrap_or("").trim().to_ascii_lowercase().as_str(),
+        "wsl" | "localhost-wsl" | "wsl-ubuntu" | "wsl2"
+    )
+}
+
+fn validate_local_upload_path(raw: &str) -> Result<PathBuf, String> {
+    let trimmed = crate::security::strip_matching_outer_quotes(raw.trim());
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err("必须提供合法的本地文件路径 local_path".to_string());
+    }
+    let canon = fs::canonicalize(trimmed)
+        .map_err(|e| format!("本地文件不存在或无法访问 ({trimmed}): {e}"))?;
+    if !canon.is_file() {
+        return Err("local_path 必须指向普通文件".to_string());
+    }
+    let lower = canon.to_string_lossy().to_ascii_lowercase().replace('\\', "/");
+    for seg in [
+        "/.ssh/", "/.gnupg/", "/.aws/", "/.wavecraft/", "/.kube/", "/.config/gcloud/",
+        "/wavecraft/config/", "/wavecraft/bin/",
+        "/etc/shadow", "/etc/passwd", "/windows/system32/", "/windows/syswow64/",
+    ] {
+        if lower.contains(seg) {
+            return Err(format!("安全拦截: 禁止上传敏感凭证或系统目录中的文件 ({seg})"));
+        }
+    }
+    let fname = canon
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if fname.starts_with(".env")
+        || fname.starts_with("id_rsa")
+        || fname.starts_with("id_ed25519")
+        || fname.starts_with("id_ecdsa")
+        || fname.ends_with(".pem")
+        || fname.ends_with(".key")
+        || fname.ends_with(".ppk")
+        || fname.ends_with(".p12")
+        || fname.ends_with(".pfx")
+    {
+        return Err("安全拦截: 禁止上传私钥或环境变量密钥文件".to_string());
+    }
+    let ext = canon
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    const ALLOWED_UPLOAD_EXTS: &[&str] = &[
+        "fch", "fchk", "chk", "wfn", "wfx", "mwfn", "molden", "input", "gbw", "log", "out",
+        "gjf", "com", "inp", "xyz", "pdb", "mol", "mol2", "sdf", "cif", "poscar", "contcar",
+        "vasp", "cub", "cube", "chg", "pqr", "csv", "txt", "dat", "json", "sh", "slurm", "pbs",
+        "sge", "mdp", "gro", "top", "itp", "pdos", "doscar", "eigenval", "xml",
+    ];
+    let exact_allowed_names = ["poscar", "contcar", "doscar", "eigenval", "kpoints", "incar", "potcar"];
+    if !ALLOWED_UPLOAD_EXTS.contains(&ext.as_str()) && !exact_allowed_names.contains(&fname.as_str()) {
+        return Err(format!(
+            "安全拦截: 不允许上传扩展名为 '.{ext}' 的本地文件（仅允许量化/计算化学输入输出与作业脚本）"
+        ));
+    }
+    Ok(canon)
+}
+
 async fn call_linux_bridge(payload: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let action = payload["action"].as_str().unwrap_or("");
+    if is_wsl_exec_disabled() && payload_uses_wsl(payload) {
+        return Err("安全策略拦截: 已启用 WAVECRAFT_DISABLE_WSL_EXEC，禁止通过 WSL 访问或执行。".to_string());
+    }
+
     let py_script = find_linux_bridge_script()?;
     let payload_bytes = serde_json::to_vec(payload).map_err(|e| e.to_string())?;
 
@@ -88,7 +166,18 @@ async fn call_linux_bridge(payload: &serde_json::Value) -> Result<serde_json::Va
         drop(stdin);
     }
 
-    let bridge_timeout = Duration::from_secs(120);
+    let requested_timeout = payload
+        .get("exec_timeout")
+        .and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.max(0.0) as u64)));
+    let bridge_timeout_secs = match requested_timeout {
+        Some(0) => 1800, // unlimited remote Multiwfn capped at 30 min per HTTP roundtrip
+        Some(t) => t.saturating_add(30).clamp(60, 1800),
+        None => match action {
+            "exec_multiwfn" | "remote_cube_isosurface" | "remote_cube_slice" | "remote_cube_meta" => 240,
+            _ => 120,
+        },
+    };
+    let bridge_timeout = Duration::from_secs(bridge_timeout_secs);
     let output = tokio::time::timeout(bridge_timeout, child.wait_with_output())
         .await
         .map_err(|_| format!("远程桥接操作超时（>{}s），已中止子进程", bridge_timeout.as_secs()))?
@@ -207,6 +296,10 @@ pub(crate) async fn remote_write_file_handler(
 pub(crate) async fn remote_upload_file_handler(
     Json(mut req): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    let local_raw = req["local_path"].as_str().unwrap_or("");
+    let safe_local = validate_local_upload_path(local_raw)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    req["local_path"] = serde_json::json!(safe_local.to_string_lossy());
     req["action"] = serde_json::json!("upload_file");
     match call_linux_bridge(&req).await {
         Ok(res) => Ok(Json(res)),

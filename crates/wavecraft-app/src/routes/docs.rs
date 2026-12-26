@@ -45,6 +45,8 @@ pub(crate) fn discover_sobko_chunks_path(custom_path: Option<&str>) -> Option<Pa
 pub(crate) struct SobkoSearchReq {
     query: String,
     top_k: Option<usize>,
+    #[serde(default)]
+    #[allow(dead_code)]
     chunks_path: Option<String>,
 }
 
@@ -150,7 +152,7 @@ const MULTIWFN_MANUAL_ENTRIES: &[MultiwfnManualEntry] = &[
         section: "Manual §3.300.12 (Multiwfn 2026.12.21+)",
         title: "电荷转移积分 / 电子耦合计算 (POD2L & DIPRO)",
         keywords: &["pod2l", "dipro", "电子耦合", "电荷转移积分", "transfer integral", "marcus", "coupling", "vda", "300"],
-        summary: "主功能 300 -> 12 支持在 DFT 水平下计算片段间电荷转移积分（电子耦合 V_DA / H_ab），支持 POD2L（仅需单份含基组信息的 .fchk/.molden/.mwfn 波函数）与 DIPRO（二聚体投影法），支持简并/非简并轨道及多于两片段体系，是有机光电（OPV/OLED）Marcus 电荷传输速率计算的核心参数。",
+        summary: "主功能 300 -> 12 支持在 DFT 水平下计算双片段间电荷转移积分（电子耦合 V_DA / H_ab），支持 POD2L（仅需单份含基组信息的 .fchk/.molden/.mwfn 波函数）与 DIPRO（二聚体投影法），支持闭壳层与 UKS 开壳层 Alpha/Beta 双自旋以及近简并子空间修正，是有机光电（OPV/OLED）Marcus 电荷传输速率计算的核心参数。",
         menu_path: "Main 300 -> 12 (POD2L / DIPRO Charge Transfer Integral)",
         url: "http://sobereva.com/multiwfn/misc/Multiwfn_manual_2026.12.24.pdf",
     },
@@ -284,7 +286,8 @@ pub(crate) async fn sobko_search_handler(
     }
     let top_k = req.top_k.unwrap_or(4).min(10);
 
-    let chunks_path = discover_sobko_chunks_path(req.chunks_path.as_deref());
+    // Never honor client-supplied arbitrary file paths for Sobko KB search (prevents arbitrary JSONL reads).
+    let chunks_path = discover_sobko_chunks_path(None);
     let detected_path_str = chunks_path.as_ref().map(|p| p.to_string_lossy().to_string());
     let mut results: Vec<SobkoSnippet> = Vec::new();
 

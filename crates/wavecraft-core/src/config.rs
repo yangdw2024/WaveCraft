@@ -74,7 +74,9 @@ impl WaveCraftConfig {
             }
         }
         if let Ok(cwd) = env::current_dir() {
-            if cwd.join("Cargo.toml").is_file() {
+            if cwd.join("Cargo.toml").is_file()
+                && cwd.join("crates").join("wavecraft-core").join("Cargo.toml").is_file()
+            {
                 return cwd;
             }
         }

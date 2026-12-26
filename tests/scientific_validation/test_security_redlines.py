@@ -153,6 +153,30 @@ class TestSecurityAndPrivacyRedlines(unittest.TestCase):
         self.assertEqual(bridge._parse_optional_timeout(None, 60.0), 60.0)
         self.assertEqual(bridge._parse_optional_timeout("invalid", 60.0), 60.0)
 
+    def test_linux_bridge_local_upload_validation_blocks_secrets_and_executables(self):
+        import tempfile
+
+        bridge = load_linux_bridge()
+        with tempfile.TemporaryDirectory() as td:
+            env_f = Path(td) / ".env"
+            env_f.write_text("SECRET=1", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                bridge._validate_local_upload_path(str(env_f))
+
+            key_f = Path(td) / "id_rsa"
+            key_f.write_text("dummy", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                bridge._validate_local_upload_path(str(key_f))
+
+            exe_f = Path(td) / "payload.exe"
+            exe_f.write_bytes(b"MZ")
+            with self.assertRaises(ValueError):
+                bridge._validate_local_upload_path(str(exe_f))
+
+            fchk_f = Path(td) / "water.fchk"
+            fchk_f.write_text("Water\n", encoding="utf-8")
+            self.assertTrue(bridge._validate_local_upload_path(str(fchk_f)).endswith("water.fchk"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,6 +13,8 @@ pub struct MultiwfnSettingsOverrides {
     pub esprhonlay: Option<u32>,
     /// Force `cubegenpath= none` so Multiwfn's built-in ESP evaluator (and `ESPrhoiso`) is used.
     pub force_internal_esp: bool,
+    /// Optional upper bound on `nthreads` for this run (e.g. batch queue thread budgeting).
+    pub max_threads_override: Option<usize>,
 }
 
 /// Safely rewrite Multiwfn's `settings.ini` for headless CLI execution and virtual-memory protection.
@@ -39,10 +41,14 @@ pub fn patch_settings_ini_text_with_overrides(
     low_mem_mode: bool,
     overrides: &MultiwfnSettingsOverrides,
 ) -> String {
+    let base_threads = overrides
+        .max_threads_override
+        .map(|cap| threads.min(cap.max(1)))
+        .unwrap_or(threads);
     let eff_threads = if low_mem_mode {
-        threads.clamp(1, 4)
+        base_threads.clamp(1, 4)
     } else {
-        threads.clamp(1, 32)
+        base_threads.clamp(1, 32)
     };
     let max_stack: u64 = if low_mem_mode { 64_000_000 } else { 100_000_000 };
     let mut saw_silent = false;

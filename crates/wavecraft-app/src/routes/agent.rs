@@ -108,8 +108,16 @@ pub(crate) async fn agent_models_handler(
         ));
     }
 
-    let endpoint = if api_url.ends_with("/models") {
-        api_url.to_string()
+    let parsed_base = reqwest::Url::parse(&api_url)
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("无效的 api_url 格式: {e}")))?;
+    if parsed_base.query().is_some() || parsed_base.fragment().is_some() {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "安全拦截: api_url 不允许包含查询参数 (?) 或锚点 (#)",
+        ));
+    }
+    let endpoint = if parsed_base.path().trim_end_matches('/').ends_with("/models") {
+        parsed_base.to_string()
     } else {
         format!("{}/models", api_url.trim_end_matches('/'))
     };
@@ -508,11 +516,15 @@ async fn execute_cli_bridge(provider: &str, prompt: &str, timeout_secs: u64) -> 
                 },
                 vec![
                     "exec".to_string(),
+                    "--sandbox".to_string(),
+                    "read-only".to_string(),
                     "--skip-git-repo-check".to_string(),
                     prompt.to_string(),
                 ],
                 Some(vec![
                     "exec".to_string(),
+                    "--sandbox".to_string(),
+                    "read-only".to_string(),
                     "--skip-git-repo-check".to_string(),
                     "-".to_string(),
                 ]),
@@ -523,8 +535,18 @@ async fn execute_cli_bridge(provider: &str, prompt: &str, timeout_secs: u64) -> 
                 } else {
                     &["claude"][..]
                 },
-                vec!["-p".to_string(), prompt.to_string()],
-                Some(vec!["-p".to_string(), "-".to_string()]),
+                vec![
+                    "-p".to_string(),
+                    "--tools".to_string(),
+                    String::new(),
+                    prompt.to_string(),
+                ],
+                Some(vec![
+                    "-p".to_string(),
+                    "--tools".to_string(),
+                    String::new(),
+                    "-".to_string(),
+                ]),
             ),
             "local_browser_gemini" => (
                 if cfg!(windows) {
@@ -594,24 +616,32 @@ async fn execute_cli_bridge(provider: &str, prompt: &str, timeout_secs: u64) -> 
         c
     };
 
-    cmd.stdin(if pipe_prompt_stdin {
-        Stdio::piped()
-    } else {
-        Stdio::null()
-    })
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .kill_on_drop(true);
+    let sandbox_dir = std::env::temp_dir().join(format!(
+        "wc_cli_sandbox_{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let _ = std::fs::create_dir_all(&sandbox_dir);
+    struct SandboxCleanup(std::path::PathBuf);
+    impl Drop for SandboxCleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _sandbox_guard = SandboxCleanup(sandbox_dir.clone());
 
-    // Make official CLIs behave deterministically when launched without a TTY:
-    // - Gemini CLI trusts the workspace via env var (avoids exit 55 in non-interactive runs)
-    // - Disable ANSI color/terminal noise so stdout/stderr can be parsed reliably.
+    cmd.current_dir(&sandbox_dir)
+        .stdin(if pipe_prompt_stdin {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+
     cmd.env("NO_COLOR", "1")
         .env("FORCE_COLOR", "0")
         .env("TERM", "xterm-256color");
-    if provider == "gemini" {
-        cmd.env("GEMINI_CLI_TRUST_WORKSPACE", "true");
-    }
 
     #[cfg(windows)]
     {
@@ -837,6 +867,7 @@ pub(crate) struct AgentChatReq {
     multiwfn_timeout_secs: Option<u64>,
     llm_timeout_secs: Option<u64>,
     cli_timeout_secs: Option<u64>,
+    #[allow(dead_code)]
     sobko_chunks_path: Option<String>,
 }
 
@@ -969,7 +1000,7 @@ pub(crate) async fn agent_chat_handler(
             "detail": "检索关键词: NCI / IGMH 弱相互作用与 VMD 默认 BGR [-0.05, +0.05] 判据"
         }));
 
-        let kb_found = discover_sobko_chunks_path(req.sobko_chunks_path.as_deref());
+        let kb_found = discover_sobko_chunks_path(None);
         let extra_ctx = format!(
             "【弱相互作用与 sign(λ2)ρ 可视化严谨说明{}】：\n1. δg / RDG 散点图横轴为 sign(λ2)ρ (a.u.)（非单独的 sign 符号函数）。\n2. Multiwfn 官方 IGM_inter.vmd 默认 BGR 色标范围为 [-0.05, +0.05] a.u.（实际可按体系调整为 ±0.03、±0.02 等），仅作定性/半定量可视化参考：蓝端偏吸引（氢键/卤键等），绿区对应范德华/π-π 弱接触，红端对应电子耗散/排斥或芳环/稠环中心 (RCP) 拓扑特征（非必为位阻冲突）；定量稳定性请结合结合能 ΔE (BSSE)、sobEDA/SAPT 或 AIM BCP。",
             kb_found
@@ -1196,10 +1227,25 @@ pub(crate) async fn agent_chat_handler(
 
     let llm_payload = serde_json::Value::Object(payload_map);
 
-    let endpoint = if api_url.ends_with("/chat/completions") {
-        api_url.to_string()
-    } else {
-        format!("{}/chat/completions", api_url.trim_end_matches('/'))
+    let endpoint = {
+        let mut parsed = reqwest::Url::parse(api_url.trim())
+            .map_err(|_| err_resp(StatusCode::BAD_REQUEST, "无效的 AI 接口 URL"))?;
+        if parsed.query().is_some() || parsed.fragment().is_some() {
+            return Err(err_resp(
+                StatusCode::BAD_REQUEST,
+                "安全拦截: AI 接口基础地址禁止携带查询参数 (?) 或片段 (#)",
+            ));
+        }
+        let path_trimmed = parsed.path().trim_end_matches('/');
+        if !path_trimmed.ends_with("/chat/completions") {
+            let new_path = if path_trimmed.is_empty() {
+                "/chat/completions".to_string()
+            } else {
+                format!("{path_trimmed}/chat/completions")
+            };
+            parsed.set_path(&new_path);
+        }
+        parsed.to_string()
     };
 
     let (report_content, reasoning_trace, upstream_err) = match build_safe_llm_client(&endpoint, llm_timeout).await {

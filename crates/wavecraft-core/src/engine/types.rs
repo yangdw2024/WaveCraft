@@ -223,28 +223,54 @@ pub struct MultiwfnVersionInfo {
 }
 
 impl MultiwfnVersionInfo {
-    /// Parse `YYYY.MM.DD` style Multiwfn version (2026.12+) into `(year, month, day)`.
+    /// Parse `YYYY.MM.DD` / `YYYY-MM-DD` / `YYYY-Mon-DD` style Multiwfn version or release date
+    /// into `(year, month, day)`. Falls back to `release_date` for `3.8(dev)` builds.
     pub fn parsed_ymd(&self) -> Option<(u32, u32, u32)> {
-        let ver = self.version.as_deref()?.trim();
-        let parts: Vec<&str> = ver.split('.').collect();
-        if parts.len() >= 3 {
-            if let (Ok(y), Ok(m), Ok(d)) = (
-                parts[0].parse::<u32>(),
-                parts[1].parse::<u32>(),
-                parts[2].parse::<u32>(),
-            ) {
-                if y >= 2026 {
-                    return Some((y, m, d));
+        fn parse_date_str(raw: &str) -> Option<(u32, u32, u32)> {
+            let s = raw.trim();
+            let month_from_name = |m: &str| -> Option<u32> {
+                match m.to_ascii_lowercase().get(0..3)? {
+                    "jan" => Some(1),
+                    "feb" => Some(2),
+                    "mar" => Some(3),
+                    "apr" => Some(4),
+                    "may" => Some(5),
+                    "jun" => Some(6),
+                    "jul" => Some(7),
+                    "aug" => Some(8),
+                    "sep" => Some(9),
+                    "oct" => Some(10),
+                    "nov" => Some(11),
+                    "dec" => Some(12),
+                    _ => None,
+                }
+            };
+            let parts: Vec<&str> = s.split(['.', '-', '/']).filter(|p| !p.is_empty()).collect();
+            if parts.len() >= 3 {
+                if let Ok(y) = parts[0].parse::<u32>() {
+                    if y >= 2020 {
+                        let m = parts[1]
+                            .parse::<u32>()
+                            .ok()
+                            .or_else(|| month_from_name(parts[1]))?;
+                        let d = parts[2].parse::<u32>().ok()?;
+                        return Some((y, m, d));
+                    }
+                }
+            } else if parts.len() == 2 {
+                if let (Ok(y), Ok(m)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) {
+                    if y >= 2020 {
+                        return Some((y, m, 1));
+                    }
                 }
             }
-        } else if parts.len() == 2 {
-            if let (Ok(y), Ok(m)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) {
-                if y >= 2026 {
-                    return Some((y, m, 1));
-                }
-            }
+            None
         }
-        None
+
+        self.version
+            .as_deref()
+            .and_then(parse_date_str)
+            .or_else(|| self.release_date.as_deref().and_then(parse_date_str))
     }
 
     /// Returns true when the detected Multiwfn version is at least `(year, month, day)`.
@@ -326,6 +352,7 @@ pub struct ActiveTaskSlot {
     pub progress: ActiveTaskProgress,
     pub started_instant: Instant,
     pub cancel_tx: Option<tokio::sync::oneshot::Sender<()>>,
+    pub run_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

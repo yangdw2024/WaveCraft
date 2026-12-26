@@ -54,23 +54,41 @@ pub fn parse_multiwfn_banner(output: &str) -> MultiwfnVersionInfo {
 }
 
 pub(crate) async fn probe_multiwfn_banner_exe(mwfn_exe: &Path) -> MultiwfnVersionInfo {
+    let probe_dir = std::env::temp_dir().join(format!(
+        "wc_probe_{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let _ = std::fs::create_dir_all(&probe_dir);
+    let _ = std::fs::write(probe_dir.join("settings.ini"), "isilent= 1\nnthreads= 1\n");
+
     let mut cmd = Command::new(mwfn_exe);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .current_dir(&probe_dir);
     if let Some(dir) = mwfn_exe.parent() {
-        cmd.current_dir(dir);
+        cmd.env("Multiwfnpath", dir);
     }
     #[cfg(windows)]
     {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let Ok(child) = cmd.spawn() else {
-        return MultiwfnVersionInfo::default();
+    #[cfg(unix)]
+    {
+        cmd.process_group(0);
+    }
+    let child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(_) => {
+            let _ = std::fs::remove_dir_all(&probe_dir);
+            return MultiwfnVersionInfo::default();
+        }
     };
-    let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(5), child.wait_with_output()).await
-    else {
+    let res = tokio::time::timeout(Duration::from_secs(5), child.wait_with_output()).await;
+    let _ = std::fs::remove_dir_all(&probe_dir);
+    let Ok(Ok(out)) = res else {
         return MultiwfnVersionInfo::default();
     };
     let text = decode_process_bytes(&out.stdout);

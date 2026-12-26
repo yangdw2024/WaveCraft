@@ -162,6 +162,18 @@ pub(crate) fn verify_download_within_workdir(
         if !target_canon.is_file() {
             return Err(StatusCode::NOT_FOUND);
         }
+        // R2-P0-07: Never serve internal control files or hard-linked ASCII-staged inputs via /api/download.
+        if let Some(fname) = target_canon.file_name().and_then(|n| n.to_str()) {
+            let low = fname.to_ascii_lowercase();
+            if low == "settings.ini"
+                || low == "nouseout"
+                || low.starts_with("input_0.")
+                || low.starts_with("input_int.")
+                || low.starts_with("aux_in_")
+            {
+                return Err(StatusCode::FORBIDDEN);
+            }
+        }
         return Ok(target_canon);
     }
     // Target does not exist; walk ancestors to verify whether it even lies under root_canon.
@@ -200,21 +212,97 @@ pub(crate) fn sanitize_report_filename(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
+pub(crate) fn validate_work_dir_root(path_str: &str) -> Result<(), String> {
+    let trimmed = strip_matching_outer_quotes(path_str);
+    if trimmed.is_empty() || trimmed.contains('\0') || trimmed.contains('\r') || trimmed.contains('\n') {
+        return Err("安全拦截: work_dir_root 包含非法控制字符或为空".to_string());
+    }
+    let p = Path::new(trimmed);
+    if p.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err("安全拦截: work_dir_root 不允许包含路径穿越 (..)".to_string());
+    }
+    // Reject filesystem roots (e.g. "/", "C:\"), home directories, and sensitive system dirs
+    if p.parent().is_none() || p.file_name().is_none() {
+        return Err("安全拦截: 禁止将 work_dir_root 设为根目录或盘符根目录".to_string());
+    }
+    validate_export_target_dir(p)?;
+
+    let data_root = wavecraft_core::config::WaveCraftConfig::data_root_dir();
+    let data_root_canon = fs::canonicalize(&data_root).unwrap_or_else(|_| data_root.clone());
+    let ws_runs = data_root.join("workspace_runs");
+    let ws_runs_canon = fs::canonicalize(&ws_runs).unwrap_or(ws_runs);
+    let target_canon = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let within_ws_runs = target_canon.starts_with(&ws_runs_canon);
+    let config_dir_canon = fs::canonicalize(data_root.join("config"))
+        .unwrap_or_else(|_| data_root.join("config"));
+    let bin_dir_canon = fs::canonicalize(data_root.join("bin"))
+        .unwrap_or_else(|_| data_root.join("bin"));
+    if target_canon == data_root_canon
+        || target_canon.starts_with(&config_dir_canon)
+        || target_canon.starts_with(&bin_dir_canon)
+    {
+        return Err("安全拦截: 禁止将 work_dir_root 设为 WaveCraft 配置/二进制目录".to_string());
+    }
+    let has_marker = target_canon.join(".wavecraft_workdir").is_file();
+    if !within_ws_runs && !has_marker {
+        return Err(
+            "安全拦截: work_dir_root 必须位于 WaveCraft workspace_runs 目录下，或包含 .wavecraft_workdir 标记文件（防止通过配置修改击穿下载沙盒与目录清理边界）"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_export_target_dir(dir: &Path) -> Result<(), String> {
     let raw = dir.to_string_lossy();
-    if raw.contains('\0') {
-        return Err("目标保存路径包含非法空字节".to_string());
+    if raw.contains('\0') || raw.contains('\r') || raw.contains('\n') {
+        return Err("目标保存路径包含非法控制字符".to_string());
     }
-    for comp in dir.components() {
-        if matches!(comp, Component::ParentDir) {
-            return Err("安全拦截: 目标保存目录不允许包含路径穿越 (..)".to_string());
-        }
-        if let Component::Normal(seg) = comp {
-            let s = seg.to_string_lossy().to_ascii_lowercase();
-            if matches!(s.as_str(), ".git" | ".ssh" | "system32" | "etc") {
-                return Err(format!("安全拦截: 禁止写入敏感系统/配置目录 ({s})"));
+    if dir.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err("安全拦截: 目标保存目录不允许包含路径穿越 (..)".to_string());
+    }
+    let check_path = |p: &Path| -> Result<(), String> {
+        for comp in p.components() {
+            if let Component::Normal(seg) = comp {
+                let s = seg.to_string_lossy().to_ascii_lowercase();
+                if matches!(
+                    s.as_str(),
+                    ".git"
+                        | ".ssh"
+                        | ".gnupg"
+                        | ".aws"
+                        | "system32"
+                        | "syswow64"
+                        | "etc"
+                        | "startup"
+                        | "autostart"
+                        | "launchagents"
+                        | "launchdaemons"
+                ) {
+                    return Err(format!("安全拦截: 禁止写入敏感系统/凭据/自启动目录 ({s})"));
+                }
             }
         }
+        // R2-P0-01: Allow ~/.wavecraft/workspace_runs on macOS/Linux while explicitly blocking config/bin subtrees.
+        let data_root = wavecraft_core::config::WaveCraftConfig::data_root_dir();
+        let cfg_dir = fs::canonicalize(data_root.join("config"))
+            .unwrap_or_else(|_| data_root.join("config"));
+        let bin_dir = fs::canonicalize(data_root.join("bin"))
+            .unwrap_or_else(|_| data_root.join("bin"));
+        if p.starts_with(&cfg_dir) || p.starts_with(&bin_dir) {
+            return Err("安全拦截: 禁止写入 WaveCraft config/bin 目录".to_string());
+        }
+        Ok(())
+    };
+    check_path(dir)?;
+    // Canonicalize existing target or nearest existing ancestor to defeat symlink bypasses
+    let mut probe = Some(dir);
+    while let Some(cur) = probe {
+        if let Ok(canon) = fs::canonicalize(cur) {
+            check_path(&canon)?;
+            break;
+        }
+        probe = cur.parent();
     }
     Ok(())
 }
@@ -232,6 +320,7 @@ pub(crate) fn is_disallowed_llm_ip(ip: IpAddr) -> bool {
                 || v4.is_multicast()
                 || v4.is_documentation()
                 || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 0b0100_0000)
+                || (v4.octets()[0] == 198 && (v4.octets()[1] == 18 || v4.octets()[1] == 19))
         }
         IpAddr::V6(v6) => {
             if v6.is_loopback() {
@@ -240,10 +329,18 @@ pub(crate) fn is_disallowed_llm_ip(ip: IpAddr) -> bool {
             if let Some(mapped) = v6.to_ipv4_mapped() {
                 return is_disallowed_llm_ip(IpAddr::V4(mapped));
             }
+            let segs = v6.segments();
+            let is_nat64 = segs[0] == 0x0064
+                && segs[1] == 0xff9b
+                && segs[2] == 0
+                && segs[3] == 0
+                && segs[4] == 0
+                && segs[5] == 0;
             v6.is_unspecified()
                 || v6.is_multicast()
                 || v6.is_unique_local()
                 || v6.is_unicast_link_local()
+                || is_nat64
         }
     }
 }
@@ -283,6 +380,10 @@ pub(crate) async fn build_safe_llm_client(
         if scheme == "http" && !ip_lit.is_loopback() {
             return Err("安全拦截: 非本机回环 LLM 接口必须使用 https:// 加密传输".to_string());
         }
+        if ip_lit.is_loopback() {
+            // Bypass system HTTP_PROXY for local Ollama/vLLM so Clash/campus proxies cannot break loopback
+            builder = builder.no_proxy();
+        }
     } else {
         let lower_host = host.to_ascii_lowercase();
         if lower_host == "metadata.google.internal" || lower_host.ends_with(".internal") {
@@ -295,6 +396,7 @@ pub(crate) async fn build_safe_llm_client(
         if addrs.is_empty() {
             return Err("安全拦截: LLM 域名未返回有效 IP 地址".to_string());
         }
+        let mut all_loopback = true;
         for sa in &addrs {
             if is_disallowed_llm_ip(sa.ip()) {
                 return Err(format!(
@@ -305,6 +407,12 @@ pub(crate) async fn build_safe_llm_client(
             if scheme == "http" && !sa.ip().is_loopback() {
                 return Err("安全拦截: 远程 LLM 域名必须使用 https:// 加密传输".to_string());
             }
+            if !sa.ip().is_loopback() {
+                all_loopback = false;
+            }
+        }
+        if all_loopback {
+            builder = builder.no_proxy();
         }
         builder = builder.resolve(&host, addrs[0]);
     }

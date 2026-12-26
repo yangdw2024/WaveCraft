@@ -50,7 +50,13 @@ pub(crate) fn save_archive_history(work_dir_root: &str, records: &[ArchiveExport
     }
     let json = serde_json::to_string_pretty(records)
         .map_err(|e| format!("序列化归档历史失败: {e}"))?;
-    fs::write(p, json).map_err(|e| format!("保存归档历史失败: {e}"))
+    let tmp = p.with_extension(format!("json.tmp.{}", Uuid::new_v4().simple()));
+    fs::write(&tmp, json).map_err(|e| format!("保存归档历史临时文件失败: {e}"))?;
+    if fs::rename(&tmp, &p).is_err() {
+        let _ = fs::copy(&tmp, &p).map_err(|e| format!("保存归档历史失败: {e}"))?;
+        let _ = fs::remove_file(&tmp);
+    }
+    Ok(())
 }
 
 fn backup_existing_file_before_write(
@@ -279,11 +285,25 @@ pub(crate) async fn export_save_handler(
     // 2. Export 3D OBJ Mesh with Vertex Colors (compatible with Blender, VMD, MeshLab, 3D printing)
     if req.export_obj.unwrap_or(true) {
         if let Some(m) = &req.mesh {
+            let vert_count = m.positions.len() / 3;
+            let face_count = m.indices.len() / 3;
+            if vert_count > 2_000_000 || face_count > 4_000_000 {
+                return Err(err_resp(
+                    StatusCode::BAD_REQUEST,
+                    format!("网格尺寸超出导出安全上限 (vertices={vert_count}, faces={face_count})"),
+                ));
+            }
+            let max_idx = vert_count as u32;
+            if m.indices.iter().any(|&idx| idx >= max_idx) {
+                return Err(err_resp(
+                    StatusCode::BAD_REQUEST,
+                    "安全拦截: 网格三角形索引越界，已拒绝导出 OBJ。",
+                ));
+            }
             let obj_path = target_dir.join(format!("{base_stem}_isosurface.obj"));
             let mut obj = format!("# WaveCraft 3D Isosurface Model for {}\n", base_stem);
-            obj.push_str(&format!("# Triangles: {}\n", m.triangle_count));
+            obj.push_str(&format!("# Triangles: {}\n", face_count));
             let colors_opt = m.colors.as_ref().filter(|c| c.len() == m.positions.len());
-            let vert_count = m.positions.len() / 3;
             for i in 0..vert_count {
                 let x = m.positions[i * 3];
                 let y = m.positions[i * 3 + 1];
@@ -300,11 +320,10 @@ pub(crate) async fn export_save_handler(
                     obj.push_str(&format!("v {:.4} {:.4} {:.4}\n", x, y, z));
                 }
             }
-            let face_count = m.indices.len() / 3;
             for i in 0..face_count {
-                let i1 = m.indices[i * 3] + 1;
-                let i2 = m.indices[i * 3 + 1] + 1;
-                let i3 = m.indices[i * 3 + 2] + 1;
+                let i1 = (m.indices[i * 3] as u64) + 1;
+                let i2 = (m.indices[i * 3 + 1] as u64) + 1;
+                let i3 = (m.indices[i * 3 + 2] as u64) + 1;
                 obj.push_str(&format!("f {} {} {}\n", i1, i2, i3));
             }
             write_export_file_with_backup(&obj_path, obj, &backup_dir, &mut backups, &mut written);
@@ -333,30 +352,30 @@ pub(crate) async fn export_save_handler(
         }
     }
 
-    // 5. Export Cubes
+    // 5. Export Cubes (streamed via BufWriter to avoid multi-GB heap allocations)
     if req.export_cubes.unwrap_or(true) {
         if let Some(tid) = &req.task_id {
             let primary_key = format!("cube_{tid}");
             if let Some(cube) = state.engine.get_cached_cube(&primary_key).await {
                 let p = target_dir.join(format!("{base_stem}_dg_inter.cub"));
-                write_export_file_with_backup(
-                    &p,
-                    cube.to_cube_format(),
-                    &backup_dir,
-                    &mut backups,
-                    &mut written,
-                );
+                backup_existing_file_before_write(&p, &backup_dir, &mut backups);
+                if let Ok(file) = fs::File::create(&p) {
+                    let mut bw = std::io::BufWriter::with_capacity(256 * 1024, file);
+                    if cube.write_cube_to_writer(&mut bw).is_ok() {
+                        written.push(p.to_string_lossy().to_string());
+                    }
+                }
             }
             let color_key = format!("color_{tid}");
             if let Some(color_cube) = state.engine.get_cached_cube(&color_key).await {
                 let p = target_dir.join(format!("{base_stem}_sl2r.cub"));
-                write_export_file_with_backup(
-                    &p,
-                    color_cube.to_cube_format(),
-                    &backup_dir,
-                    &mut backups,
-                    &mut written,
-                );
+                backup_existing_file_before_write(&p, &backup_dir, &mut backups);
+                if let Ok(file) = fs::File::create(&p) {
+                    let mut bw = std::io::BufWriter::with_capacity(256 * 1024, file);
+                    if color_cube.write_cube_to_writer(&mut bw).is_ok() {
+                        written.push(p.to_string_lossy().to_string());
+                    }
+                }
             }
         }
     }
@@ -487,6 +506,8 @@ pub(crate) fn scan_existing_analysis_files(dir: &Path) -> Vec<serde_json::Value>
             "esp_surface_json"
         } else if lower.contains("aim") && lower.ends_with(".json") {
             "aim_json"
+        } else if lower.contains("transfer_integral") && lower.ends_with(".json") {
+            "transfer_integral_json"
         } else if lower.ends_with(".cub") || lower.ends_with(".cube") {
             "cube"
         } else if lower.ends_with("_report.md") || lower.ends_with(".report.md") {
@@ -500,7 +521,10 @@ pub(crate) fn scan_existing_analysis_files(dir: &Path) -> Vec<serde_json::Value>
                 || lower.contains("esp")
                 || lower.contains("aim")
                 || lower.contains("igmh")
-                || lower.contains("nci"))
+                || lower.contains("nci")
+                || lower.contains("transfer_integral")
+                || lower.contains("coupling")
+                || lower.contains("energy_profile"))
         {
             "table_csv"
         } else if lower.ends_with(".xyz") || lower.ends_with(".pqr") {

@@ -98,7 +98,11 @@ pub(crate) async fn persist_batch_jobs_to_disk(state: &AppState) {
         let _ = fs::create_dir_all(parent);
     }
     if let Ok(json) = serde_json::to_string_pretty(&jobs_snap) {
-        let _ = fs::write(p, json);
+        let tmp = p.with_extension("json.tmp");
+        if fs::write(&tmp, &json).is_ok() && fs::rename(&tmp, &p).is_err() {
+            let _ = fs::write(&p, &json);
+            let _ = fs::remove_file(&tmp);
+        }
     }
 }
 
@@ -106,6 +110,7 @@ pub(crate) async fn persist_batch_jobs_to_disk(state: &AppState) {
 pub(crate) struct AppState {
     pub(crate) engine: Arc<MultiwfnEngine>,
     pub(crate) session_token: Arc<String>,
+    pub(crate) boot_nonce: Arc<String>,
     pub(crate) port: u16,
     pub(crate) batch_jobs: Arc<tokio::sync::RwLock<std::collections::HashMap<String, BatchJobState>>>,
 }

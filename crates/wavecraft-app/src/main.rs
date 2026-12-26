@@ -1,6 +1,8 @@
 mod dialogs;
+mod dto;
 mod security;
 mod routes;
+pub(crate) use dto::*;
 use routes::advanced::{
     aim_handler, aromaticity_handler, cdft_handler, electron_hole_handler,
     energy_profile_extract_handler, esp_surface_handler, execute_raw_handler, export_handler,
@@ -73,7 +75,6 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use serde::Deserialize;
 use std::env;
 use std::fs;
 #[cfg(test)]
@@ -159,7 +160,22 @@ async fn api_security_middleware(
             None
         };
 
-        let provided = header_tok.or(query_tok).unwrap_or("");
+        let cookie_tok = req
+            .headers()
+            .get(header::COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|hdr| {
+                hdr.split(';').find_map(|part| {
+                    let (k, v) = part.trim().split_once('=')?;
+                    if k == "wavecraft_session" {
+                        Some(v.trim())
+                    } else {
+                        None
+                    }
+                })
+            });
+
+        let provided = header_tok.or(cookie_tok).or(query_tok).unwrap_or("");
         if !constant_time_eq(provided, &state.session_token) {
             return Err(err_resp(
                 StatusCode::UNAUTHORIZED,
@@ -180,178 +196,78 @@ async fn api_security_middleware(
     Ok(resp)
 }
 
-async fn session_handler(State(state): State<AppState>) -> impl IntoResponse {
-    Json(serde_json::json!({
-        "token": *state.session_token,
-    }))
-}
+async fn session_handler(
+    State(state): State<AppState>,
+    req: Request,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    // P0-14: Fail-closed session bootstrap on multi-user / shared loopback hosts.
+    // Callers must present the per-launch boot nonce (?boot=<nonce> or X-WaveCraft-Boot)
+    // or an already-valid X-WaveCraft-Token.
+    let header_boot = req
+        .headers()
+        .get("x-wavecraft-boot")
+        .and_then(|v| v.to_str().ok());
+    let query_boot = req.uri().query().and_then(|q| {
+        q.split('&').find_map(|kv| {
+            let (k, v) = kv.split_once('=')?;
+            if k == "boot" {
+                Some(v)
+            } else {
+                None
+            }
+        })
+    });
+    let header_tok = req
+        .headers()
+        .get("x-wavecraft-token")
+        .and_then(|v| v.to_str().ok());
 
+    let cookie_tok = req
+        .headers()
+        .get(header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|hdr| {
+            hdr.split(';').find_map(|part| {
+                let (k, v) = part.trim().split_once('=')?;
+                if k == "wavecraft_session" {
+                    Some(v.trim())
+                } else {
+                    None
+                }
+            })
+        });
 
-#[derive(Deserialize)]
-pub(crate) struct InspectReq {
-    file_path: String,
-}
+    let boot_ok = header_boot
+        .or(query_boot)
+        .is_some_and(|b| constant_time_eq(b, &state.boot_nonce));
+    let tok_ok = header_tok
+        .or(cookie_tok)
+        .is_some_and(|t| constant_time_eq(t, &state.session_token));
 
-#[derive(Deserialize)]
-pub(crate) struct ChargeReq {
-    file_path: String,
-    method: String,
-    timeout_secs: Option<u64>,
-}
+    if !boot_ok && !tok_ok {
+        return Err(err_resp(
+            StatusCode::UNAUTHORIZED,
+            "未授权访问: 缺少或无效的本地启动引导令牌 (#boot)。请通过 WaveCraft 自动打开的完整 URL（含 #boot=...）或使用 WAVECRAFT_AUTH_TOKEN 访问。",
+        ));
+    }
 
-#[derive(Deserialize)]
-pub(crate) struct ChargeCompareReq {
-    file_path: String,
-    methods: Vec<String>,
-    timeout_secs: Option<u64>,
-}
+    // R2-P0-06: Issue HttpOnly; SameSite=Strict session cookie so new tabs, bookmarks,
+    // and localhost/127.0.0.1 refreshes stay authenticated without exposing tokens in URLs.
+    let mut headers = axum::http::HeaderMap::new();
+    let cookie_val = format!(
+        "wavecraft_session={}; HttpOnly; SameSite=Strict; Path=/",
+        *state.session_token
+    );
+    if let Ok(hv) = HeaderValue::from_str(&cookie_val) {
+        headers.insert(header::SET_COOKIE, hv);
+    }
 
-#[derive(Deserialize)]
-pub(crate) struct BondReq {
-    file_path: String,
-    method: String,
-    timeout_secs: Option<u64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct OrbitalCompReq {
-    file_path: String,
-    orbital_index: usize,
-    method: Option<String>,
-    timeout_secs: Option<u64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct OrbitalCubeReq {
-    file_path: String,
-    orbital_index: usize,
-    grid_quality: Option<String>,
-    isovalue: Option<f64>,
-    timeout_secs: Option<u64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct RealspaceReq {
-    file_path: String,
-    func_id: String,
-    grid_quality: Option<String>,
-    isovalue: Option<f64>,
-    plane: Option<String>,
-    slice_index: Option<usize>,
-    timeout_secs: Option<u64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct SliceQuery {
-    plane: Option<String>,
-    index: Option<usize>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct IsoQuery {
-    include_colors: Option<bool>,
-    isovalue: Option<f64>,
-    color_cube_id: Option<String>,
-    color_mode: Option<String>,
-    color_min: Option<f64>,
-    color_max: Option<f64>,
-    color_low: Option<String>,
-    color_mid: Option<String>,
-    color_high: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct EspMappedReq {
-    file_path: String,
-    grid_quality: Option<String>,
-    isovalue: Option<f64>,
-    color_min_au: Option<f64>,
-    color_max_au: Option<f64>,
-    auto_range: Option<bool>,
-    color_low: Option<String>,
-    color_mid: Option<String>,
-    color_high: Option<String>,
-    timeout_secs: Option<u64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct DosReq {
-    file_path: String,
-    fwhm_ev: Option<f64>,
-    broadening: Option<String>,
-    num_points: Option<usize>,
-    timeout_secs: Option<u64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct SpectrumReq {
-    file_path: String,
-    spec_type: String,
-    fwhm: Option<f64>,
-    broadening: Option<String>,
-    num_points: Option<usize>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct WeakReq {
-    file_path: String,
-    method: String,
-    grid_quality: Option<String>,
-    output_mode: Option<String>,
-    fragment_atoms: Option<String>,
-    isovalue: Option<f64>,
-    timeout_secs: Option<u64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct SimpleFileReq {
-    file_path: String,
-    method: Option<String>,
-    ring_atoms: Option<String>,
-    timeout_secs: Option<u64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct PlanarityReq {
-    file_path: String,
-    heavy_only: Option<bool>,
-    timeout_secs: Option<u64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct EspSurfaceReq {
-    file_path: String,
-    grid_spacing: Option<f64>,
-    timeout_secs: Option<u64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct ExportReq {
-    file_path: String,
-    format: String,
-    timeout_secs: Option<u64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct ExecuteRawReq {
-    file_path: String,
-    commands: Vec<String>,
-    task_name: Option<String>,
-    timeout_secs: Option<u64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct LineReq {
-    file_path: String,
-    func_id: String,
-    atom1: usize,
-    atom2: usize,
-    timeout_secs: Option<u64>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct DownloadQuery {
-    path: String,
+    Ok((
+        headers,
+        Json(serde_json::json!({
+            "token": *state.session_token,
+        })),
+    ))
 }
 
 
@@ -512,9 +428,55 @@ async fn no_cache_html_middleware(req: Request, next: Next) -> Response {
     resp
 }
 
-fn launch_desktop_browser(url: &str) {
+fn write_session_boot_file(port: u16, boot_nonce: &str, session_token: &str) -> Option<PathBuf> {
+    let dir = WaveCraftConfig::data_root_dir().join("config");
+    fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(format!("session_port_{port}.json"));
+    let body = serde_json::json!({
+        "port": port,
+        "boot_nonce": boot_nonce,
+        "session_token": session_token,
+        "pid": std::process::id(),
+        "url": format!("http://127.0.0.1:{port}/#boot={boot_nonce}"),
+    });
+    let serialized = serde_json::to_string_pretty(&body).ok()?;
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&path)
+            .ok()?;
+        f.write_all(serialized.as_bytes()).ok()?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::write(&path, serialized).ok()?;
+    }
+    Some(path)
+}
+
+fn read_existing_boot_url(port: u16) -> Option<String> {
+    let path = WaveCraftConfig::data_root_dir()
+        .join("config")
+        .join(format!("session_port_{port}.json"));
+    let text = fs::read_to_string(path).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let nonce = val["boot_nonce"].as_str()?.trim();
+    if nonce.is_empty() {
+        return None;
+    }
+    Some(format!("http://127.0.0.1:{port}/#boot={nonce}"))
+}
+
+fn launch_desktop_browser(url: &str, port: u16) {
     #[cfg(windows)]
     {
+        let _ = port;
         let mut edge_candidates: Vec<PathBuf> = Vec::new();
         for env_key in ["PROGRAMFILES(X86)", "PROGRAMFILES"] {
             if let Ok(root) = env::var(env_key) {
@@ -549,10 +511,18 @@ fn launch_desktop_browser(url: &str) {
     }
     #[cfg(target_os = "macos")]
     {
+        let _ = port;
         let _ = std::process::Command::new("open").arg(url).spawn();
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
+        let has_gui = env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some();
+        if !has_gui {
+            info!(
+                "检测到无图形桌面环境 (DISPLAY/WAYLAND_DISPLAY 未设置)，已跳过 xdg-open。请通过 SSH 端口转发访问: ssh -L {port}:127.0.0.1:{port} <user>@<host> 然后在本地浏览器打开: {url}"
+            );
+            return;
+        }
         let _ = std::process::Command::new("xdg-open").arg(url).spawn();
     }
 }
@@ -583,11 +553,12 @@ async fn main() {
             "WaveCraft {} - Quantum Chemistry Wavefunction Analysis Workbench\n\n\
              Usage: wavecraft-app [OPTIONS]\n\n\
              Options:\n  \
-             --port <PORT>   HTTP server port (default: 18420)\n  \
-             --no-open       Do not auto-open desktop browser window (alias: --no-browser)\n  \
-             --self-test     Run Multiwfn contract compatibility self-test and exit\n  \
-             -V, --version   Print version and exit\n  \
-             -h, --help      Print help and exit",
+             --port <PORT>          HTTP server port (default: 18420)\n  \
+             --auth-token <TOKEN>   Explicit bootstrap token (#boot=<TOKEN>) for headless / SSH forwarding\n  \
+             --no-open              Do not auto-open desktop browser window (alias: --no-browser)\n  \
+             --self-test            Run Multiwfn contract compatibility self-test and exit\n  \
+             -V, --version          Print version and exit\n  \
+             -h, --help             Print help and exit",
             env!("CARGO_PKG_VERSION")
         );
         return;
@@ -638,16 +609,27 @@ async fn main() {
 
     let no_open = args.iter().any(|a| a == "--no-open" || a == "--no-browser");
     let mut port: u16 = 18420;
+    let mut explicit_boot_token: Option<String> = env::var("WAVECRAFT_AUTH_TOKEN")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| s.len() >= 8);
     for window in args.windows(2) {
         if window[0] == "--port" {
             if let Ok(p) = window[1].parse::<u16>() {
                 port = p;
             }
+        } else if window[0] == "--auth-token" {
+            let tok = window[1].trim();
+            if tok.len() >= 8 {
+                explicit_boot_token = Some(tok.to_string());
+            } else {
+                eprintln!("警告: --auth-token 长度需 >= 8 字符，已回退为随机引导令牌");
+            }
         }
     }
 
     let cfg = WaveCraftConfig::load_or_create();
-    info!("WaveCraft v4.0 Core 启动中...");
+    info!("WaveCraft v4.1 Core 启动中...");
     info!("Multiwfn 路径: {:?}", cfg.multiwfn_path);
     info!("示例目录: {:?}", cfg.examples_dir);
 
@@ -656,11 +638,15 @@ async fn main() {
         Uuid::new_v4().simple(),
         Uuid::new_v4().simple()
     ));
+    let boot_nonce_str = explicit_boot_token
+        .unwrap_or_else(|| Uuid::new_v4().simple().to_string());
+    let boot_nonce = Arc::new(boot_nonce_str.clone());
     let restored_jobs = load_batch_jobs_from_disk(&cfg.work_dir_root);
     let engine = Arc::new(MultiwfnEngine::new(cfg));
     let state = AppState {
         engine,
-        session_token,
+        session_token: session_token.clone(),
+        boot_nonce: boot_nonce.clone(),
         port,
         batch_jobs: Arc::new(tokio::sync::RwLock::new(restored_jobs)),
     };
@@ -687,6 +673,7 @@ async fn main() {
             header::CONTENT_TYPE,
             header::AUTHORIZATION,
             header::HeaderName::from_static("x-wavecraft-token"),
+            header::HeaderName::from_static("x-wavecraft-boot"),
         ]);
 
     let api_routes = Router::new()
@@ -812,14 +799,15 @@ async fn main() {
     let app = app.layer(middleware::from_fn(no_cache_html_middleware)).layer(cors);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let url = format!("http://127.0.0.1:{port}");
-    info!("WaveCraft 服务监听于 {url}");
+    let boot_url = format!("{url}/#boot={boot_nonce_str}");
 
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(l) => l,
         Err(e) => {
             if !no_open && probe_existing_wavecraft(&url).await {
+                let open_target = read_existing_boot_url(port).unwrap_or_else(|| url.clone());
                 info!("检测到 WaveCraft 已在 {url} 运行，正在直接打开浏览器窗口...");
-                launch_desktop_browser(&url);
+                launch_desktop_browser(&open_target, port);
                 return;
             }
             eprintln!(
@@ -829,11 +817,17 @@ async fn main() {
         }
     };
 
+    if let Some(tok_file) = write_session_boot_file(port, &boot_nonce_str, &session_token) {
+        info!("本地会话引导令牌已写入: {}", tok_file.display());
+    }
+    info!("WaveCraft 服务监听于 {url}");
+    info!("安全访问入口 (含引导令牌): {boot_url}");
+
     if !no_open {
-        let launch_url = url.clone();
+        let launch_url = boot_url.clone();
         tokio::spawn(async move {
             tokio::time::sleep(std::time::Duration::from_millis(350)).await;
-            launch_desktop_browser(&launch_url);
+            launch_desktop_browser(&launch_url, port);
         });
     }
 
@@ -1229,5 +1223,52 @@ mod tests {
         assert!(cn.contains("filename*=UTF-8''"), "missing RFC 5987 UTF-8 param: {cn}");
         assert!(cn.contains("%E8%8B%AF"), "expected UTF-8 percent-encoding for 苯: {cn}");
         assert!(cn.is_ascii(), "header value must remain pure ASCII: {cn}");
+    }
+
+    #[tokio::test]
+    async fn test_boot_nonce_session_guard_work_dir_and_raw_command_sandbox() {
+        use crate::security::validate_work_dir_root;
+
+        // 1. P0-14: /api/session must fail-closed (401) without boot nonce and succeed (200) with it
+        let cfg = WaveCraftConfig::default();
+        let state = AppState {
+            engine: Arc::new(MultiwfnEngine::new(cfg)),
+            session_token: Arc::new("secret-session-tok-123456".to_string()),
+            boot_nonce: Arc::new("boot-nonce-abcdef123456".to_string()),
+            port: 18420,
+            batch_jobs: Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
+        };
+        let req_unauth = axum::http::Request::builder()
+            .uri("/session")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let res_unauth = session_handler(State(state.clone()), req_unauth).await;
+        assert!(res_unauth.is_err());
+        assert_eq!(res_unauth.err().unwrap().0, StatusCode::UNAUTHORIZED);
+
+        let req_auth = axum::http::Request::builder()
+            .uri("/session?boot=boot-nonce-abcdef123456")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let res_auth = session_handler(State(state), req_auth).await;
+        assert!(res_auth.is_ok());
+
+        // 2. P0-15 & R2-P0-01: work_dir_root allows data_root/workspace_runs, blocks data_root/config and data_root/bin
+        let ws_runs = WaveCraftConfig::data_root_dir().join("workspace_runs");
+        let cfg_dir = WaveCraftConfig::data_root_dir().join("config");
+        assert!(validate_work_dir_root(ws_runs.to_str().unwrap()).is_ok());
+        assert!(validate_work_dir_root(cfg_dir.to_str().unwrap()).is_err());
+        let tmp = env::temp_dir().join(format!("wc_wd_guard_{}", Uuid::new_v4().simple()));
+        fs::create_dir_all(&tmp).unwrap();
+        assert!(validate_work_dir_root(tmp.to_str().unwrap()).is_err());
+        fs::write(tmp.join(".wavecraft_workdir"), "ok").unwrap();
+        assert!(validate_work_dir_root(tmp.to_str().unwrap()).is_ok());
+        let _ = fs::remove_dir_all(&tmp);
+
+        // 3. P0-15: validate_raw_commands blocks path separators and traversal
+        assert!(MultiwfnEngine::validate_raw_commands(&["100".into(), "2".into(), "7".into()]).is_ok());
+        assert!(MultiwfnEngine::validate_raw_commands(&["../evil.txt".into()]).is_err());
+        assert!(MultiwfnEngine::validate_raw_commands(&["/etc/passwd".into()]).is_err());
+        assert!(MultiwfnEngine::validate_raw_commands(&[r"X:\outside\evil.txt".into()]).is_err());
     }
 }

@@ -77,7 +77,12 @@ pub(crate) async fn download_handler(
         .and_then(|n| n.to_str())
         .unwrap_or("download.txt");
     let disposition = build_content_disposition(fname);
-    match fs::read(&safe_path) {
+    let safe_path_read = safe_path.clone();
+    let read_res = tokio::task::spawn_blocking(move || fs::read(&safe_path_read))
+        .await
+        .map_err(|e| format!("Read task error: {e}"))
+        .and_then(|r| r.map_err(|e| format!("Read error: {e}")));
+    match read_res {
         Ok(bytes) => {
             let mut resp = Response::new(Body::from(bytes));
             *resp.status_mut() = StatusCode::OK;
@@ -90,11 +95,7 @@ pub(crate) async fn download_handler(
             }
             resp
         }
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Read error: {e}"),
-        )
-            .into_response(),
+        Err(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg).into_response(),
     }
 }
 

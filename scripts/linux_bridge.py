@@ -16,8 +16,9 @@ import shutil
 import fnmatch
 import subprocess
 import posixpath
+import threading
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Sequence
+from typing import Dict, Any, List, Optional, Sequence, Tuple
 
 QUANTUM_EXTENSIONS = {
     ".fchk", ".chk", ".log", ".out", ".cub", ".cube", ".wfn", ".wfx",
@@ -39,7 +40,95 @@ _BLOCKED_SYSTEM_PREFIXES = (
 )
 
 
-def validate_remote_path(remote_path: str, allowed_workdir: Optional[str] = None) -> str:
+def _ensure_wsl_exec_allowed():
+    if os.environ.get("WAVECRAFT_DISABLE_WSL_EXEC", "").strip().lower() in ("1", "true", "yes"):
+        raise PermissionError("安全策略拦截: 已通过 WAVECRAFT_DISABLE_WSL_EXEC 禁用本地 WSL 命令执行")
+
+
+def _read_paramiko_streams(stdout, stderr, max_bytes: int = 16 * 1024 * 1024) -> Tuple[bytes, bytes, int]:
+    """Drain Paramiko stdout & stderr concurrently to prevent >64 KB SSH channel deadlocks."""
+    err_chunks: List[bytes] = []
+
+    def _drain_err():
+        try:
+            err_chunks.append(stderr.read(min(max_bytes, 4 * 1024 * 1024)))
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_drain_err, daemon=True)
+    t.start()
+    out_bytes = stdout.read(max_bytes)
+    t.join(timeout=10.0)
+    err_bytes = err_chunks[0] if err_chunks else b""
+    exit_code = stdout.channel.recv_exit_status()
+    return out_bytes, err_bytes, exit_code
+
+
+def _verify_sftp_allowed_workdir(sftp, remote_path: str, allowed_workdir: Optional[str], for_parent: bool = False) -> str:
+    """Resolve symlinks on SFTP via sftp.normalize() and enforce ALLOWED_WORKDIR containment."""
+    if not allowed_workdir:
+        return remote_path
+    aw = allowed_workdir.strip().replace("\\", "/").rstrip("/")
+    if not aw:
+        return remote_path
+    try:
+        aw_real = sftp.normalize(aw)
+    except Exception:
+        aw_real = posixpath.normpath(aw)
+    target = posixpath.dirname(remote_path.rstrip("/")) or "." if for_parent else remote_path
+    try:
+        real_target = sftp.normalize(target)
+    except Exception:
+        real_target = posixpath.normpath(target)
+    if real_target != aw_real and not real_target.startswith(aw_real.rstrip("/") + "/"):
+        raise ValueError(
+            f"安全拦截: SFTP 符号链接或真实路径 {real_target} 越出允许工作目录 ALLOWED_WORKDIR ({aw_real})"
+        )
+    return remote_path
+
+
+_SENSITIVE_LOCAL_SEGMENTS = (
+    "/.ssh/", "/.gnupg/", "/.aws/", "/.wavecraft/", "/.kube/", "/.config/gcloud/",
+    "/etc/shadow", "/etc/passwd", "/windows/system32/", "/windows/syswow64/",
+)
+_ALLOWED_LOCAL_UPLOAD_EXTS = {
+    ".fch", ".fchk", ".chk", ".wfn", ".wfx", ".mwfn", ".molden", ".input", ".gbw",
+    ".log", ".out", ".gjf", ".com", ".inp", ".xyz", ".pdb", ".mol", ".mol2", ".sdf",
+    ".cif", ".poscar", ".contcar", ".vasp", ".cub", ".cube", ".chg", ".pqr", ".csv",
+    ".txt", ".dat", ".json", ".sh", ".slurm", ".pbs", ".sge", ".mdp", ".gro", ".top",
+    ".itp", ".pdos", ".doscar", ".eigenval", ".xml",
+}
+_ALLOWED_LOCAL_UPLOAD_NAMES = {"poscar", "contcar", "doscar", "eigenval", "kpoints", "incar", "potcar"}
+
+
+def _validate_local_upload_path(local_path: str) -> str:
+    local_real = os.path.realpath(os.path.expanduser(local_path))
+    if not os.path.isfile(local_real):
+        raise FileNotFoundError(f"本地文件不存在: {local_real}")
+    norm_lower = local_real.replace("\\", "/").lower()
+    for seg in _SENSITIVE_LOCAL_SEGMENTS:
+        if seg in norm_lower:
+            raise ValueError(f"安全拦截: 禁止上传敏感目录文件 ({seg})")
+    fname = os.path.basename(local_real).lower()
+    if (
+        fname.startswith(".env")
+        or fname.startswith("id_rsa")
+        or fname.startswith("id_ed25519")
+        or fname.startswith("id_ecdsa")
+        or fname.endswith((".pem", ".key", ".ppk", ".p12", ".pfx"))
+    ):
+        raise ValueError("安全拦截: 禁止上传私钥或环境变量密钥文件")
+    ext = os.path.splitext(fname)[1].lower()
+    if ext not in _ALLOWED_LOCAL_UPLOAD_EXTS and fname not in _ALLOWED_LOCAL_UPLOAD_NAMES:
+        raise ValueError(f"安全拦截: 不允许上传扩展名为 '{ext}' 的本地文件")
+    return local_real
+
+
+def validate_remote_path(
+    remote_path: str,
+    allowed_workdir: Optional[str] = None,
+    remote_home: Optional[str] = None,
+) -> str:
     """Reject null bytes, '..' traversal, and sensitive OS paths on remote hosts."""
     raw = (remote_path or "").strip()
     if not raw or "\x00" in raw:
@@ -54,12 +143,28 @@ def validate_remote_path(remote_path: str, allowed_workdir: Optional[str] = None
             raise ValueError(f"安全拦截: 禁止访问敏感系统目录 ({prefix})")
     if allowed_workdir:
         aw = allowed_workdir.strip().replace("\\", "/").rstrip("/")
-        if aw and not aw.startswith("~"):
-            aw_norm = posixpath.normpath(aw)
+        if aw:
+            if aw.startswith("~"):
+                if remote_home:
+                    rh = remote_home.strip().replace("\\", "/").rstrip("/")
+                    aw_norm = posixpath.normpath(rh + aw[1:])
+                elif norm_slash.startswith("~"):
+                    aw_norm = posixpath.normpath(aw)
+                else:
+                    raise ValueError(
+                        f"安全拦截: ALLOWED_WORKDIR ({aw}) 使用 '~' 缩写且未提供远端 HOME 目录，请改为远端绝对路径（如 /home/user/jobs）"
+                    )
+            else:
+                aw_norm = posixpath.normpath(aw)
             if cand != aw_norm and not cand.startswith(aw_norm + "/"):
                 raise ValueError(
                     f"安全拦截: 远端路径 {raw} 超出允许工作目录 ALLOWED_WORKDIR ({aw_norm})"
                 )
+    if os.environ.get("WAVECRAFT_DISABLE_WSL_EXEC", "").strip().lower() in ("1", "true", "yes"):
+        if cand.startswith("/mnt/") and len(cand) >= 7 and cand[5].isalpha() and cand[6] == "/":
+            raise ValueError(
+                f"安全拦截: 已启用 WAVECRAFT_DISABLE_WSL_EXEC，禁止访问 WSL 宿主机挂载路径 ({cand})"
+            )
     return norm_slash
 
 
@@ -340,7 +445,8 @@ def handle_test(payload: Dict[str, Any]) -> Dict[str, Any]:
     client = create_ssh_client(payload)
     try:
         _stdin, stdout, stderr = client.exec_command(probe_sh, timeout=18)
-        out = strip_ansi(_decode_bytes(stdout.read())).strip()
+        out_b, _err_b, _code = _read_paramiko_streams(stdout, stderr)
+        out = strip_ansi(_decode_bytes(out_b)).strip()
         parsed = _parse_test_probe_output(out)
         parsed.update({
             "ok": True,
@@ -423,6 +529,7 @@ def handle_list_files(payload: Dict[str, Any]) -> Dict[str, Any]:
     try:
         sftp = client.open_sftp()
         try:
+            _verify_sftp_allowed_workdir(sftp, remote_dir, allowed_workdir)
             try:
                 resolved_dir = sftp.normalize(remote_dir)
             except Exception:
@@ -495,11 +602,9 @@ def handle_remote_cube(payload: Dict[str, Any]) -> Dict[str, Any]:
             stdin, stdout, stderr = client.exec_command(" ".join(argv), timeout=180)
             stdin.write(program)
             stdin.channel.shutdown_write()
-            out = stdout.read(32 * 1024 * 1024)
+            out, err, code = _read_paramiko_streams(stdout, stderr, max_bytes=32 * 1024 * 1024)
             if len(out) >= 32 * 1024 * 1024:
                 raise ValueError("远程预览超出限制，请降低 max_dim")
-            err = stderr.read(4096)
-            code = stdout.channel.recv_exit_status()
         finally:
             client.close()
     if code or not out:
@@ -568,6 +673,7 @@ def handle_fetch_file(payload: Dict[str, Any]) -> Dict[str, Any]:
     try:
         sftp = client.open_sftp()
         try:
+            _verify_sftp_allowed_workdir(sftp, remote_path, allowed_workdir)
             sftp.get(remote_path, local_path)
             duration = time.time() - start_t
             file_size = os.path.getsize(local_path)
@@ -615,6 +721,7 @@ def handle_read_file(payload: Dict[str, Any]) -> Dict[str, Any]:
         try:
             sftp = client.open_sftp()
             try:
+                _verify_sftp_allowed_workdir(sftp, remote_path, allowed_workdir)
                 stat = sftp.stat(remote_path)
                 if stat.st_size is not None and stat.st_size > _REMOTE_TEXT_MAX_BYTES:
                     raise ValueError(f"文件过大 ({round(stat.st_size / 1024 / 1024, 2)} MB)，不支持内置文本编辑器")
@@ -663,6 +770,7 @@ def handle_write_file(payload: Dict[str, Any]) -> Dict[str, Any]:
         try:
             sftp = client.open_sftp()
             try:
+                _verify_sftp_allowed_workdir(sftp, remote_path, allowed_workdir, for_parent=True)
                 with sftp.open(remote_path, "wb") as f:
                     f.write(encoded)
             finally:
@@ -686,9 +794,7 @@ def handle_upload_file(payload: Dict[str, Any]) -> Dict[str, Any]:
     local_path = str(payload.get("local_path", "")).strip()
     if not local_path:
         raise ValueError("必须提供 local_path")
-    local_abs = os.path.abspath(os.path.expanduser(local_path))
-    if not os.path.isfile(local_abs):
-        raise FileNotFoundError(f"本地文件不存在: {local_abs}")
+    local_abs = _validate_local_upload_path(local_path)
     size = os.path.getsize(local_abs)
     if size > _UPLOAD_MAX_BYTES:
         raise ValueError(f"本地文件过大 ({round(size / 1024 / 1024, 1)} MB)，超过 1 GB 上传上限")
@@ -742,6 +848,7 @@ def handle_upload_file(payload: Dict[str, Any]) -> Dict[str, Any]:
                                 sftp.mkdir(cur)
                             except Exception:
                                 pass
+                _verify_sftp_allowed_workdir(sftp, remote_path, allowed_workdir, for_parent=True)
                 sftp.put(local_abs, remote_path)
             finally:
                 sftp.close()
@@ -826,6 +933,7 @@ def handle_exec_cmd(payload: Dict[str, Any]) -> Dict[str, Any]:
     full_cmd = _build_interactive_friendly_cmd(cmd, work_dir)
 
     if is_wsl_mode(payload):
+        _ensure_wsl_exec_allowed()
         distro = get_wsl_distro(payload)
         code, out_text, err_text = run_wsl_command(full_cmd, distro=distro, timeout=timeout)
         return {
@@ -840,9 +948,9 @@ def handle_exec_cmd(payload: Dict[str, Any]) -> Dict[str, Any]:
     client = create_ssh_client(payload)
     try:
         stdin, stdout, stderr = client.exec_command(full_cmd, timeout=timeout)
-        out_text = strip_ansi(_decode_bytes(stdout.read()))
-        err_text = strip_ansi(_decode_bytes(stderr.read()))
-        exit_code = stdout.channel.recv_exit_status()
+        out_b, err_b, exit_code = _read_paramiko_streams(stdout, stderr)
+        out_text = strip_ansi(_decode_bytes(out_b))
+        err_text = strip_ansi(_decode_bytes(err_b))
 
         return {
             "ok": True,
@@ -932,6 +1040,7 @@ def handle_exec_multiwfn(payload: Dict[str, Any]) -> Dict[str, Any]:
         return created[:24]
 
     if is_wsl_mode(payload):
+        _ensure_wsl_exec_allowed()
         distro = get_wsl_distro(payload)
         code, out_text, err_text = run_wsl_command(
             remote_cmd, distro=distro, timeout=timeout, input_data=cmd_stream
@@ -956,9 +1065,9 @@ def handle_exec_multiwfn(payload: Dict[str, Any]) -> Dict[str, Any]:
             stdin.flush()
             stdin.channel.shutdown_write()
 
-        out_text = strip_ansi(_decode_bytes(stdout.read()))
-        err_text = strip_ansi(_decode_bytes(stderr.read()))
-        exit_code = stdout.channel.recv_exit_status()
+        out_b, err_b, exit_code = _read_paramiko_streams(stdout, stderr)
+        out_text = strip_ansi(_decode_bytes(out_b))
+        err_text = strip_ansi(_decode_bytes(err_b))
         created = _collect_created(_list_remote_file_names(payload, work_dir))
 
         return {

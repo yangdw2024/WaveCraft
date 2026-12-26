@@ -30,16 +30,20 @@ pub(crate) async fn health_handler(State(state): State<AppState>) -> impl IntoRe
     } else {
         Default::default()
     };
+    let contract_id = wavecraft_core::menu_contract::resolve_contract_for_release(
+        mwfn_ver.release_date.as_deref().or(mwfn_ver.version.as_deref()),
+    )
+    .ok()
+    .map(|c| c.id);
     Json(serde_json::json!({
         "status": "ok",
         "version": env!("CARGO_PKG_VERSION"),
         "engine": "WaveCraft Rust Core",
         "multiwfn_found": mwfn_exists,
-        "multiwfn_path": cfg.multiwfn_path,
         "multiwfn_version": mwfn_ver.version,
         "multiwfn_release_date": mwfn_ver.release_date,
         "multiwfn_banner": mwfn_ver.banner_line,
-        "examples_dir": cfg.examples_dir,
+        "menu_contract_id": contract_id,
         "threads": cfg.default_threads,
     }))
 }
@@ -80,11 +84,8 @@ pub(crate) async fn update_config_handler(
                 .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
         }
     }
-    if cfg.work_dir_root.split(['/', '\\']).any(|seg| seg == "..") {
-        return Err(err_resp(
-            StatusCode::BAD_REQUEST,
-            "安全拦截: work_dir_root 不允许包含路径穿越 (..)",
-        ));
+    if let Err(e) = crate::security::validate_work_dir_root(&cfg.work_dir_root) {
+        return Err(err_resp(StatusCode::BAD_REQUEST, e));
     }
     state
         .engine
@@ -314,7 +315,8 @@ pub(crate) async fn upload_handler(
                 format!("安全拦截: 不支持的上传文件类型 (.{ext})，仅允许受支持的量子化学/结构/电子态文件"),
             ));
         }
-        let dest = upload_dir.join(&clean_name);
+        let unique_prefix = &uuid::Uuid::new_v4().simple().to_string()[..8];
+        let dest = upload_dir.join(format!("{unique_prefix}_{clean_name}"));
 
         let mut file = tokio::fs::File::create(&dest)
             .await

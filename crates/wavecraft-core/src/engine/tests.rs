@@ -32,6 +32,7 @@ use uuid::Uuid;
             esprhoiso: Some(0.001),
             esprhonlay: Some(1),
             force_internal_esp: true,
+            max_threads_override: None,
         };
         let out = patch_settings_ini_text_with_overrides(sample, 8, false, &overrides);
         assert!(out.contains("cubegenpath= none"));
@@ -393,6 +394,7 @@ use uuid::Uuid;
                     },
                     started_instant: Instant::now(),
                     cancel_tx: Some(tx),
+                    run_dir: None,
                 },
             );
         }
@@ -406,4 +408,12 @@ use uuid::Uuid;
             0,
             "ActiveRunGuard Drop must remove cancelled task from active_runs"
         );
+        // R2-P0-05: protect staged inputs and control files during OOM retry & artifact scanning
+        assert!(is_internal_rundir_file("settings.ini"));
+        assert!(is_internal_rundir_file("input_0.fchk"));
+        assert!(is_internal_rundir_file("input_int.molden.input"));
+        assert!(is_internal_rundir_file("aux_in_1.log"));
+        assert!(is_internal_rundir_file("nouseout"));
+        assert!(!is_internal_rundir_file("density.cub"));
+        assert!(!is_internal_rundir_file("CPprop.txt"));
     }

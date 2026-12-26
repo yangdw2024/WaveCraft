@@ -21,20 +21,27 @@ use crate::parser::{
 };
 
 mod converters;
+mod proc_guard;
 mod types;
 pub use types::*;
 use converters::{
     convert_gaussian_chk_to_fchk, convert_orca_gbw_to_molden, convert_orca_json_to_molden,
     decode_process_bytes, looks_like_orca_json, merge_summary,
 };
+use proc_guard::{
+    cube_estimated_bytes, is_internal_rundir_file, prune_stale_converted_dirs,
+    stage_ascii_command_paths, stage_ascii_file_in_rundir, HeadTailBuffer, ProcessTreeGuard,
+};
 
 pub struct MultiwfnEngine {
     pub config: RwLock<WaveCraftConfig>,
     pub tasks: RwLock<Vec<TaskRecord>>,
     pub cube_cache: RwLock<HashMap<String, Arc<CubeData>>>,
+    cube_cache_order: RwLock<std::collections::VecDeque<(String, usize)>>,
     pub version_cache: RwLock<Option<(String, MultiwfnVersionInfo)>>,
     pub active_runs: Arc<RwLock<HashMap<String, ActiveTaskSlot>>>,
     pub interactive_sessions: RwLock<HashMap<String, InteractiveSessionHandle>>,
+    pub global_batch_sem: Arc<tokio::sync::Semaphore>,
 }
 
 /// RAII guard that guarantees an entry inserted into `active_runs` is removed even if
@@ -97,9 +104,11 @@ impl MultiwfnEngine {
             config: RwLock::new(config),
             tasks: RwLock::new(Vec::new()),
             cube_cache: RwLock::new(HashMap::new()),
+            cube_cache_order: RwLock::new(std::collections::VecDeque::new()),
             version_cache: RwLock::new(None),
             active_runs: Arc::new(RwLock::new(HashMap::new())),
             interactive_sessions: RwLock::new(HashMap::new()),
+            global_batch_sem: Arc::new(tokio::sync::Semaphore::new(4)),
         }
     }
 
@@ -278,8 +287,10 @@ impl MultiwfnEngine {
             &MultiwfnSettingsOverrides::default(),
         );
 
+        let staged_input = stage_ascii_file_in_rundir(clean_input, &work_dir, "input_int")?;
+
         let mut cmd = Command::new(mwfn_path);
-        cmd.arg(clean_input)
+        cmd.arg(&staged_input)
             .current_dir(&work_dir)
             .kill_on_drop(true)
             .stdin(Stdio::piped())
@@ -292,6 +303,10 @@ impl MultiwfnEngine {
         {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        #[cfg(unix)]
+        {
+            cmd.process_group(0);
         }
 
         let mut child = cmd
@@ -438,9 +453,7 @@ impl MultiwfnEngine {
     }
 
     pub async fn send_interactive_input(&self, session_id: &str, input: &str) -> Result<(), String> {
-        if input.len() > 512 || input.contains('\0') {
-            return Err("输入指令包含非法字符或超过 512 字符限制".to_string());
-        }
+        Self::validate_command_line_safe(input, None)?;
         let (tx, buf) = {
             let guard = self.interactive_sessions.read().await;
             let Some(sess) = guard.get(session_id) else {
@@ -567,14 +580,29 @@ impl MultiwfnEngine {
     }
 
     pub async fn cache_cube(&self, cube_id: String, cube: CubeData) -> Arc<CubeData> {
+        const MAX_CUBE_CACHE_BYTES: usize = 512 * 1024 * 1024;
+        const MAX_CUBE_CACHE_ITEMS: usize = 24;
+        let est_bytes = cube_estimated_bytes(&cube);
         let arc = Arc::new(cube);
         let mut cache = self.cube_cache.write().await;
-        if cache.len() > 24 {
-            if let Some(oldest_key) = cache.keys().next().cloned() {
+        let mut order = self.cube_cache_order.write().await;
+
+        // Refresh existing entry position if overwritten
+        if cache.contains_key(&cube_id) {
+            order.retain(|(k, _)| k != &cube_id);
+        }
+        let mut total_bytes: usize = order.iter().map(|(_, b)| *b).sum();
+        while (order.len() >= MAX_CUBE_CACHE_ITEMS
+            || total_bytes.saturating_add(est_bytes) > MAX_CUBE_CACHE_BYTES)
+            && !order.is_empty()
+        {
+            if let Some((oldest_key, oldest_bytes)) = order.pop_front() {
                 cache.remove(&oldest_key);
+                total_bytes = total_bytes.saturating_sub(oldest_bytes);
             }
         }
-        cache.insert(cube_id, arc.clone());
+        cache.insert(cube_id.clone(), arc.clone());
+        order.push_back((cube_id, est_bytes));
         arc
     }
 
@@ -595,19 +623,22 @@ impl MultiwfnEngine {
             .and_then(|n| n.to_str())
             .unwrap_or(clean_path)
             .to_string();
-        let extension = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_lowercase();
+        let extension = crate::parser::canonical_qc_extension(path);
         let file_size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
         if file_size == 0 {
             return Err(format!("文件为空 (0 字节)，无法解析: {file_name}"));
         }
 
-        let (mut atoms, mut summary, mut orbitals) = quick_inspect_file(path);
+        let path_owned = path.to_path_buf();
+        let ((mut atoms, mut summary, mut orbitals), format_markers) =
+            tokio::task::spawn_blocking(move || {
+                let quick = quick_inspect_file(&path_owned);
+                let markers = scan_format_markers(&path_owned);
+                (quick, markers)
+            })
+            .await
+            .map_err(|e| format!("分子结构解析线程异常: {e}"))?;
         let mut raw_output = String::new();
-        let format_markers = scan_format_markers(path);
 
         let mut multiwfn_err: Option<String> = None;
         let mut orca_conv_err: Option<String> = None;
@@ -707,6 +738,10 @@ impl MultiwfnEngine {
                 | "wfn"
                 | "wfx"
                 | "mwfn"
+                | "bmwfn"
+                | "mokp"
+                | "47"
+                | "gms"
                 | "molden"
                 | "gbw"
                 | "chk"
@@ -863,6 +898,35 @@ impl MultiwfnEngine {
         })
     }
 
+    /// Validate a single interactive/raw Multiwfn command line against control chars and path traversal.
+    fn validate_command_line_safe(line: &str, line_num: Option<usize>) -> Result<(), String> {
+        let prefix = line_num
+            .map(|n| format!("第 {n} 行命令"))
+            .unwrap_or_else(|| "输入指令".to_string());
+        if line.len() > 512 {
+            return Err(format!("{prefix}长度超过 512 字符上限，已拒绝执行。"));
+        }
+        if line.contains('\0') || line.chars().any(|ch| ch.is_control() && ch != '\t') {
+            return Err(format!(
+                "{prefix}包含非法控制字符或空字节，已拒绝执行。"
+            ));
+        }
+        let trimmed = line.trim();
+        let bytes = trimmed.as_bytes();
+        let has_drive_prefix = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+        if trimmed.contains("..")
+            || trimmed.contains('/')
+            || trimmed.contains('\\')
+            || has_drive_prefix
+            || trimmed.starts_with('~')
+        {
+            return Err(format!(
+                "安全拦截: {prefix}包含路径分隔符或目录穿越段 (.. / \\ ~ / 盘符)，仅允许在当前隔离工作目录内读写文件名。"
+            ));
+        }
+        Ok(())
+    }
+
     /// Validate raw/custom Multiwfn command sequences before spawning a subprocess.
     pub fn validate_raw_commands(commands: &[String]) -> Result<(), String> {
         if commands.is_empty() || commands.iter().all(|c| c.trim().is_empty()) {
@@ -875,20 +939,7 @@ impl MultiwfnEngine {
             ));
         }
         for (idx, line) in commands.iter().enumerate() {
-            if line.len() > 512 {
-                return Err(format!(
-                    "第 {} 行命令长度超过 512 字符上限，已拒绝执行。",
-                    idx + 1
-                ));
-            }
-            if line.contains('\0')
-                || line.chars().any(|ch| ch.is_control() && ch != '\t')
-            {
-                return Err(format!(
-                    "第 {} 行命令包含非法控制字符或空字节，已拒绝执行。",
-                    idx + 1
-                ));
-            }
+            Self::validate_command_line_safe(line, Some(idx + 1))?;
         }
         Ok(())
     }
@@ -909,8 +960,14 @@ impl MultiwfnEngine {
         Ok(())
     }
 
-    /// Prune oldest `run_*` working directories beyond `keep_latest` to prevent disk bloat.
-    fn prune_old_run_dirs(work_dir_root: &str, keep_latest: usize) {
+    /// Prune oldest `run_*` working directories beyond `keep_latest` while protecting
+    /// live interactive session directories (`run_int_*`) and cleaning stale converted artifacts.
+    fn prune_old_run_dirs(
+        work_dir_root: &str,
+        keep_latest: usize,
+        protected_dirs: &std::collections::HashSet<PathBuf>,
+    ) {
+        prune_stale_converted_dirs(work_dir_root, 24 * 3600);
         let Ok(entries) = fs::read_dir(work_dir_root) else {
             return;
         };
@@ -918,11 +975,11 @@ impl MultiwfnEngine {
             .flatten()
             .filter_map(|e| {
                 let p = e.path();
-                if !p.is_dir() {
+                if !p.is_dir() || protected_dirs.contains(&p) {
                     return None;
                 }
                 let name = p.file_name()?.to_str()?;
-                if !name.starts_with("run_") {
+                if !name.starts_with("run_") || name.starts_with("run_int_") {
                     return None;
                 }
                 let mtime = e
@@ -995,7 +1052,28 @@ impl MultiwfnEngine {
         let task_id = Uuid::new_v4().to_string()[..8].to_string();
         let run_dir = PathBuf::from(&cfg.work_dir_root).join(format!("run_{task_id}"));
         fs::create_dir_all(&run_dir).map_err(|e| format!("无法创建计算工作目录: {e}"))?;
-        Self::prune_old_run_dirs(&cfg.work_dir_root, 50);
+        let protected: std::collections::HashSet<PathBuf> = {
+            let mut set: std::collections::HashSet<PathBuf> = self
+                .interactive_sessions
+                .read()
+                .await
+                .values()
+                .map(|s| PathBuf::from(&s.work_dir))
+                .collect();
+            for slot in self.active_runs.read().await.values() {
+                if let Some(rd) = &slot.run_dir {
+                    set.insert(rd.clone());
+                }
+            }
+            set.insert(run_dir.clone());
+            set
+        };
+        Self::prune_old_run_dirs(&cfg.work_dir_root, 50, &protected);
+
+        // Stage non-ASCII / space-containing paths into `run_dir` under pure ASCII short names
+        // so Fortran Multiwfn never breaks on Windows UTF-8 Beta / non-GBK characters (e.g. π, α).
+        let staged_input = stage_ascii_file_in_rundir(clean_input, &run_dir, "input_0")?;
+        let staged_commands = stage_ascii_command_paths(commands, &run_dir);
 
         // Hirshfeld-I (Menu 7 -> 15) requires `examples/atmrad/` in cwd to avoid calling Gaussian interactively.
         if commands.len() >= 2 && commands[0] == "7" && commands[1] == "15" {
@@ -1091,18 +1169,22 @@ impl MultiwfnEngine {
                         },
                         started_instant: start,
                         cancel_tx: Some(cancel_tx),
+                        run_dir: Some(run_dir.clone()),
                     },
                 );
             }
 
             let mut active_guard = ActiveRunGuard::new(Arc::clone(&self.active_runs), task_id.clone());
+            if let Some(slot) = self.active_runs.write().await.get_mut(&task_id) {
+                slot.run_dir = Some(run_dir.clone());
+            }
 
             let exec_res = self
                 .spawn_and_stream_multiwfn(
                     mwfn_path,
-                    clean_input,
+                    &staged_input,
                     &run_dir,
-                    commands,
+                    &staged_commands,
                     &task_id,
                     timeout_secs,
                     &mut cancel_rx,
@@ -1143,7 +1225,10 @@ impl MultiwfnEngine {
                     cubegen_thread_cap = 2;
                     if let Ok(entries) = fs::read_dir(&run_dir) {
                         for entry in entries.flatten() {
-                            let _ = fs::remove_file(entry.path());
+                            let fname = entry.file_name();
+                            if !is_internal_rundir_file(&fname.to_string_lossy()) {
+                                let _ = fs::remove_file(entry.path());
+                            }
                         }
                     }
                     continue;
@@ -1152,7 +1237,10 @@ impl MultiwfnEngine {
                 retry_reason = Some("cubegen");
                 if let Ok(entries) = fs::read_dir(&run_dir) {
                     for entry in entries.flatten() {
-                        let _ = fs::remove_file(entry.path());
+                        let fname = entry.file_name();
+                        if !is_internal_rundir_file(&fname.to_string_lossy()) {
+                            let _ = fs::remove_file(entry.path());
+                        }
                     }
                 }
                 continue;
@@ -1163,7 +1251,10 @@ impl MultiwfnEngine {
                 retry_reason = Some("libreta_oom");
                 if let Ok(entries) = fs::read_dir(&run_dir) {
                     for entry in entries.flatten() {
-                        let _ = fs::remove_file(entry.path());
+                        let fname = entry.file_name();
+                        if !is_internal_rundir_file(&fname.to_string_lossy()) {
+                            let _ = fs::remove_file(entry.path());
+                        }
                     }
                 }
                 continue;
@@ -1196,7 +1287,7 @@ impl MultiwfnEngine {
                 let p = entry.path();
                 if p.is_file() {
                     let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                    if fname.eq_ignore_ascii_case("settings.ini") {
+                    if is_internal_rundir_file(fname) {
                         continue;
                     }
                     let s = p.to_string_lossy().to_string();
@@ -1290,7 +1381,8 @@ impl MultiwfnEngine {
 
         let mut cube_id: Option<String> = None;
         if let Some(ref cpath) = cube_path {
-            if let Ok(cube) = CubeData::from_file(cpath) {
+            let p_owned = cpath.clone();
+            if let Ok(Ok(cube)) = tokio::task::spawn_blocking(move || CubeData::from_file(&p_owned)).await {
                 let cid = format!("cube_{task_id}");
                 self.cache_cube(cid.clone(), cube).await;
                 cube_id = Some(cid);
@@ -1299,7 +1391,8 @@ impl MultiwfnEngine {
 
         let mut color_cube_id: Option<String> = None;
         if let Some(ref ccpath) = color_cube_path {
-            if let Ok(ccube) = CubeData::from_file(ccpath) {
+            let p_owned = ccpath.clone();
+            if let Ok(Ok(ccube)) = tokio::task::spawn_blocking(move || CubeData::from_file(&p_owned)).await {
                 let ccid = format!("color_{task_id}");
                 self.cache_cube(ccid.clone(), ccube).await;
                 color_cube_id = Some(ccid);
@@ -1338,6 +1431,15 @@ impl MultiwfnEngine {
                 .creation_flags(CREATE_NO_WINDOW);
             let _ = tk.status().await;
         }
+        #[cfg(unix)]
+        if let Some(pid) = child.id() {
+            let mut kl = Command::new("kill");
+            kl.args(["-9", &format!("-{pid}")])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let _ = kl.status().await;
+        }
         let _ = child.kill().await;
     }
 
@@ -1371,10 +1473,15 @@ impl MultiwfnEngine {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
+        #[cfg(unix)]
+        {
+            cmd.process_group(0);
+        }
 
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("启动 Multiwfn 进程失败: {e}"))?;
+        let mut proc_guard = ProcessTreeGuard::attach(child.id());
 
         let joined = format!("{}\n", commands.join("\n"));
         #[cfg(windows)]
@@ -1397,10 +1504,13 @@ impl MultiwfnEngine {
             .ok_or_else(|| "无法接管 Multiwfn stdout".to_string())?;
         let mut child_stderr = child.stderr.take();
 
-        const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
-        let mut stdout_buf: Vec<u8> = Vec::with_capacity(8192);
-        let mut stdout_truncated = false;
-        let stderr_arc = Arc::new(tokio::sync::Mutex::new(Vec::<u8>::new()));
+        const HEAD_CAP: usize = 512 * 1024;
+        const TAIL_CAP: usize = 3_500 * 1024;
+        let mut stdout_buf = HeadTailBuffer::new(HEAD_CAP, TAIL_CAP);
+        let stderr_arc = Arc::new(tokio::sync::Mutex::new(HeadTailBuffer::new(
+            128 * 1024,
+            512 * 1024,
+        )));
         let stderr_clone = stderr_arc.clone();
         let stderr_task = tokio::spawn(async move {
             if let Some(mut se) = child_stderr.take() {
@@ -1410,10 +1520,7 @@ impl MultiwfnEngine {
                         break;
                     }
                     let mut g = stderr_clone.lock().await;
-                    if g.len() < MAX_OUTPUT_BYTES {
-                        let take = (MAX_OUTPUT_BYTES - g.len()).min(n);
-                        g.extend_from_slice(&tmp[..take]);
-                    }
+                    g.push_slice(&tmp[..n]);
                 }
             }
         });
@@ -1458,15 +1565,7 @@ impl MultiwfnEngine {
             match read_res {
                 Ok(0) => break,
                 Ok(n) => {
-                    if stdout_buf.len() < MAX_OUTPUT_BYTES {
-                        let take = (MAX_OUTPUT_BYTES - stdout_buf.len()).min(n);
-                        stdout_buf.extend_from_slice(&chunk[..take]);
-                        if take < n {
-                            stdout_truncated = true;
-                        }
-                    } else {
-                        stdout_truncated = true;
-                    }
+                    stdout_buf.push_slice(&chunk[..n]);
                     let decoded_chunk = decode_process_bytes(&chunk[..n]);
                     if let Some(last_meaningful) = decoded_chunk
                         .split(['\r', '\n'])
@@ -1488,11 +1587,13 @@ impl MultiwfnEngine {
         }
 
         if cancelled {
+            proc_guard.kill_now();
             Self::terminate_child_tree(&mut child).await;
             let _ = child.wait().await;
             return Err("用户已手动中止当前 Multiwfn 计算任务。".to_string());
         }
         if timed_out {
+            proc_guard.kill_now();
             Self::terminate_child_tree(&mut child).await;
             let _ = child.wait().await;
             return Err(format!("Multiwfn 计算超时（超过 {timeout_secs} 秒），可减小网格精度或点击取消重跑。"));
@@ -1502,13 +1603,20 @@ impl MultiwfnEngine {
             .await
             .map_err(|_| "等待 Multiwfn 退出超时".to_string())?
             .map_err(|e| format!("等待 Multiwfn 进程失败: {e}"))?;
+        proc_guard.disarm();
         let _ = tokio::time::timeout(Duration::from_secs(3), stderr_task).await;
 
-        let mut stdout = decode_process_bytes(&stdout_buf);
+        let stdout_truncated = stdout_buf.is_truncated();
+        let mut stdout = decode_process_bytes(&stdout_buf.into_bytes());
         if stdout_truncated {
-            stdout.push_str("\n\n...[WaveCraft: 标准输出超过 4 MB 安全上限，已自动截断]...");
+            stdout.push_str("\n\n...[WaveCraft: 标准输出超过 4 MB 上限，已自动保留首部与尾部关键结果]...");
         }
-        let stderr = decode_process_bytes(&stderr_arc.lock().await);
+        let stderr_bytes = std::mem::replace(
+            &mut *stderr_arc.lock().await,
+            HeadTailBuffer::new(0, 0),
+        )
+        .into_bytes();
+        let stderr = decode_process_bytes(&stderr_bytes);
         Ok((stdout, stderr, status.code().unwrap_or(-1), status.success()))
     }
 
@@ -1581,9 +1689,10 @@ impl MultiwfnEngine {
         ));
         let _ = fs::write(run_dir.join("settings.ini"), ini_content);
 
+        let staged_input = stage_ascii_file_in_rundir(clean_input, &run_dir, "input_0")?;
         let started = Instant::now();
         let mut cmd = Command::new(mwfn_path);
-        cmd.arg(clean_input)
+        cmd.arg(&staged_input)
             .current_dir(&run_dir)
             .kill_on_drop(true)
             .stdin(Stdio::piped())
@@ -1597,10 +1706,15 @@ impl MultiwfnEngine {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
+        #[cfg(unix)]
+        {
+            cmd.process_group(0);
+        }
 
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("启动 Multiwfn 交互进程失败: {e}"))?;
+        let mut _proc_guard = ProcessTreeGuard::attach(child.id());
         let mut stdin = child
             .stdin
             .take()
@@ -1609,6 +1723,17 @@ impl MultiwfnEngine {
             .stdout
             .take()
             .ok_or_else(|| "无法接管 Multiwfn stdout".to_string())?;
+        // Drain stderr concurrently to prevent >64 KB pipe deadlock during interactive runs.
+        if let Some(mut se) = child.stderr.take() {
+            tokio::spawn(async move {
+                let mut sink = [0u8; 2048];
+                while let Ok(n) = se.read(&mut sink).await {
+                    if n == 0 {
+                        break;
+                    }
+                }
+            });
+        }
 
         let mut all_bytes: Vec<u8> = Vec::with_capacity(16384);
         let mut scan_offset: usize = 0;
@@ -1726,6 +1851,10 @@ impl MultiwfnEngine {
             .await
             .ok()
             .and_then(|r| r.ok());
+        // R2-P0-04: Process has been reaped; disarm guard so Drop never signals a recycled PGID.
+        if exit_status.is_some() {
+            _proc_guard.disarm();
+        }
         let _ = exit_status;
         let stdout_text = decode_process_bytes(&all_bytes);
 
@@ -1735,7 +1864,7 @@ impl MultiwfnEngine {
                 let p = entry.path();
                 if p.is_file() {
                     let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                    if name != "settings.ini" {
+                    if !is_internal_rundir_file(name) {
                         generated_files.push(p.to_string_lossy().to_string());
                     }
                 }
