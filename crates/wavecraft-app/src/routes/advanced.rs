@@ -215,11 +215,10 @@ pub(crate) async fn execute_raw_handler(
     let charges = parse_charges(&res.stdout);
     let bond_orders = parse_bond_orders(&res.stdout);
     let mut slice_2d = None;
-    let mut isosurface = None;
+    let isosurface: Option<serde_json::Value> = None;
     if let Some(ref cid) = res.cube_id {
         if let Some(cube) = state.engine.get_cached_cube(cid).await {
             slice_2d = Some(cube.extract_slice("xy", None));
-            isosurface = Some(cube.extract_dual_isosurface(0.03));
         }
     }
 
@@ -282,6 +281,12 @@ pub(crate) async fn fuzzy_handler(
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     require_wavefunction_file(&req.file_path, "Fuzzy 原子空间分析")?;
     let analysis = req.method.unwrap_or_else(|| "li_di".to_string());
+    if matches!(analysis.to_ascii_lowercase().as_str(), "pdi" | "flu") {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            format!("Fuzzy {} 需要输入具体成环原子序号，请使用「高级量子工具 → 芳香性 ({})」接口", analysis.to_uppercase(), analysis.to_uppercase()),
+        ));
+    }
     let cmds = CommandGenerator::fuzzy_commands(&analysis);
     let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
     let res = state
@@ -322,6 +327,16 @@ pub(crate) async fn cdft_handler(
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     require_wavefunction_file(&req.file_path, "概念密度泛函 (CDFT) 分析")?;
     let mode = req.method.unwrap_or_else(|| "ow_fukui".to_string());
+    if mode.eq_ignore_ascii_case("ow_fukui") {
+        if let Ok(insp) = state.engine.inspect_molecule(&req.file_path).await {
+            if insp.summary.is_unrestricted == Some(true) {
+                return Err(err_resp(
+                    StatusCode::BAD_REQUEST,
+                    "轨道权重简缩 Fukui 函数 (Menu 22->6) 仅支持闭壳层 RHF/RKS 波函数；开壳层体系请使用三态有限差分法 (Menu 22->1) 或全功能菜单交互终端。",
+                ));
+            }
+        }
+    }
     let cmds = CommandGenerator::cdft_commands(&mode);
     let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
     let res = state
@@ -779,6 +794,8 @@ pub(crate) struct ExcitedStateReq {
     state_index: Option<usize>,
     grid_quality: Option<String>,
     isovalue: Option<f64>,
+    #[serde(default)]
+    omit_inline_mesh: Option<bool>,
     timeout_secs: Option<u64>,
 }
 
@@ -850,22 +867,43 @@ pub(crate) async fn electron_hole_handler(
     let metrics = parse_electron_hole_metrics(&res.stdout);
     let hole_path = Path::new(&res.run_dir).join("hole.cub");
     let elec_path = Path::new(&res.run_dir).join("electron.cub");
+    let omit_inline = req.omit_inline_mesh.unwrap_or(false);
     let mut isosurface: Option<wavecraft_core::cube::DualIsosurfaceResult> = None;
+    let mut hole_cube_id: Option<String> = None;
+    let mut elec_cube_id: Option<String> = None;
 
     if hole_path.is_file() && elec_path.is_file() {
-        if let (Ok(hole_cube), Ok(elec_cube)) = (
-            wavecraft_core::cube::CubeData::from_file(&hole_path),
-            wavecraft_core::cube::CubeData::from_file(&elec_path),
-        ) {
-            let mut combined = hole_cube.extract_dual_isosurface(iso);
-            let elec_iso = elec_cube.extract_dual_isosurface(iso);
-            combined.has_negative = elec_iso.positive.triangle_count > 0;
-            combined.negative = if combined.has_negative {
-                Some(elec_iso.positive)
-            } else {
+        let hp = hole_path.clone();
+        let ep = elec_path.clone();
+        let parsed = tokio::task::spawn_blocking(move || {
+            let hc = wavecraft_core::cube::CubeData::from_file(&hp).ok()?;
+            let ec = wavecraft_core::cube::CubeData::from_file(&ep).ok()?;
+            let iso_opt = if omit_inline {
                 None
+            } else {
+                let mut combined = hc.extract_dual_isosurface(iso);
+                let elec_iso = ec.extract_dual_isosurface(iso);
+                combined.has_negative = elec_iso.positive.triangle_count > 0;
+                combined.negative = if combined.has_negative {
+                    Some(elec_iso.positive)
+                } else {
+                    None
+                };
+                Some(combined)
             };
-            isosurface = Some(combined);
+            Some((hc, ec, iso_opt))
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some((hc, ec, iso_opt)) = parsed {
+            let hid = format!("hole_{}", res.task_id);
+            let eid = format!("elec_{}", res.task_id);
+            state.engine.cache_cube(hid.clone(), hc).await;
+            state.engine.cache_cube(eid.clone(), ec).await;
+            hole_cube_id = Some(hid);
+            elec_cube_id = Some(eid);
+            isosurface = iso_opt;
         }
     }
 
@@ -888,6 +926,8 @@ pub(crate) async fn electron_hole_handler(
         "isovalue": iso,
         "metrics": metrics,
         "isosurface": isosurface,
+        "hole_cube_id": hole_cube_id,
+        "electron_cube_id": elec_cube_id,
         "hole_cube_path": hole_path.is_file().then(|| hole_path.to_string_lossy().to_string()),
         "electron_cube_path": elec_path.is_file().then(|| elec_path.to_string_lossy().to_string()),
         "duration_ms": res.duration_ms,
@@ -1152,22 +1192,52 @@ pub(crate) async fn transfer_integral_handler(
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
     let coupling = parse_transfer_integral(&res.stdout, &method, req.frag1.trim(), req.frag2.trim());
+    if coupling.hole.is_none()
+        && coupling.electron.is_none()
+        && coupling.beta_hole.is_none()
+        && coupling.beta_electron.is_none()
+    {
+        let err_lines: Vec<&str> = res
+            .stdout
+            .lines()
+            .map(str::trim)
+            .filter(|l| {
+                let low = l.to_ascii_lowercase();
+                low.starts_with("error:") || low.contains("mismatch") || low.contains("failed")
+            })
+            .take(4)
+            .collect();
+        let detail = if err_lines.is_empty() {
+            "Multiwfn 未输出有效的 POD2L / DIPRO 电子耦合结果，请确认波函数含基组信息且片段划分正确。".to_string()
+        } else {
+            format!("电子耦合计算未成功: {}", err_lines.join(" | "))
+        };
+        return Err(err_resp(StatusCode::UNPROCESSABLE_ENTITY, detail));
+    }
 
-    let mut csv = String::from("channel,orbitals,e1_eff_ev,e2_eff_ev,delta_e_mev,s12,j_eff_signed_mev,j_eff_abs_mev,j_eff_abs_ev,j_rss_mev\n");
-    for pair in [coupling.hole.as_ref(), coupling.electron.as_ref()].into_iter().flatten() {
-        csv.push_str(&format!(
-            "{},\"{}\",{},{},{},{},{},{},{},{}\n",
-            pair.channel,
-            pair.orbitals_label.replace('"', "'"),
-            pair.eff_e1_ev.map(|v| format!("{v:.4}")).unwrap_or_default(),
-            pair.eff_e2_ev.map(|v| format!("{v:.4}")).unwrap_or_default(),
-            pair.delta_e_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
-            pair.raw_s12.map(|v| format!("{v:.6}")).unwrap_or_default(),
-            pair.j_eff_signed_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
-            pair.j_eff_abs_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
-            pair.j_eff_abs_ev.map(|v| format!("{v:.6}")).unwrap_or_default(),
-            pair.j_rss_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
-        ));
+    let mut csv = String::from("spin,channel,orbitals,e1_eff_ev,e2_eff_ev,delta_e_mev,s12,j_eff_signed_mev,j_eff_abs_mev,j_eff_abs_ev,j_rss_mev\n");
+    for (spin, pair_opt) in [
+        ("Alpha/Restricted", coupling.hole.as_ref()),
+        ("Alpha/Restricted", coupling.electron.as_ref()),
+        ("Beta", coupling.beta_hole.as_ref()),
+        ("Beta", coupling.beta_electron.as_ref()),
+    ] {
+        if let Some(pair) = pair_opt {
+            csv.push_str(&format!(
+                "{},{},\"{}\",{},{},{},{},{},{},{},{}\n",
+                spin,
+                pair.channel,
+                pair.orbitals_label.replace('"', "'"),
+                pair.eff_e1_ev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+                pair.eff_e2_ev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+                pair.delta_e_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+                pair.raw_s12.map(|v| format!("{v:.6}")).unwrap_or_default(),
+                pair.j_eff_signed_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+                pair.j_eff_abs_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+                pair.j_eff_abs_ev.map(|v| format!("{v:.6}")).unwrap_or_default(),
+                pair.j_rss_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+            ));
+        }
     }
     if let Ok(cj) = serde_json::to_value(&coupling) {
         persist_task_structured_artifacts(
@@ -1211,48 +1281,54 @@ pub(crate) async fn energy_profile_extract_handler(
         ));
     }
 
-    let mut points = Vec::new();
-    let mut errors = Vec::new();
-    for raw in &req.file_paths {
-        let p_str = crate::security::strip_matching_outer_quotes(raw);
-        let p_str = p_str.strip_prefix(r"\\?\").unwrap_or(p_str);
-        if p_str.contains('\0') || p_str.contains('\r') || p_str.contains('\n') {
-            errors.push(serde_json::json!({
-                "file_path": raw,
-                "error": "路径包含非法控制字符"
-            }));
-            continue;
+    let raw_paths = req.file_paths;
+    let (points, errors) = tokio::task::spawn_blocking(move || {
+        let mut points = Vec::new();
+        let mut errors = Vec::new();
+        for raw in &raw_paths {
+            let p_str = crate::security::strip_matching_outer_quotes(raw);
+            let p_str = p_str.strip_prefix(r"\\?\").unwrap_or(p_str);
+            if p_str.contains('\0') || p_str.contains('\r') || p_str.contains('\n') {
+                errors.push(serde_json::json!({
+                    "file_path": raw,
+                    "error": "路径包含非法控制字符"
+                }));
+                continue;
+            }
+            if Path::new(p_str)
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+            {
+                errors.push(serde_json::json!({
+                    "file_path": raw,
+                    "error": "安全拦截: 路径不允许包含 .. 穿越段"
+                }));
+                continue;
+            }
+            let ext = Path::new(p_str)
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if !matches!(ext.as_str(), "log" | "out" | "fch" | "fchk") {
+                errors.push(serde_json::json!({
+                    "file_path": raw,
+                    "error": format!("不支持的文件格式 (.{ext})，仅支持 .log / .out / .fch / .fchk")
+                }));
+                continue;
+            }
+            match extract_energy_profile_point(p_str) {
+                Ok(pt) => points.push(pt),
+                Err(e) => errors.push(serde_json::json!({
+                    "file_path": raw,
+                    "error": e
+                })),
+            }
         }
-        if Path::new(p_str)
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-        {
-            errors.push(serde_json::json!({
-                "file_path": raw,
-                "error": "安全拦截: 路径不允许包含 .. 穿越段"
-            }));
-            continue;
-        }
-        let ext = Path::new(p_str)
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if !matches!(ext.as_str(), "log" | "out" | "fch" | "fchk") {
-            errors.push(serde_json::json!({
-                "file_path": raw,
-                "error": format!("不支持的文件格式 (.{ext})，仅支持 .log / .out / .fch / .fchk")
-            }));
-            continue;
-        }
-        match extract_energy_profile_point(p_str) {
-            Ok(pt) => points.push(pt),
-            Err(e) => errors.push(serde_json::json!({
-                "file_path": raw,
-                "error": e
-            })),
-        }
-    }
+        (points, errors)
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("能量提取线程异常: {e}")))?;
 
     Ok(Json(serde_json::json!({
         "points": points,

@@ -575,6 +575,10 @@ pub fn parse_charges(output: &str) -> Vec<ChargeEntry> {
         // Multiwfn 2026.12+ AM1-BCC / ABCG2 summary table:
         //   1(C )   11   -0.153443   0.267900   0.114457
         cached_re!(r"(?m)^\s*(\d+)\(([A-Za-z]+)\s*\)\s+\d+\s+[-+\d.]+\s+[-+\d.]+\s+([-+\d.]+)\s*$"),
+        // Multiwfn UKS 5-column Mulliken/Lowdin summary (without .chg):
+        //   Atom    1(C )  Alpha:   3.1234  Beta:   2.9876  Net:  -0.1110
+        cached_re!(r"(?i)Atom\s+(\d+)\(([A-Za-z]+)\s*\)\s+Alpha:\s*[-+\d.]+\s+Beta:\s*[-+\d.]+\s+(?:Net|Charge|Total).*?([-+\d.]+)"),
+        cached_re!(r"(?m)^\s*(\d+)\(([A-Za-z]+)\s*\)\s+[-+\d.]+\s+[-+\d.]+\s+[-+\d.]+\s+([-+\d.]+)\s*$"),
         cached_re!(r"(?m)^\s*(\d+)\s+([A-Za-z]{1,3})\s+([-+\d.]+)\s*$"),
     ];
 
@@ -632,11 +636,19 @@ pub fn parse_chg_file(content: &str) -> Vec<ChargeEntry> {
 pub fn parse_bond_orders(output: &str) -> Vec<BondOrderEntry> {
     let mut entries = Vec::new();
 
-    // Multiwfn standard & Laplacian (LBO):
-    //   #    1:         1(C )    2(H )    0.93327430
-    //   #    1:    1(C )    2(H ):  0.826834
-    let re1 = cached_re!(r"#\s*\d+:\s*(\d+)\(([A-Za-z]+)\s*\)\s+(\d+)\(([A-Za-z]+)\s*\):?\s+([-+\d.]+)");
-    for caps in re1.captures_iter(output) {
+    // Stop before Multiwfn's deprecated mixed alpha&beta density matrix table
+    // ("simply ignore below output") which otherwise fools the closed-shell regex on UKS files.
+    let clean_output = match output.find("Bond order from mixed alpha&beta density matrix") {
+        Some(pos) => &output[..pos],
+        None => output,
+    };
+
+    // 1. Unrestricted (UHF/UKS) Multiwfn Menu 9 (Mayer, Wiberg, Mulliken, Fuzzy):
+    //   #    8:    5(C )    9(H ) Alpha:   0.228842 Beta:  0.001501 Total:  0.230343
+    let re_uks = cached_re!(
+        r"#\s*\d+:\s*(\d+)\(([A-Za-z]+)\s*\)\s+(\d+)\(([A-Za-z]+)\s*\):?\s+Alpha:\s*[-+\d.]+\s+Beta:\s*[-+\d.]+\s+Total:\s*([-+\d.]+)"
+    );
+    for caps in re_uks.captures_iter(clean_output) {
         if let (Ok(a1), Ok(a2), Ok(bo)) = (
             caps[1].parse::<usize>(),
             caps[3].parse::<usize>(),
@@ -649,6 +661,28 @@ pub fn parse_bond_orders(output: &str) -> Vec<BondOrderEntry> {
                 atom2: format!("{}({})", a2, caps[4].trim()),
                 bond_order: bo,
             });
+        }
+    }
+
+    // 2. Closed-shell Multiwfn standard & Laplacian (LBO):
+    //   #    1:         1(C )    2(H )    0.93327430
+    //   #    1:    1(C )    2(H ):  0.826834
+    if entries.is_empty() {
+        let re1 = cached_re!(r"#\s*\d+:\s*(\d+)\(([A-Za-z]+)\s*\)\s+(\d+)\(([A-Za-z]+)\s*\):?\s+([-+\d.]+)");
+        for caps in re1.captures_iter(clean_output) {
+            if let (Ok(a1), Ok(a2), Ok(bo)) = (
+                caps[1].parse::<usize>(),
+                caps[3].parse::<usize>(),
+                caps[5].parse::<f64>(),
+            ) {
+                entries.push(BondOrderEntry {
+                    atom1_index: a1,
+                    atom2_index: a2,
+                    atom1: format!("{}({})", a1, caps[2].trim()),
+                    atom2: format!("{}({})", a2, caps[4].trim()),
+                    bond_order: bo,
+                });
+            }
         }
     }
 
@@ -702,8 +736,8 @@ pub fn parse_bond_orders(output: &str) -> Vec<BondOrderEntry> {
 
 pub fn parse_orbital_composition(output: &str) -> Vec<OrbitalCompositionEntry> {
     let mut items = Vec::new();
-    // Matches lines like: " Atom     1(C ) :    52.34 %   s: 12.3%   p: 40.0%" or "   1(C ) :   52.34%"
-    let re = cached_re!(r"(?m)^\s*(?:Atom\s+)?(\d+)\(([A-Za-z]+)\s*\)\s*[: ]\s*([\d.]+)\s*%");
+    // Matches lines including negative Mulliken contributions (e.g. "-10.11 %")
+    let re = cached_re!(r"(?m)^\s*(?:Atom\s+)?(\d+)\(([A-Za-z]+)\s*\)\s*[: ]\s*([-+]?[\d.]+)\s*%");
     for caps in re.captures_iter(output) {
         if let (Ok(idx), Ok(pct)) = (caps[1].parse::<usize>(), caps[3].parse::<f64>()) {
             items.push(OrbitalCompositionEntry {
@@ -1800,10 +1834,16 @@ pub fn parse_esp_extrema_from_pdb(text: &str) -> Vec<EspSurfaceExtremum> {
         ) else {
             continue;
         };
-        let value_kcal = line
-            .get(60..66)
-            .and_then(|s| s.trim().parse::<f64>().ok())
-            .unwrap_or(0.0);
+        let raw_bfac = line.get(60..66).unwrap_or("").trim();
+        // Anions with ESP < -99.99 kcal/mol overflow PDB F6.2 as "******";
+        // never silently replace overflow with 0.0 kcal/mol.
+        let value_kcal = if raw_bfac.contains('*') {
+            continue;
+        } else if let Ok(v) = raw_bfac.parse::<f64>() {
+            v
+        } else {
+            continue;
+        };
         if x.is_finite() && y.is_finite() && z.is_finite() && value_kcal.is_finite() {
             extrema.push(EspSurfaceExtremum {
                 index: extrema.len() + 1,

@@ -294,7 +294,11 @@ pub fn parse_spectrum_peaks(text: &str, spec_type: &str) -> Vec<SpectrumPeak> {
     // 1. Gaussian TDDFT excited states (UV-Vis uses oscillator strength f; ECD uses R(length) / R(velocity))
     let exc_re = cached_re!(r"(?i)Excited\s+State\s+(\d+)\s*:.*?([-+\d.Ee]+)\s+eV\s+([-+\d.Ee]+)\s+nm\s+f=([-+\d.Ee]+)");
     let is_ecd = st_upper.contains("ECD");
-    if st_upper.contains("UV") || is_ecd || exc_re.is_match(text) {
+    let is_vib = st_upper.contains("IR")
+        || st_upper.contains("RAMAN")
+        || st_upper.contains("VCD")
+        || st_upper.contains("ROA");
+    if !is_vib && (st_upper.contains("UV") || is_ecd || exc_re.is_match(text)) {
         let mut rot_length: std::collections::HashMap<usize, f64> = std::collections::HashMap::new();
         let mut rot_vel: std::collections::HashMap<usize, f64> = std::collections::HashMap::new();
         if is_ecd {
@@ -326,7 +330,12 @@ pub fn parse_spectrum_peaks(text: &str, spec_type: &str) -> Vec<SpectrumPeak> {
             }
         }
 
-        for caps in exc_re.captures_iter(text) {
+        // Walk line-by-line so multi-step `opt td` logs only retain the final step's excitation peaks.
+        let mut last_exc_block = text;
+        if let Some(pos) = text.rfind("Excitation energies and oscillator strengths:") {
+            last_exc_block = &text[pos..];
+        }
+        for caps in exc_re.captures_iter(last_exc_block) {
             if let (Ok(idx), Ok(ev), Ok(nm), Ok(f)) = (
                 caps[1].parse::<usize>(),
                 caps[2].parse::<f64>(),
@@ -334,11 +343,14 @@ pub fn parse_spectrum_peaks(text: &str, spec_type: &str) -> Vec<SpectrumPeak> {
                 caps[4].parse::<f64>(),
             ) {
                 let inten = if is_ecd {
-                    rot_length
+                    match rot_length
                         .get(&idx)
                         .copied()
                         .or_else(|| rot_vel.get(&idx).copied())
-                        .unwrap_or(f)
+                    {
+                        Some(r) => r,
+                        None => continue, // Never spoof ECD Cotton effect with positive oscillator strength f
+                    }
                 } else {
                     f
                 };
@@ -373,48 +385,51 @@ pub fn parse_spectrum_peaks(text: &str, spec_type: &str) -> Vec<SpectrumPeak> {
         || st_upper.contains("VCD")
         || st_upper.contains("ROA")
     {
-        let mut freqs = Vec::new();
-        let mut ir_ints = Vec::new();
-        let mut raman_acts = Vec::new();
-        let mut vcd_rots = Vec::new();
-        let mut roa_ints = Vec::new();
+        // Parse fixed-width 3-column Gaussian frequency property lines without shifting indices
+        // when Fortran overflows a column as "************".
+        let parse_g_3col = |rest: &str, out: &mut Vec<Option<f64>>| {
+            // Gaussian formats 3 values in columns of ~23 chars (10-12 chars wide) separated by spaces,
+            // e.g. "    123.4567               ************               456.7890"
+            let toks: Vec<&str> = rest.split_whitespace().collect();
+            for tok in toks {
+                if tok.contains('*') {
+                    out.push(None);
+                } else if let Ok(v) = tok.parse::<f64>() {
+                    out.push(if v.is_finite() { Some(v) } else { None });
+                } else {
+                    out.push(None);
+                }
+            }
+        };
+
+        let mut freqs: Vec<Option<f64>> = Vec::new();
+        let mut ir_ints: Vec<Option<f64>> = Vec::new();
+        let mut raman_acts: Vec<Option<f64>> = Vec::new();
+        let mut vcd_rots: Vec<Option<f64>> = Vec::new();
+        let mut roa_ints: Vec<Option<f64>> = Vec::new();
         for line in text.lines() {
             let trimmed = line.trim();
-            if let Some(rest) = trimmed.strip_prefix("Frequencies --") {
-                for tok in rest.split_whitespace() {
-                    if let Ok(v) = tok.parse::<f64>() {
-                        freqs.push(v);
-                    }
-                }
+            if trimmed.contains("Harmonic frequencies (cm**-1)") {
+                freqs.clear();
+                ir_ints.clear();
+                raman_acts.clear();
+                vcd_rots.clear();
+                roa_ints.clear();
+            } else if let Some(rest) = trimmed.strip_prefix("Frequencies --") {
+                parse_g_3col(rest, &mut freqs);
             } else if let Some(rest) = trimmed.strip_prefix("IR Inten    --") {
-                for tok in rest.split_whitespace() {
-                    if let Ok(v) = tok.parse::<f64>() {
-                        ir_ints.push(v);
-                    }
-                }
+                parse_g_3col(rest, &mut ir_ints);
             } else if let Some(rest) = trimmed.strip_prefix("Raman Activ --") {
-                for tok in rest.split_whitespace() {
-                    if let Ok(v) = tok.parse::<f64>() {
-                        raman_acts.push(v);
-                    }
-                }
+                parse_g_3col(rest, &mut raman_acts);
             } else if let Some(rest) = trimmed.strip_prefix("Rot. str.   --") {
-                for tok in rest.split_whitespace() {
-                    if let Ok(v) = tok.parse::<f64>() {
-                        vcd_rots.push(v);
-                    }
-                }
+                parse_g_3col(rest, &mut vcd_rots);
             } else if trimmed.starts_with("ROA1") && trimmed.contains("Fr= 1--") {
                 if let Some((_, rest)) = trimmed.split_once("--") {
-                    for tok in rest.split_whitespace() {
-                        if let Ok(v) = tok.parse::<f64>() {
-                            roa_ints.push(v);
-                        }
-                    }
+                    parse_g_3col(rest, &mut roa_ints);
                 }
             }
         }
-        let target_ints: &[f64] = if st_upper.contains("ROA") {
+        let target_ints: &[Option<f64>] = if st_upper.contains("ROA") {
             &roa_ints
         } else if st_upper.contains("VCD") {
             &vcd_rots
@@ -424,14 +439,14 @@ pub fn parse_spectrum_peaks(text: &str, spec_type: &str) -> Vec<SpectrumPeak> {
             &ir_ints
         };
         if !target_ints.is_empty() {
-            for (idx, &freq) in freqs.iter().enumerate() {
-                if let Some(&inten) = target_ints.get(idx) {
+            for (idx, freq_opt) in freqs.iter().enumerate() {
+                if let (Some(freq), Some(Some(inten))) = (freq_opt, target_ints.get(idx)) {
                     peaks.push(SpectrumPeak {
                         index: idx + 1,
-                        x_value: freq,
+                        x_value: *freq,
                         energy_ev: None,
                         wavelength_nm: None,
-                        intensity: inten,
+                        intensity: *inten,
                         label: format!("Mode {} ({freq:.1} cm⁻¹)", idx + 1),
                     });
                 }

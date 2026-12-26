@@ -31,9 +31,16 @@ pub(super) fn parse_wfn_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
             let x = x_bohr * BOHR_TO_ANGSTROM;
             let y = y_bohr * BOHR_TO_ANGSTROM;
             let z = z_bohr * BOHR_TO_ANGSTROM;
-            let mut atom = make_atom(atoms.len() + 1, sym, x, y, z);
-            if let Ok(chg) = caps[5].parse::<f64>() {
-                atom.charge = Some(chg);
+            let atom = make_atom(atoms.len() + 1, sym, x, y, z);
+            // WFN "CHARGE =" is the nuclear / ECP effective core charge Z_eff, NOT atomic partial charge.
+            // Accumulate ECP core electrons (Z - Z_eff) into summary instead of polluting Atom3D.charge.
+            if let Ok(z_eff) = caps[5].parse::<f64>() {
+                if atom.atomic_number > 0 && z_eff.is_finite() {
+                    let core = (atom.atomic_number as f64 - z_eff).round();
+                    if core >= 1.0 {
+                        *summary.core_electrons.get_or_insert(0) += core as usize;
+                    }
+                }
             }
             atoms.push(atom);
         } else if let Some(caps) = re_mo.captures(&line) {
@@ -226,13 +233,27 @@ fn parse_wfx_direct(content: &str) -> (Vec<Atom3D>, WavefunctionSummary, Vec<Orb
 }
 
 pub(super) fn parse_wfx_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
+    // Skip the bulky <Molecular Orbital Primitive Coefficients> body while continuing to
+    // read trailing metadata sections such as <Energy = T + Vne + Vee + Vnn>.
     let mut content = String::new();
-    for (line_count, l) in LossyLines::new(reader).enumerate() {
-        if l.contains("<Molecular Orbital Primitive Coefficients>") || line_count > 12000 {
-            break;
+    let mut skip_mo_coeffs = false;
+    let mut kept_lines = 0usize;
+    for l in LossyLines::new(reader) {
+        if l.contains("<Molecular Orbital Primitive Coefficients>") {
+            skip_mo_coeffs = true;
+            continue;
         }
-        content.push_str(&l);
-        content.push('\n');
+        if skip_mo_coeffs {
+            if l.contains("</Molecular Orbital Primitive Coefficients>") {
+                skip_mo_coeffs = false;
+            }
+            continue;
+        }
+        if kept_lines < 20_000 {
+            content.push_str(&l);
+            content.push('\n');
+            kept_lines += 1;
+        }
     }
     parse_wfx_direct(&content)
 }

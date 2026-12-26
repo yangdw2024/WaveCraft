@@ -403,14 +403,20 @@ pub(crate) async fn esp_suite_run_menu12_handler(
         Vec::new()
     };
 
-    let color_low_au = descriptors
-        .vs_min_kcal
-        .map(|v| (v / 627.509474).max(-0.08))
-        .unwrap_or(-0.042);
-    let color_high_au = descriptors
-        .vs_max_kcal
-        .map(|v| (v / 627.509474).min(0.08))
-        .unwrap_or(0.028);
+    let raw_lo_au = descriptors.vs_min_kcal.map(|v| v / 627.509474);
+    let raw_hi_au = descriptors.vs_max_kcal.map(|v| v / 627.509474);
+    let (color_low_au, color_high_au) = match (raw_lo_au, raw_hi_au) {
+        (Some(l), Some(h)) if l.is_finite() && h.is_finite() => {
+            if l < h {
+                (l, h)
+            } else {
+                (l - 0.01, h + 0.01)
+            }
+        }
+        (Some(l), None) if l.is_finite() => (l.min(-0.042), l.max(0.028)),
+        (None, Some(h)) if h.is_finite() => (h.min(-0.042), h.max(0.028)),
+        _ => (-0.042, 0.028),
+    };
 
     let payload = build_dataset_json(EspDatasetParts {
         label: label.clone(),

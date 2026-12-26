@@ -188,13 +188,15 @@ pub(super) fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunc
 
     let n_alpha = summary.alpha_electrons.unwrap_or(0.0).round() as usize;
     let n_beta = summary.beta_electrons.unwrap_or(n_alpha as f64).round() as usize;
-    let is_unrestricted = !beta_energies.is_empty()
-        || n_alpha != n_beta
-        || summary.multiplicity.unwrap_or(1) > 1;
+    let has_beta_energies = !beta_energies.is_empty();
+    let is_open_shell = n_alpha != n_beta || summary.multiplicity.unwrap_or(1) > 1;
+    let is_unrestricted = has_beta_energies;
     summary.is_unrestricted = Some(is_unrestricted);
     if summary.wavefunction_type.is_none() && !alpha_energies.is_empty() {
         summary.wavefunction_type = Some(if is_unrestricted {
             "UHF/UKS".to_string()
+        } else if is_open_shell {
+            "ROHF/ROKS".to_string()
         } else {
             "RHF/RKS".to_string()
         });
@@ -202,7 +204,7 @@ pub(super) fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunc
 
     let mut orbitals = Vec::new();
     if !alpha_energies.is_empty() {
-        if is_unrestricted {
+        if has_beta_energies {
             for (idx, &eh) in alpha_energies.iter().enumerate() {
                 let orb_num = idx + 1;
                 let e_ev = eh * HARTREE_TO_EV;
@@ -217,13 +219,8 @@ pub(super) fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunc
                     label,
                 });
             }
-            let beta_src = if !beta_energies.is_empty() {
-                &beta_energies
-            } else {
-                &alpha_energies
-            };
             let offset = alpha_energies.len();
-            for (idx, &eh) in beta_src.iter().enumerate() {
+            for (idx, &eh) in beta_energies.iter().enumerate() {
                 let local_num = idx + 1;
                 let global_num = offset + local_num;
                 let e_ev = eh * HARTREE_TO_EV;
@@ -235,6 +232,34 @@ pub(super) fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunc
                     energy_ev: e_ev,
                     occupancy: occ,
                     spin_type: "Beta".to_string(),
+                    label,
+                });
+            }
+        } else if is_open_shell {
+            // ROHF/ROKS shares one spatial orbital set: doubly occupied <= n_beta, singly occupied <= n_alpha.
+            let n_doubly = n_alpha.min(n_beta);
+            let n_occ_top = n_alpha.max(n_beta);
+            for (idx, &eh) in alpha_energies.iter().enumerate() {
+                let orb_num = idx + 1;
+                let e_ev = eh * HARTREE_TO_EV;
+                let occ = if orb_num <= n_doubly {
+                    2.0
+                } else if orb_num <= n_occ_top {
+                    1.0
+                } else {
+                    0.0
+                };
+                let label = if orb_num > n_doubly && orb_num <= n_occ_top {
+                    Some(format!("SOMO{}", if n_occ_top - n_doubly > 1 { format!("{}", orb_num - n_doubly) } else { String::new() }))
+                } else {
+                    tag_orbital_label(orb_num, n_occ_top)
+                };
+                orbitals.push(OrbitalInfo {
+                    index: orb_num,
+                    energy_hartree: eh,
+                    energy_ev: e_ev,
+                    occupancy: occ,
+                    spin_type: "A+B".to_string(),
                     label,
                 });
             }
@@ -326,10 +351,36 @@ pub(super) fn parse_gaussian_log_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, 
     let mut beta_virt: Vec<f64> = Vec::new();
 
     for line in LossyLines::new(reader) {
-        // Gaussian prints orbital eigenvalues as "Alpha  occ. eigenvalues -- ..." /
-        // "Alpha virt. eigenvalues -- ..." (and Beta equivalents for unrestricted jobs).
-        // Extract them so text-only frequency/optimization logs can still show HOMO-LUMO
-        // and DOS/PDOS levels even without a separate .fchk wavefunction file.
+        // Gaussian prints orbital eigenvalues in Fortran 5F10.5 format:
+        // "Alpha  occ. eigenvalues -- -1000.12345-1000.12345  -19.23456 ..."
+        // Slice fixed 10-character columns first so merged deep-core numbers never glue together.
+        let parse_5f10_5 = |after: &str, out: &mut Vec<f64>| {
+            let mut parsed_any = false;
+            if after.is_ascii() && after.len() >= 10 {
+                let mut pos = 0;
+                while pos < after.len() {
+                    let end = (pos + 10).min(after.len());
+                    let chunk = after[pos..end].trim();
+                    if let Ok(v) = chunk.parse::<f64>() {
+                        if v.is_finite() {
+                            out.push(v);
+                            parsed_any = true;
+                        }
+                    }
+                    pos += 10;
+                }
+            }
+            if !parsed_any {
+                for tok in after.split_whitespace() {
+                    if let Ok(v) = tok.parse::<f64>() {
+                        if v.is_finite() {
+                            out.push(v);
+                        }
+                    }
+                }
+            }
+        };
+
         if let Some(after) = line
             .split_once("Alpha  occ. eigenvalues --")
             .or_else(|| line.split_once("Alpha occ. eigenvalues --"))
@@ -341,47 +392,23 @@ pub(super) fn parse_gaussian_log_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, 
                 beta_occ.clear();
                 beta_virt.clear();
             }
-            for tok in after.split_whitespace() {
-                if let Ok(v) = tok.parse::<f64>() {
-                    if v.is_finite() {
-                        alpha_occ.push(v);
-                    }
-                }
-            }
+            parse_5f10_5(after, &mut alpha_occ);
         } else if let Some(after) = line
             .split_once("Alpha virt. eigenvalues --")
             .map(|(_, r)| r)
         {
-            for tok in after.split_whitespace() {
-                if let Ok(v) = tok.parse::<f64>() {
-                    if v.is_finite() {
-                        alpha_virt.push(v);
-                    }
-                }
-            }
+            parse_5f10_5(after, &mut alpha_virt);
         } else if let Some(after) = line
             .split_once("Beta  occ. eigenvalues --")
             .or_else(|| line.split_once("Beta occ. eigenvalues --"))
             .map(|(_, r)| r)
         {
-            for tok in after.split_whitespace() {
-                if let Ok(v) = tok.parse::<f64>() {
-                    if v.is_finite() {
-                        beta_occ.push(v);
-                    }
-                }
-            }
+            parse_5f10_5(after, &mut beta_occ);
         } else if let Some(after) = line
             .split_once("Beta virt. eigenvalues --")
             .map(|(_, r)| r)
         {
-            for tok in after.split_whitespace() {
-                if let Ok(v) = tok.parse::<f64>() {
-                    if v.is_finite() {
-                        beta_virt.push(v);
-                    }
-                }
-            }
+            parse_5f10_5(after, &mut beta_virt);
         }
         if line.contains("Standard orientation:") || line.contains("Input orientation:") {
             in_orientation = true;

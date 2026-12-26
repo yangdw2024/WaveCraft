@@ -193,7 +193,7 @@ impl CommandGenerator {
     pub fn bond_order_commands(method: &str) -> Result<Vec<String>, String> {
         let lower = method.to_lowercase();
         let cmds: Vec<&str> = if lower.contains("mayer") && lower.contains("occ") {
-            vec!["9", "6", "n", "0", "q"]
+            return Err("轨道分解 Mayer 键级 (Menu 9->6) 需指定特定原子对序号，请在「全功能菜单」交互终端中运行".to_string());
         } else if lower.contains("mayer") {
             vec!["9", "1", "n", "0", "q"]
         } else if lower.contains("wiberg") {
@@ -207,11 +207,11 @@ impl CommandGenerator {
         } else if lower.contains("ibsi") {
             vec!["9", "10", "1", "0", "0", "0", "q"]
         } else if lower.contains("av1245") {
-            vec!["9", "11", "n", "0", "q"]
+            return Err("AV1245 (Menu 9->11) 需指定环原子序列，请在「高级量子工具 → 芳香性」或全功能菜单中运行".to_string());
         } else if lower.contains("multicenter") || lower.contains("多中心") {
-            vec!["9", "2", "0", "q"]
+            return Err("多中心键级 (Menu 9->2 / MCI) 需指定成环原子序列，请在「高级量子工具 → 芳香性 (MCI)」中运行".to_string());
         } else if lower.contains("nao") {
-            vec!["9", "9", "n", "0", "q"]
+            return Err("NAO 键级 (Menu 9->9) 需提供 NBO .47 / 含 NAO 矩阵文件与原子对，请在全功能菜单中运行".to_string());
         } else {
             return Err(format!("不支持的键级方法: {method}"));
         };

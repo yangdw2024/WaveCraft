@@ -33,7 +33,15 @@ pub(crate) async fn charges_handler(
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
     if CommandGenerator::charge_requires_2026_12(&req.method) || req.method == "AIM" {
         let ver = state.engine.probe_multiwfn_version().await;
-        if ver.version.is_some() && !ver.supports_2026_12_charges() {
+        // Fail-closed via live menu_contract.rs resolution + version gate so legacy Multiwfn 3.8
+        // never silently misinterprets Menu 7 -> 27 as Hirshfeld.
+        let contract = wavecraft_core::menu_contract::resolve_contract_for_release(
+            ver.release_date.as_deref().or(ver.version.as_deref()),
+        )
+        .ok();
+        let supported = ver.supports_2026_12_charges()
+            && contract.as_ref().is_none_or(|c| c.supports_hly_charge);
+        if !supported {
             let hint = if req.method == "AIM" {
                 "旧版 Multiwfn 3.8 请在「全功能菜单」中使用 Menu 17 盆分析计算 AIM 电荷，或切换至 Multiwfn 2026.12.11+（已内置 Menu 7→14 一键 AIM 电荷）"
             } else {
@@ -123,7 +131,7 @@ pub(crate) async fn charges_compare_handler(
                 ver_cache = Some(probed.clone());
                 probed
             };
-            if ver.version.is_some() && !ver.supports_2026_12_charges() {
+            if !ver.supports_2026_12_charges() {
                 continue;
             }
         }
@@ -307,8 +315,19 @@ pub(crate) async fn orbital_cube_handler(
         .get_cached_cube(&cube_id)
         .await
         .ok_or_else(|| err_resp(StatusCode::INTERNAL_SERVER_ERROR, "Cube 缓存未命中"))?;
-    let slice_2d = cube.extract_slice("xy", None);
-    let isosurface = cube.extract_dual_isosurface(iso);
+    let omit_mesh = req.omit_inline_mesh.unwrap_or(false);
+    let cube_clone = cube.clone();
+    let (slice_2d, isosurface) = tokio::task::spawn_blocking(move || {
+        let s = cube_clone.extract_slice("xy", None);
+        let iso_m = if omit_mesh {
+            None
+        } else {
+            Some(cube_clone.extract_dual_isosurface(iso))
+        };
+        (s, iso_m)
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("等值面计算线程异常: {e}")))?;
 
     Ok(Json(serde_json::json!({
         "task_id": res.task_id,
@@ -369,8 +388,21 @@ pub(crate) async fn realspace_handler(
         .get_cached_cube(&cube_id)
         .await
         .ok_or_else(|| err_resp(StatusCode::INTERNAL_SERVER_ERROR, "Cube 缓存未命中"))?;
-    let slice_2d = cube.extract_slice(&plane, req.slice_index);
-    let isosurface = cube.extract_dual_isosurface(iso);
+    let omit_mesh = req.omit_inline_mesh.unwrap_or(false);
+    let cube_clone = cube.clone();
+    let plane_clone = plane.clone();
+    let slice_idx = req.slice_index;
+    let (slice_2d, isosurface) = tokio::task::spawn_blocking(move || {
+        let s = cube_clone.extract_slice(&plane_clone, slice_idx);
+        let iso_m = if omit_mesh {
+            None
+        } else {
+            Some(cube_clone.extract_dual_isosurface(iso))
+        };
+        (s, iso_m)
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("实空间等值面线程异常: {e}")))?;
 
     Ok(Json(serde_json::json!({
         "task_id": res.task_id,
@@ -532,13 +564,17 @@ pub(crate) async fn extract_cube_surface(
         q.color_mid.as_deref(),
         q.color_high.as_deref(),
     );
-    Ok(cube.extract_mapped_isosurface_with_palette(
-        iso,
-        color_cube.as_deref(),
-        &mode,
-        custom_range,
-        custom_stops,
-    ))
+    tokio::task::spawn_blocking(move || {
+        cube.extract_mapped_isosurface_with_palette(
+            iso,
+            color_cube.as_deref(),
+            &mode,
+            custom_range,
+            custom_stops,
+        )
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("等值面映射线程异常: {e}")))
 }
 
 pub(crate) async fn esp_mapped_surface_handler(
@@ -568,6 +604,7 @@ pub(crate) async fn esp_mapped_surface_handler(
         esprhoiso: Some(0.001),
         esprhonlay: Some(1),
         force_internal_esp: true,
+        max_threads_override: None,
     };
     let res = if shell_optimized {
         state
@@ -620,13 +657,19 @@ pub(crate) async fn esp_mapped_surface_handler(
                 req.color_mid.as_deref(),
                 req.color_high.as_deref(),
             );
-            let iso_res = density_cube.extract_mapped_isosurface_with_palette(
-                iso,
-                esp_cube.as_deref(),
-                "bwr",
-                custom_range,
-                custom_stops,
-            );
+            let dc_clone = density_cube.clone();
+            let ec_clone = esp_cube.clone();
+            let iso_res = tokio::task::spawn_blocking(move || {
+                dc_clone.extract_mapped_isosurface_with_palette(
+                    iso,
+                    ec_clone.as_deref(),
+                    "bwr",
+                    custom_range,
+                    custom_stops,
+                )
+            })
+            .await
+            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("ESP 等值面线程异常: {e}")))?;
             if let Some(r) = iso_res.color_range {
                 applied_range = r;
             }
@@ -639,7 +682,9 @@ pub(crate) async fn esp_mapped_surface_handler(
                 }
             }
             surface_range = iso_res.surface_value_range;
-            isosurface = Some(iso_res);
+            if !req.omit_inline_mesh.unwrap_or(false) {
+                isosurface = Some(iso_res);
+            }
         }
     }
 
@@ -734,36 +779,37 @@ pub(crate) async fn spectrum_handler(
             "仅支持读取 .out / .log / .txt / .dat / .csv 光谱数据文件",
         ));
     }
-    let meta = fs::metadata(p)
-        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("无法访问光谱文件: {e}")))?;
-    if !meta.is_file() || meta.len() > 64 * 1024 * 1024 {
-        return Err(err_resp(
-            StatusCode::BAD_REQUEST,
-            "光谱输入文件不是普通文件或体积超过 64 MB 安全上限",
-        ));
-    }
-    let raw_bytes = fs::read(p)
-        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("读取光谱输入文件失败: {e}")))?;
-    let content = decode_text_bytes(&raw_bytes);
-
-    let peaks = parse_spectrum_peaks(&content, &req.spec_type);
-    if peaks.is_empty() {
-        return Err(err_resp(
-            StatusCode::BAD_REQUEST,
-            format!(
+    let p_owned = p.to_path_buf();
+    let spec_type_clone = req.spec_type.clone();
+    let broadening_clone = broadening.clone();
+    let (peaks, thermo, normal_modes, curve) = tokio::task::spawn_blocking(move || {
+        let meta = fs::metadata(&p_owned).map_err(|e| format!("无法访问光谱文件: {e}"))?;
+        if !meta.is_file() || meta.len() > 64 * 1024 * 1024 {
+            return Err("光谱输入文件不是普通文件或体积超过 64 MB 安全上限".to_string());
+        }
+        let raw_bytes = fs::read(&p_owned).map_err(|e| format!("读取光谱输入文件失败: {e}"))?;
+        let content = decode_text_bytes(&raw_bytes);
+        let peaks = parse_spectrum_peaks(&content, &spec_type_clone);
+        if peaks.is_empty() {
+            return Err(format!(
                 "该文件不包含 {} 光谱数据，请确认输入文件类型是否匹配。",
-                req.spec_type
-            ),
-        ));
-    }
-    let thermo = parse_thermochemistry(&content);
-    let st_upper = req.spec_type.to_ascii_uppercase();
-    let normal_modes = if st_upper.contains("IR") || st_upper.contains("RAMAN") || st_upper.contains("VCD") {
-        wavecraft_core::parser::parse_normal_modes(&content)
-    } else {
-        Vec::new()
-    };
-    let curve = build_spectrum_curve(&peaks, &req.spec_type, fwhm, &broadening, num_points);
+                spec_type_clone
+            ));
+        }
+        let thermo = parse_thermochemistry(&content);
+        let st_upper = spec_type_clone.to_ascii_uppercase();
+        let normal_modes =
+            if st_upper.contains("IR") || st_upper.contains("RAMAN") || st_upper.contains("VCD") {
+                wavecraft_core::parser::parse_normal_modes(&content)
+            } else {
+                Vec::new()
+            };
+        let curve = build_spectrum_curve(&peaks, &spec_type_clone, fwhm, &broadening_clone, num_points);
+        Ok((peaks, thermo, normal_modes, curve))
+    })
+    .await
+    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("光谱解析线程异常: {e}")))?
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
     if !curve.x_values.is_empty() {
         let mut csv = format!("x_{},intensity\n", req.spec_type.to_lowercase());
         for (x, y) in curve.x_values.iter().zip(curve.y_values.iter()) {
@@ -900,17 +946,29 @@ pub(crate) fn encode_base64_f32_le(vals: &[f32]) -> String {
         }
     }
 
+    let omit_mesh = req.omit_inline_mesh.unwrap_or(false);
     let mut slice_2d = None;
     let mut isosurface = None;
     if let Some(ref cid) = res.cube_id {
         if let Some(cube) = state.engine.get_cached_cube(cid).await {
-            slice_2d = Some(cube.extract_slice("xy", None));
             let color_cube = if let Some(ref ccid) = res.color_cube_id {
                 state.engine.get_cached_cube(ccid).await
             } else {
                 None
             };
-            isosurface = Some(cube.extract_mapped_isosurface(iso, color_cube.as_deref(), "bgr"));
+            let (s, iso_m) = tokio::task::spawn_blocking(move || {
+                let s = cube.extract_slice("xy", None);
+                let iso_m = if omit_mesh {
+                    None
+                } else {
+                    Some(cube.extract_mapped_isosurface(iso, color_cube.as_deref(), "bgr"))
+                };
+                (s, iso_m)
+            })
+            .await
+            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("弱相互作用等值面线程异常: {e}")))?;
+            slice_2d = Some(s);
+            isosurface = iso_m;
         }
     }
 

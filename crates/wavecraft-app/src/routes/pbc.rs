@@ -16,11 +16,19 @@ pub(crate) struct PbcSupercellRequest {
 pub(crate) async fn pbc_supercell_handler(
     Json(req): Json<PbcSupercellRequest>,
 ) -> impl IntoResponse {
-    match wavecraft_core::build_supercell(&req.atoms, &req.unit_cell, req.na, req.nb, req.nc) {
-        Ok(res) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
-        Err(msg) => (
+    match tokio::task::spawn_blocking(move || {
+        wavecraft_core::build_supercell(&req.atoms, &req.unit_cell, req.na, req.nb, req.nc)
+    })
+    .await
+    {
+        Ok(Ok(res)) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Ok(Err(msg)) => (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "error": msg })),
+        ),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("超胞计算线程异常: {e}") })),
         ),
     }
 }
@@ -76,70 +84,56 @@ pub(crate) async fn pbc_parse_electronic_handler(
             Json(serde_json::json!({ "error": format!("文件不存在: {}", path.display()) })),
         );
     }
-    let meta = match std::fs::metadata(&path) {
-        Ok(m) => m,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": format!("读取文件信息失败: {e}") })),
-            );
+    let kind_req = req.kind.clone();
+    let fermi_ev = req.fermi_ev;
+    let parsed = tokio::task::spawn_blocking(move || -> Result<serde_json::Value, String> {
+        let meta = std::fs::metadata(&path).map_err(|e| format!("读取文件信息失败: {e}"))?;
+        if meta.len() > 32 * 1024 * 1024 {
+            return Err("文件超过 32 MB 解析上限".to_string());
         }
-    };
-    if meta.len() > 32 * 1024 * 1024 {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": "文件超过 32 MB 解析上限" })),
-        );
-    }
-    let content = match std::fs::read_to_string(&path) {
-        Ok(s) => s,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": format!("读取文本失败: {e}") })),
-            );
-        }
-    };
-    let name_upper = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_ascii_uppercase();
-    let kind = req
-        .kind
-        .as_deref()
-        .unwrap_or_else(|| {
-            if name_upper.contains("EIGENVAL") {
-                "eigenval"
-            } else if name_upper.ends_with(".PDOS") {
-                "cp2k_pdos"
-            } else {
-                "doscar"
-            }
-        })
-        .to_ascii_lowercase();
+        let raw_bytes = std::fs::read(&path).map_err(|e| format!("读取文件失败: {e}"))?;
+        let content = wavecraft_core::parser::decode_text_bytes(&raw_bytes);
+        let name_upper = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        let kind = kind_req
+            .as_deref()
+            .unwrap_or_else(|| {
+                if name_upper.contains("EIGENVAL") {
+                    "eigenval"
+                } else if name_upper.ends_with(".PDOS") {
+                    "cp2k_pdos"
+                } else {
+                    "doscar"
+                }
+            })
+            .to_ascii_lowercase();
 
-    match kind.as_str() {
-        "eigenval" | "band" => match wavecraft_core::parse_vasp_eigenval(&content, req.fermi_ev) {
-            Ok(data) => (
-                StatusCode::OK,
-                Json(serde_json::json!({ "kind": "band", "data": data })),
-            ),
-            Err(msg) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": msg }))),
-        },
-        "cp2k_pdos" | "pdos" => match wavecraft_core::parse_cp2k_pdos(&content) {
-            Ok(data) => (
-                StatusCode::OK,
-                Json(serde_json::json!({ "kind": "dos", "data": data })),
-            ),
-            Err(msg) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": msg }))),
-        },
-        _ => match wavecraft_core::parse_vasp_doscar(&content) {
-            Ok(data) => (
-                StatusCode::OK,
-                Json(serde_json::json!({ "kind": "dos", "data": data })),
-            ),
-            Err(msg) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": msg }))),
-        },
+        match kind.as_str() {
+            "eigenval" | "band" => {
+                let data = wavecraft_core::parse_vasp_eigenval(&content, fermi_ev)?;
+                Ok(serde_json::json!({ "kind": "band", "data": data }))
+            }
+            "cp2k_pdos" | "pdos" => {
+                let data = wavecraft_core::parse_cp2k_pdos(&content)?;
+                Ok(serde_json::json!({ "kind": "dos", "data": data }))
+            }
+            _ => {
+                let data = wavecraft_core::parse_vasp_doscar(&content)?;
+                Ok(serde_json::json!({ "kind": "dos", "data": data }))
+            }
+        }
+    })
+    .await;
+
+    match parsed {
+        Ok(Ok(val)) => (StatusCode::OK, Json(val)),
+        Ok(Err(msg)) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": msg }))),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": format!("PBC 电子态解析线程异常: {e}") })),
+        ),
     }
 }

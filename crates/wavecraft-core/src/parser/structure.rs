@@ -237,6 +237,8 @@ pub(super) fn parse_cif_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
     let mut atom_loop_active = false;
     let mut reading_atom_rows = false;
     let mut frac_atoms: Vec<(String, f64, f64, f64)> = Vec::new();
+    let mut symop_strings: Vec<String> = Vec::new();
+    let mut symop_loop_active = false;
 
     for line in LossyLines::new(reader) {
         let t = line.trim();
@@ -247,6 +249,7 @@ pub(super) fn parse_cif_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
             in_loop = true;
             loop_cols.clear();
             atom_loop_active = false;
+            symop_loop_active = false;
             reading_atom_rows = false;
             continue;
         }
@@ -255,12 +258,17 @@ pub(super) fn parse_cif_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
                 let col = t.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
                 if col == "_atom_site_fract_x" {
                     atom_loop_active = true;
+                } else if col == "_symmetry_equiv_pos_as_xyz"
+                    || col == "_space_group_symop_operation_xyz"
+                {
+                    symop_loop_active = true;
                 }
                 loop_cols.push(col);
                 continue;
             }
             in_loop = false;
             atom_loop_active = false;
+            symop_loop_active = false;
             reading_atom_rows = false;
             loop_cols.clear();
             let toks = split_cif_tokens(t);
@@ -313,6 +321,17 @@ pub(super) fn parse_cif_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
                     }
                 }
             }
+        } else if symop_loop_active && !loop_cols.is_empty() {
+            reading_atom_rows = true;
+            let toks = split_cif_tokens(t);
+            let idx_op = loop_cols
+                .iter()
+                .position(|k| k == "_symmetry_equiv_pos_as_xyz" || k == "_space_group_symop_operation_xyz");
+            if let Some(iop) = idx_op {
+                if let Some(raw_op) = toks.get(iop) {
+                    symop_strings.push(raw_op.clone());
+                }
+            }
         } else if in_loop {
             // Non-atom loop data row (e.g. _symmetry_equiv_pos_as_xyz): mark header ended
             // so subsequent single-value tags like _cell_length_a exit the loop properly.
@@ -325,7 +344,7 @@ pub(super) fn parse_cif_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
         let be = beta.unwrap_or(90.0);
         let ga = gamma.unwrap_or(90.0);
         let vecs = unit_cell_vectors(la, lb, lc, al, be, ga);
-        summary.unit_cell = Some(UnitCell {
+        let uc = UnitCell {
             a: la,
             b: lb,
             c: lc,
@@ -335,13 +354,26 @@ pub(super) fn parse_cif_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
             vectors: vecs,
             space_group,
             source: "CIF".to_string(),
-        });
-        for (sym, fx, fy, fz) in frac_atoms {
-            let x = fx * vecs[0][0] + fy * vecs[1][0] + fz * vecs[2][0];
-            let y = fx * vecs[0][1] + fy * vecs[1][1] + fz * vecs[2][1];
-            let z = fx * vecs[0][2] + fy * vecs[1][2] + fz * vecs[2][2];
-            atoms.push(make_atom(atoms.len() + 1, &sym, x, y, z));
+        };
+        let parsed_ops: Vec<crate::pbc::SymOp> = symop_strings
+            .iter()
+            .filter_map(|s| crate::pbc::parse_cif_symop(s).ok())
+            .collect();
+        if !parsed_ops.is_empty() {
+            let asym: Vec<(String, [f64; 3])> = frac_atoms
+                .into_iter()
+                .map(|(sym, fx, fy, fz)| (sym, [fx, fy, fz]))
+                .collect();
+            atoms = crate::pbc::expand_cif_symmetry(&asym, &uc, &parsed_ops, 0.05);
+        } else {
+            for (sym, fx, fy, fz) in frac_atoms {
+                let x = fx * vecs[0][0] + fy * vecs[1][0] + fz * vecs[2][0];
+                let y = fx * vecs[0][1] + fy * vecs[1][1] + fz * vecs[2][1];
+                let z = fx * vecs[0][2] + fy * vecs[1][2] + fz * vecs[2][2];
+                atoms.push(make_atom(atoms.len() + 1, &sym, x, y, z));
+            }
         }
+        summary.unit_cell = Some(uc);
     }
 
     summary.num_atoms = Some(atoms.len());

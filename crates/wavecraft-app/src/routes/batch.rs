@@ -74,11 +74,9 @@ fn collect_wavefunction_files(
                 dirs.push(p);
             }
         } else if p.is_file() {
-            if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
-                let lower = ext.to_ascii_lowercase();
-                if exts.iter().any(|allowed| allowed == &lower) {
-                    files.push(p.to_string_lossy().to_string());
-                }
+            let lower = wavecraft_core::parser::canonical_qc_extension(&p);
+            if !lower.is_empty() && exts.iter().any(|allowed| allowed == &lower) {
+                files.push(p.to_string_lossy().to_string());
             }
         }
     }
@@ -253,6 +251,12 @@ pub(crate) async fn batch_job_create_handler(
     let file_paths = req.file_paths;
     tokio::spawn(async move {
         let sem = Arc::new(tokio::sync::Semaphore::new(concurrency));
+        let default_threads = bg_state.engine.get_config().await.default_threads;
+        let per_worker_threads = (default_threads / concurrency.max(1)).clamp(1, 8);
+        let batch_overrides = wavecraft_core::engine::MultiwfnSettingsOverrides {
+            max_threads_override: Some(per_worker_threads),
+            ..Default::default()
+        };
         let mut handles = Vec::new();
         for (idx, path) in file_paths.into_iter().enumerate() {
             if skip_set.contains(&path) {
@@ -264,8 +268,12 @@ pub(crate) async fn batch_job_create_handler(
             let cflag = cancel_flag.clone();
             let ccmds = custom_cmds.clone();
             let job_timeout_secs = timeout_secs;
+            let worker_overrides = batch_overrides.clone();
 
             let h = tokio::spawn(async move {
+                let Ok(_global_permit) = st.engine.global_batch_sem.acquire().await else {
+                    return;
+                };
                 let Ok(_permit) = sem_clone.acquire().await else {
                     return;
                 };
@@ -337,11 +345,12 @@ pub(crate) async fn batch_job_create_handler(
                         let m_cmds = CommandGenerator::multipole_commands();
                         match st
                             .engine
-                            .run_multiwfn(
+                            .run_multiwfn_with_settings(
                                 &run_path,
                                 &m_cmds,
                                 &format!("批量偶极矩 {name}"),
                                 job_timeout_secs,
+                                &worker_overrides,
                             )
                             .await
                         {
@@ -354,11 +363,12 @@ pub(crate) async fn batch_job_create_handler(
                         let p_cmds = CommandGenerator::mpp_planarity_commands(true);
                         match st
                             .engine
-                            .run_multiwfn(
+                            .run_multiwfn_with_settings(
                                 &run_path,
                                 &p_cmds,
                                 &format!("批量平面性 {name}"),
                                 job_timeout_secs,
+                                &worker_overrides,
                             )
                             .await
                         {
@@ -375,11 +385,12 @@ pub(crate) async fn batch_job_create_handler(
                         let e_cmds = CommandGenerator::esp_surface_commands(esp_spacing);
                         match st
                             .engine
-                            .run_multiwfn(
+                            .run_multiwfn_with_settings(
                                 &run_path,
                                 &e_cmds,
                                 &format!("批量ESP {name}"),
                                 job_timeout_secs,
+                                &worker_overrides,
                             )
                             .await
                         {
@@ -395,11 +406,12 @@ pub(crate) async fn batch_job_create_handler(
                             if !cflag.load(Ordering::Relaxed) {
                                 match st
                                     .engine
-                                    .run_multiwfn(
+                                    .run_multiwfn_with_settings(
                                         &run_path,
                                         cmds,
                                         &format!("批量自定义 {name}"),
                                         job_timeout_secs,
+                                        &worker_overrides,
                                     )
                                     .await
                                 {
@@ -516,8 +528,8 @@ pub(crate) async fn batch_job_rollback_handler(
         let Some(job) = jobs.get_mut(&job_id) else {
             return Err(err_resp(StatusCode::NOT_FOUND, "未找到对应的批量队列任务"));
         };
-        if job.status == "running" {
-            return Err(err_resp(StatusCode::BAD_REQUEST, "请先中止正在运行的队列，再执行状态回滚"));
+        if job.status == "running" || job.status == "cancelling" {
+            return Err(err_resp(StatusCode::BAD_REQUEST, "请先等待队列完全中止后再执行状态回滚"));
         }
         // Save a snapshot before mutating so rollback itself is reversible
         let backup = BatchJobSnapshot {
@@ -602,17 +614,26 @@ pub(crate) async fn batch_job_cancel_handler(
     State(state): State<AppState>,
     AxumPath(job_id): AxumPath<String>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
-    let status_val = {
+    let (status_val, job_files) = {
         let mut jobs = state.batch_jobs.write().await;
         let Some(job) = jobs.get_mut(&job_id) else {
             return Err(err_resp(StatusCode::NOT_FOUND, "未找到对应的批量队列任务"));
         };
         job.cancel_flag.store(true, Ordering::Relaxed);
         if job.status == "running" {
-            job.status = "cancelled".into();
+            job.status = "cancelling".into();
         }
-        job.status.clone()
+        let files: std::collections::HashSet<String> =
+            job.rows.iter().map(|r| r.file_path.clone()).collect();
+        (job.status.clone(), files)
     };
+    // Actively terminate any in-flight Multiwfn subprocesses spawned for this batch job
+    let active = state.engine.list_active_tasks().await;
+    for t in active {
+        if job_files.contains(&t.input_file) {
+            let _ = state.engine.cancel_active_task(&t.task_id).await;
+        }
+    }
     persist_batch_jobs_to_disk(&state).await;
     Ok(Json(serde_json::json!({
         "job_id": job_id,

@@ -405,7 +405,7 @@ pub struct ElementMeta {
     pub vdw_radius: f64,
 }
 
-const ELEMENTS: &[ElementMeta] = &[
+const ELEMENTS: [ElementMeta; 119] = [
     ElementMeta { z: 0, symbol: "Bq", name_zh: "虚原子", color: "#94a3b8", covalent_radius: 0.30, vdw_radius: 1.00 },
     ElementMeta { z: 1, symbol: "H", name_zh: "氢", color: "#f8fafc", covalent_radius: 0.31, vdw_radius: 1.20 },
     ElementMeta { z: 2, symbol: "He", name_zh: "氦", color: "#67e8f9", covalent_radius: 0.28, vdw_radius: 1.40 },
@@ -443,22 +443,92 @@ const ELEMENTS: &[ElementMeta] = &[
     ElementMeta { z: 34, symbol: "Se", name_zh: "硒", color: "#f59e0b", covalent_radius: 1.20, vdw_radius: 1.90 },
     ElementMeta { z: 35, symbol: "Br", name_zh: "溴", color: "#b91c1c", covalent_radius: 1.20, vdw_radius: 1.85 },
     ElementMeta { z: 36, symbol: "Kr", name_zh: "氪", color: "#38bdf8", covalent_radius: 1.16, vdw_radius: 2.02 },
+    ElementMeta { z: 37, symbol: "Rb", name_zh: "铷", color: "#7e22ce", covalent_radius: 2.20, vdw_radius: 3.03 },
+    ElementMeta { z: 38, symbol: "Sr", name_zh: "锶", color: "#15803d", covalent_radius: 1.95, vdw_radius: 2.49 },
+    ElementMeta { z: 39, symbol: "Y", name_zh: "钇", color: "#67e8f9", covalent_radius: 1.90, vdw_radius: 2.32 },
+    ElementMeta { z: 40, symbol: "Zr", name_zh: "锆", color: "#38bdf8", covalent_radius: 1.75, vdw_radius: 2.23 },
+    ElementMeta { z: 41, symbol: "Nb", name_zh: "铌", color: "#0ea5e9", covalent_radius: 1.64, vdw_radius: 2.18 },
+    ElementMeta { z: 42, symbol: "Mo", name_zh: "钼", color: "#0284c7", covalent_radius: 1.54, vdw_radius: 2.17 },
+    ElementMeta { z: 43, symbol: "Tc", name_zh: "锝", color: "#0d9488", covalent_radius: 1.47, vdw_radius: 2.16 },
     ElementMeta { z: 44, symbol: "Ru", name_zh: "钌", color: "#06b6d4", covalent_radius: 1.46, vdw_radius: 2.05 },
     ElementMeta { z: 45, symbol: "Rh", name_zh: "铑", color: "#0891b2", covalent_radius: 1.42, vdw_radius: 2.00 },
     ElementMeta { z: 46, symbol: "Pd", name_zh: "钯", color: "#0e7490", covalent_radius: 1.39, vdw_radius: 1.63 },
     ElementMeta { z: 47, symbol: "Ag", name_zh: "银", color: "#cbd5e1", covalent_radius: 1.45, vdw_radius: 1.72 },
+    ElementMeta { z: 48, symbol: "Cd", name_zh: "镉", color: "#fde047", covalent_radius: 1.44, vdw_radius: 1.58 },
+    ElementMeta { z: 49, symbol: "In", name_zh: "铟", color: "#a16207", covalent_radius: 1.42, vdw_radius: 1.93 },
+    ElementMeta { z: 50, symbol: "Sn", name_zh: "锡", color: "#64748b", covalent_radius: 1.39, vdw_radius: 2.17 },
+    ElementMeta { z: 51, symbol: "Sb", name_zh: "锑", color: "#9333ea", covalent_radius: 1.39, vdw_radius: 2.06 },
+    ElementMeta { z: 52, symbol: "Te", name_zh: "碲", color: "#d97706", covalent_radius: 1.38, vdw_radius: 2.06 },
     ElementMeta { z: 53, symbol: "I", name_zh: "碘", color: "#7e22ce", covalent_radius: 1.39, vdw_radius: 1.98 },
     ElementMeta { z: 54, symbol: "Xe", name_zh: "氙", color: "#0284c7", covalent_radius: 1.40, vdw_radius: 2.16 },
+    ElementMeta { z: 55, symbol: "Cs", name_zh: "铯", color: "#6b21a8", covalent_radius: 2.44, vdw_radius: 3.43 },
+    ElementMeta { z: 56, symbol: "Ba", name_zh: "钡", color: "#15803d", covalent_radius: 2.15, vdw_radius: 2.68 },
+    ElementMeta { z: 57, symbol: "La", name_zh: "镧", color: "#38bdf8", covalent_radius: 2.07, vdw_radius: 2.43 },
+    ElementMeta { z: 58, symbol: "Ce", name_zh: "铈", color: "#fef08a", covalent_radius: 2.04, vdw_radius: 2.42 },
+    ElementMeta { z: 59, symbol: "Pr", name_zh: "镨", color: "#bbf7d0", covalent_radius: 2.03, vdw_radius: 2.40 },
+    ElementMeta { z: 60, symbol: "Nd", name_zh: "钕", color: "#86efac", covalent_radius: 2.01, vdw_radius: 2.39 },
+    ElementMeta { z: 61, symbol: "Pm", name_zh: "钷", color: "#6ee7b7", covalent_radius: 1.99, vdw_radius: 2.38 },
+    ElementMeta { z: 62, symbol: "Sm", name_zh: "钐", color: "#4ade80", covalent_radius: 1.98, vdw_radius: 2.36 },
+    ElementMeta { z: 63, symbol: "Eu", name_zh: "铕", color: "#34d399", covalent_radius: 1.98, vdw_radius: 2.35 },
+    ElementMeta { z: 64, symbol: "Gd", name_zh: "钆", color: "#2dd4bf", covalent_radius: 1.96, vdw_radius: 2.34 },
+    ElementMeta { z: 65, symbol: "Tb", name_zh: "铽", color: "#14b8a6", covalent_radius: 1.94, vdw_radius: 2.33 },
+    ElementMeta { z: 66, symbol: "Dy", name_zh: "镝", color: "#10b981", covalent_radius: 1.92, vdw_radius: 2.31 },
+    ElementMeta { z: 67, symbol: "Ho", name_zh: "钬", color: "#059669", covalent_radius: 1.92, vdw_radius: 2.30 },
+    ElementMeta { z: 68, symbol: "Er", name_zh: "铒", color: "#047857", covalent_radius: 1.89, vdw_radius: 2.29 },
+    ElementMeta { z: 69, symbol: "Tm", name_zh: "铥", color: "#0d9488", covalent_radius: 1.90, vdw_radius: 2.27 },
+    ElementMeta { z: 70, symbol: "Yb", name_zh: "镱", color: "#0f766e", covalent_radius: 1.87, vdw_radius: 2.26 },
+    ElementMeta { z: 71, symbol: "Lu", name_zh: "镥", color: "#115e59", covalent_radius: 1.87, vdw_radius: 2.24 },
+    ElementMeta { z: 72, symbol: "Hf", name_zh: "铪", color: "#38bdf8", covalent_radius: 1.75, vdw_radius: 2.23 },
+    ElementMeta { z: 73, symbol: "Ta", name_zh: "钽", color: "#0ea5e9", covalent_radius: 1.70, vdw_radius: 2.22 },
+    ElementMeta { z: 74, symbol: "W", name_zh: "钨", color: "#0284c7", covalent_radius: 1.62, vdw_radius: 2.18 },
     ElementMeta { z: 75, symbol: "Re", name_zh: "铼", color: "#38bdf8", covalent_radius: 1.51, vdw_radius: 2.05 },
+    ElementMeta { z: 76, symbol: "Os", name_zh: "锇", color: "#1d4ed8", covalent_radius: 1.44, vdw_radius: 2.16 },
+    ElementMeta { z: 77, symbol: "Ir", name_zh: "铱", color: "#1e40af", covalent_radius: 1.41, vdw_radius: 2.13 },
     ElementMeta { z: 78, symbol: "Pt", name_zh: "铂", color: "#cbd5e1", covalent_radius: 1.36, vdw_radius: 1.75 },
     ElementMeta { z: 79, symbol: "Au", name_zh: "金", color: "#facc15", covalent_radius: 1.36, vdw_radius: 1.66 },
+    ElementMeta { z: 80, symbol: "Hg", name_zh: "汞", color: "#94a3b8", covalent_radius: 1.32, vdw_radius: 1.55 },
+    ElementMeta { z: 81, symbol: "Tl", name_zh: "铊", color: "#9a3412", covalent_radius: 1.45, vdw_radius: 1.96 },
+    ElementMeta { z: 82, symbol: "Pb", name_zh: "铅", color: "#475569", covalent_radius: 1.46, vdw_radius: 2.02 },
+    ElementMeta { z: 83, symbol: "Bi", name_zh: "铋", color: "#9333ea", covalent_radius: 1.48, vdw_radius: 2.07 },
+    ElementMeta { z: 84, symbol: "Po", name_zh: "钋", color: "#b45309", covalent_radius: 1.40, vdw_radius: 1.97 },
+    ElementMeta { z: 85, symbol: "At", name_zh: "砹", color: "#78350f", covalent_radius: 1.50, vdw_radius: 2.02 },
+    ElementMeta { z: 86, symbol: "Rn", name_zh: "氡", color: "#0369a1", covalent_radius: 1.50, vdw_radius: 2.20 },
+    ElementMeta { z: 87, symbol: "Fr", name_zh: "钫", color: "#581c87", covalent_radius: 2.60, vdw_radius: 3.48 },
+    ElementMeta { z: 88, symbol: "Ra", name_zh: "镭", color: "#166534", covalent_radius: 2.21, vdw_radius: 2.83 },
+    ElementMeta { z: 89, symbol: "Ac", name_zh: "锕", color: "#38bdf8", covalent_radius: 2.15, vdw_radius: 2.47 },
+    ElementMeta { z: 90, symbol: "Th", name_zh: "钍", color: "#0ea5e9", covalent_radius: 2.06, vdw_radius: 2.45 },
+    ElementMeta { z: 91, symbol: "Pa", name_zh: "镤", color: "#0284c7", covalent_radius: 2.00, vdw_radius: 2.43 },
+    ElementMeta { z: 92, symbol: "U", name_zh: "铀", color: "#0369a1", covalent_radius: 1.96, vdw_radius: 2.41 },
+    ElementMeta { z: 93, symbol: "Np", name_zh: "镎", color: "#075985", covalent_radius: 1.90, vdw_radius: 2.39 },
+    ElementMeta { z: 94, symbol: "Pu", name_zh: "钚", color: "#1d4ed8", covalent_radius: 1.87, vdw_radius: 2.43 },
+    ElementMeta { z: 95, symbol: "Am", name_zh: "镅", color: "#4f46e5", covalent_radius: 1.80, vdw_radius: 2.44 },
+    ElementMeta { z: 96, symbol: "Cm", name_zh: "锔", color: "#6d28d9", covalent_radius: 1.69, vdw_radius: 2.45 },
+    ElementMeta { z: 97, symbol: "Bk", name_zh: "锫", color: "#7c3aed", covalent_radius: 1.68, vdw_radius: 2.44 },
+    ElementMeta { z: 98, symbol: "Cf", name_zh: "锎", color: "#9333ea", covalent_radius: 1.68, vdw_radius: 2.45 },
+    ElementMeta { z: 99, symbol: "Es", name_zh: "锿", color: "#a855f7", covalent_radius: 1.65, vdw_radius: 2.45 },
+    ElementMeta { z: 100, symbol: "Fm", name_zh: "镄", color: "#c026d3", covalent_radius: 1.67, vdw_radius: 2.45 },
+    ElementMeta { z: 101, symbol: "Md", name_zh: "钔", color: "#db2777", covalent_radius: 1.73, vdw_radius: 2.46 },
+    ElementMeta { z: 102, symbol: "No", name_zh: "锘", color: "#be185d", covalent_radius: 1.76, vdw_radius: 2.46 },
+    ElementMeta { z: 103, symbol: "Lr", name_zh: "铹", color: "#9f1239", covalent_radius: 1.61, vdw_radius: 2.46 },
+    ElementMeta { z: 104, symbol: "Rf", name_zh: "𬬻", color: "#dc2626", covalent_radius: 1.57, vdw_radius: 2.30 },
+    ElementMeta { z: 105, symbol: "Db", name_zh: "𬭊", color: "#e11d48", covalent_radius: 1.49, vdw_radius: 2.30 },
+    ElementMeta { z: 106, symbol: "Sg", name_zh: "𬭳", color: "#ef4444", covalent_radius: 1.43, vdw_radius: 2.30 },
+    ElementMeta { z: 107, symbol: "Bh", name_zh: "𬭛", color: "#f97316", covalent_radius: 1.41, vdw_radius: 2.30 },
+    ElementMeta { z: 108, symbol: "Hs", name_zh: "𬭶", color: "#ea580c", covalent_radius: 1.34, vdw_radius: 2.30 },
+    ElementMeta { z: 109, symbol: "Mt", name_zh: "鿏", color: "#c2410c", covalent_radius: 1.29, vdw_radius: 2.30 },
+    ElementMeta { z: 110, symbol: "Ds", name_zh: "𫟼", color: "#9a3412", covalent_radius: 1.28, vdw_radius: 2.30 },
+    ElementMeta { z: 111, symbol: "Rg", name_zh: "𬬭", color: "#b45309", covalent_radius: 1.21, vdw_radius: 2.30 },
+    ElementMeta { z: 112, symbol: "Cn", name_zh: "鿔", color: "#d97706", covalent_radius: 1.22, vdw_radius: 2.30 },
+    ElementMeta { z: 113, symbol: "Nh", name_zh: "鿭", color: "#64748b", covalent_radius: 1.36, vdw_radius: 2.30 },
+    ElementMeta { z: 114, symbol: "Fl", name_zh: "𫓧", color: "#475569", covalent_radius: 1.43, vdw_radius: 2.30 },
+    ElementMeta { z: 115, symbol: "Mc", name_zh: "镆", color: "#6b21a8", covalent_radius: 1.62, vdw_radius: 2.30 },
+    ElementMeta { z: 116, symbol: "Lv", name_zh: "𫟷", color: "#7e22ce", covalent_radius: 1.75, vdw_radius: 2.30 },
+    ElementMeta { z: 117, symbol: "Ts", name_zh: "鿬", color: "#86198f", covalent_radius: 1.65, vdw_radius: 2.30 },
+    ElementMeta { z: 118, symbol: "Og", name_zh: "气", color: "#0369a1", covalent_radius: 1.57, vdw_radius: 2.30 },
 ];
 
 pub fn element_by_z(z: u8) -> &'static ElementMeta {
-    ELEMENTS
-        .iter()
-        .find(|e| e.z == z)
-        .unwrap_or(&ELEMENTS[0])
+    ELEMENTS.get(z as usize).unwrap_or(&ELEMENTS[0])
 }
 
 pub fn element_by_symbol(sym: &str) -> &'static ElementMeta {
@@ -838,12 +908,24 @@ pub fn scan_format_markers(path: &Path) -> FormatMarkers {
 
 /// Fast direct parser for quantum chemistry formats. Uses BufReader streaming with early exit
 /// so even multi-GB files (e.g. 5GB .fchk, 10GB .cube, 2GB .out) are parsed in milliseconds without high memory usage.
-pub fn quick_inspect_file(path: &Path) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
-    let ext = path
-        .extension()
+/// Normalize compound quantum-chemistry extensions (e.g., ORCA `*.molden.input` → `"molden"`).
+pub fn canonical_qc_extension(path: &Path) -> String {
+    let fname_lower = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if fname_lower.ends_with(".molden.input") || fname_lower.ends_with(".molden.gz") {
+        return "molden".to_string();
+    }
+    path.extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
-        .to_lowercase();
+        .to_ascii_lowercase()
+}
+
+pub fn quick_inspect_file(path: &Path) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
+    let ext = canonical_qc_extension(path);
     let file_name_upper = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -1019,19 +1101,13 @@ pub fn enrich_homo_lumo(summary: &mut WavefunctionSummary, orbitals: &[OrbitalIn
         if let Some(h) = a_homo {
             summary.alpha_homo_index = Some(h.index);
             summary.alpha_homo_energy_ev = Some(round4(h.energy_ev));
-            summary.homo_index = Some(h.index);
-            summary.homo_energy_ev = Some(round4(h.energy_ev));
         }
         if let Some(l) = a_lumo {
             summary.alpha_lumo_index = Some(l.index);
             summary.alpha_lumo_energy_ev = Some(round4(l.energy_ev));
-            summary.lumo_index = Some(l.index);
-            summary.lumo_energy_ev = Some(round4(l.energy_ev));
         }
         if let (Some(he), Some(le)) = (summary.alpha_homo_energy_ev, summary.alpha_lumo_energy_ev) {
-            let g = round4(le - he);
-            summary.alpha_gap_ev = Some(g);
-            summary.homo_lumo_gap_ev = Some(g);
+            summary.alpha_gap_ev = Some(round4(le - he));
         }
 
         let (b_homo, b_lumo) = frontier_pair(&beta_orbs);
@@ -1045,6 +1121,32 @@ pub fn enrich_homo_lumo(summary: &mut WavefunctionSummary, orbitals: &[OrbitalIn
         }
         if let (Some(he), Some(le)) = (summary.beta_homo_energy_ev, summary.beta_lumo_energy_ev) {
             summary.beta_gap_ev = Some(round4(le - he));
+        }
+
+        // Global frontier across both Alpha and Beta spin channels:
+        // HOMO = highest occupied across both spins, LUMO = lowest virtual across both spins.
+        let global_homo = match (a_homo, b_homo) {
+            (Some(a), Some(b)) => Some(if b.energy_ev > a.energy_ev { b } else { a }),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        let global_lumo = match (a_lumo, b_lumo) {
+            (Some(a), Some(b)) => Some(if b.energy_ev < a.energy_ev { b } else { a }),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        if let Some(h) = global_homo {
+            summary.homo_index = Some(h.index);
+            summary.homo_energy_ev = Some(round4(h.energy_ev));
+        }
+        if let Some(l) = global_lumo {
+            summary.lumo_index = Some(l.index);
+            summary.lumo_energy_ev = Some(round4(l.energy_ev));
+        }
+        if let (Some(he), Some(le)) = (summary.homo_energy_ev, summary.lumo_energy_ev) {
+            summary.homo_lumo_gap_ev = Some(round4(le - he));
         }
         return;
     }
@@ -1683,5 +1785,89 @@ Localization index:
         assert!((r.transfer_matrix[1][0] - 0.01966).abs() < 1e-6);
         assert!((r.intrinsic_ct_pct.unwrap() - 3.718).abs() < 1e-6);
         assert!((r.intrinsic_le_pct.unwrap() - 96.282).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_full_118_element_periodic_table_and_uks_bond_order_guard() {
+        // P0-06: Heavy metals, lanthanides, actinides, superheavy Z=1..=118
+        for (z, sym) in [
+            (1u8, "H"), (26, "Fe"), (44, "Ru"), (46, "Pd"), (55, "Cs"),
+            (57, "La"), (63, "Eu"), (77, "Ir"), (78, "Pt"), (79, "Au"),
+            (82, "Pb"), (92, "U"), (118, "Og"),
+        ] {
+            assert_eq!(atomic_symbol(z), sym);
+            let atom = make_atom(1, sym, 0.0, 0.0, 0.0);
+            assert_eq!(atom.atomic_number, z);
+            assert_eq!(atom.symbol, sym);
+            assert!(atom.covalent_radius > 0.2);
+            assert!(atom.vdw_radius >= atom.covalent_radius);
+        }
+
+        // P0-02: Real Multiwfn UKS Menu 9 prints Alpha/Beta/Total lines followed by deprecated mixed table
+        let uks_bo = "\
+ Bond orders with absolute value >= 0.050000:
+    #     1:    1(C )    2(C ) Alpha:   0.512000 Beta:   0.488000 Total:   1.000000
+ Bond order from mixed alpha&beta density matrix:
+    #     1:    1(C )    2(C )  0.000200
+";
+        let parsed = parse_bond_orders(uks_bo);
+        assert_eq!(parsed.len(), 1);
+        assert!((parsed[0].bond_order - 1.000000).abs() < 1e-6);
+
+        // P2-01: Negative Mulliken orbital composition must not be dropped (sorted descending)
+        let neg_comp = " Atom     1(C ) :   -1.2500 %\n Atom     2(N ) :  101.2500 %\n";
+        let comps = parse_orbital_composition(neg_comp);
+        assert_eq!(comps.len(), 2);
+        assert!((comps[0].percentage - 101.25).abs() < 1e-6);
+        assert!((comps[1].percentage - (-1.25)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_round2_p0_molden_input_cif_sym_and_td_freq_split() {
+        // R2-P0-08: compound ORCA extension normalization
+        assert_eq!(canonical_qc_extension(Path::new("/tmp/orca.molden.input")), "molden");
+        assert_eq!(canonical_qc_extension(Path::new("/tmp/wave.BMWFN")), "bmwfn");
+
+        // R2-P0-09: combined TD+Freq log requesting IR must NOT return UV-Vis wavelengths (nm)
+        let td_freq = "\
+ Excitation energies and oscillator strengths:
+ Excited State   1:   Singlet-A      3.1000 eV  399.95 nm  f=0.4500  <S**2>=0.000
+ Frequencies --   1500.1234   1650.5678
+ IR Inten    --     12.3400     56.7800
+";
+        let ir = parse_spectrum_peaks(td_freq, "IR");
+        assert_eq!(ir.len(), 2);
+        assert!((ir[0].x_value - 1500.1234).abs() < 1e-3);
+        let uv = parse_spectrum_peaks(td_freq, "UV-Vis");
+        assert_eq!(uv.len(), 1);
+        assert!((uv[0].x_value - 399.95).abs() < 1e-2);
+        // P1: ECD without R(length)/R(velocity) must NOT spoof positive f
+        let ecd = parse_spectrum_peaks(td_freq, "ECD");
+        assert!(ecd.is_empty());
+
+        // R2-P0-10: non-P1 CIF expands symmetry operations
+        let cif = "\
+data_test
+_cell_length_a 5.0
+_cell_length_b 5.0
+_cell_length_c 5.0
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+loop_
+_symmetry_equiv_pos_as_xyz
+'x, y, z'
+'-x, -y, -z'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+C1 C 0.25 0.25 0.25
+";
+        let (atoms, summary, _) = parse_cif_stream(std::io::Cursor::new(cif.as_bytes()));
+        assert_eq!(atoms.len(), 2);
+        assert_eq!(summary.num_atoms, Some(2));
     }
 }
