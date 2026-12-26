@@ -135,6 +135,22 @@ impl MultiwfnEngine {
         false
     }
 
+    /// Cancel only active Multiwfn subprocesses owned by a specific batch `job_id`,
+    /// never disturbing foreground single-molecule analyses on the same file.
+    pub async fn cancel_tasks_for_owner(&self, owner_job_id: &str) -> usize {
+        let mut guard = self.active_runs.write().await;
+        let mut cancelled = 0usize;
+        for slot in guard.values_mut() {
+            if slot.owner_job_id.as_deref() == Some(owner_job_id) {
+                if let Some(tx) = slot.cancel_tx.take() {
+                    let _ = tx.send(());
+                    cancelled += 1;
+                }
+            }
+        }
+        cancelled
+    }
+
     pub async fn register_task_artifact(&self, task_id: &str, file_path: String) {
         let mut list = self.tasks.write().await;
         if let Some(t) = list.iter_mut().find(|x| x.id == task_id) {
@@ -1033,6 +1049,26 @@ impl MultiwfnEngine {
         timeout_secs: u64,
         settings_overrides: &MultiwfnSettingsOverrides,
     ) -> Result<CalculationResult, String> {
+        self.run_multiwfn_with_settings_and_owner(
+            input_file,
+            commands,
+            task_name,
+            timeout_secs,
+            settings_overrides,
+            None,
+        )
+        .await
+    }
+
+    pub async fn run_multiwfn_with_settings_and_owner(
+        &self,
+        input_file: &str,
+        commands: &[String],
+        task_name: &str,
+        timeout_secs: u64,
+        settings_overrides: &MultiwfnSettingsOverrides,
+        owner_job_id: Option<&str>,
+    ) -> Result<CalculationResult, String> {
         let clean_input = strip_matching_quotes(input_file);
         let clean_input = clean_input.strip_prefix(r"\\?\").unwrap_or(clean_input);
         let cfg = self.config.read().await.clone();
@@ -1170,6 +1206,7 @@ impl MultiwfnEngine {
                         started_instant: start,
                         cancel_tx: Some(cancel_tx),
                         run_dir: Some(run_dir.clone()),
+                        owner_job_id: owner_job_id.map(str::to_string),
                     },
                 );
             }

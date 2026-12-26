@@ -417,10 +417,10 @@ export const api = {
     return res;
   },
 
-  getCubeSlice: (cube_id: string, plane: string, index?: number) => {
+  getCubeSlice: (cube_id: string, plane: string, index?: number, signal?: AbortSignal) => {
     const q = new URLSearchParams({ plane });
     if (index !== undefined) q.set('index', String(index));
-    return reqJson<Slice2DData>(`/cube/${cube_id}/slice?${q.toString()}`);
+    return reqJson<Slice2DData>(`/cube/${cube_id}/slice?${q.toString()}`, { signal });
   },
 
   getCubeIsosurface: async (
@@ -669,11 +669,14 @@ export const api = {
     return res;
   },
 
-  calculateNto: (params: {
-    file_path: string;
-    excit_log_path: string;
-    state_index?: number;
-  }) =>
+  calculateNto: (
+    params: {
+      file_path: string;
+      excit_log_path: string;
+      state_index?: number;
+    },
+    signal?: AbortSignal
+  ) =>
     reqJson<{
       task_id: string;
       state_index: number;
@@ -688,15 +691,19 @@ export const api = {
     }>('/excited/nto', {
       method: 'POST',
       body: JSON.stringify(params),
+      signal,
     }),
 
-  calculateIfct: (params: {
-    file_path: string;
-    excit_log_path: string;
-    state_index?: number;
-    partition?: 'hirshfeld' | 'mulliken';
-    fragments: string[];
-  }) =>
+  calculateIfct: (
+    params: {
+      file_path: string;
+      excit_log_path: string;
+      state_index?: number;
+      partition?: 'hirshfeld' | 'mulliken';
+      fragments: string[];
+    },
+    signal?: AbortSignal
+  ) =>
     reqJson<{
       task_id: string;
       state_index: number;
@@ -721,6 +728,7 @@ export const api = {
     }>('/excited/ifct', {
       method: 'POST',
       body: JSON.stringify(params),
+      signal,
     }),
 
   parsePbcElectronic: (params: {
@@ -785,12 +793,15 @@ export const api = {
       signal,
     }),
 
-  calculateLine: (params: {
-    file_path: string;
-    func_id: string;
-    atom1: number;
-    atom2: number;
-  }) =>
+  calculateLine: (
+    params: {
+      file_path: string;
+      func_id: string;
+      atom1: number;
+      atom2: number;
+    },
+    signal?: AbortSignal
+  ) =>
     reqJson<{
       task_id: string;
       func_id: string;
@@ -802,6 +813,7 @@ export const api = {
     }>('/line', {
       method: 'POST',
       body: JSON.stringify(params),
+      signal,
     }),
 
   calculateFuzzy: (file_path: string, method = 'li_di', signal?: AbortSignal) =>

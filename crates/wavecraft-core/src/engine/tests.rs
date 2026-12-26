@@ -395,6 +395,7 @@ use uuid::Uuid;
                     started_instant: Instant::now(),
                     cancel_tx: Some(tx),
                     run_dir: None,
+                    owner_job_id: None,
                 },
             );
         }
@@ -416,4 +417,32 @@ use uuid::Uuid;
         assert!(is_internal_rundir_file("nouseout"));
         assert!(!is_internal_rundir_file("density.cub"));
         assert!(!is_internal_rundir_file("CPprop.txt"));
+
+        // Verify cancel_tasks_for_owner only cancels tasks owned by that batch job_id
+        let (tx_fg, mut rx_fg) = tokio::sync::oneshot::channel();
+        let (tx_b1, mut rx_b1) = tokio::sync::oneshot::channel();
+        {
+            let mut active = engine.active_runs.write().await;
+            let mk = |id: &str, tx, owner: Option<&str>| ActiveTaskSlot {
+                progress: ActiveTaskProgress {
+                    task_id: id.to_string(),
+                    name: id.to_string(),
+                    input_file: "same_mol.fchk".to_string(),
+                    started_at: "now".to_string(),
+                    elapsed_ms: 0,
+                    latest_line: "running".to_string(),
+                    progress_pct: None,
+                    low_mem_retry: false,
+                },
+                started_instant: Instant::now(),
+                cancel_tx: Some(tx),
+                run_dir: None,
+                owner_job_id: owner.map(str::to_string),
+            };
+            active.insert("fg_task".to_string(), mk("fg_task", tx_fg, None));
+            active.insert("batch_task".to_string(), mk("batch_task", tx_b1, Some("job_abc")));
+        }
+        assert_eq!(engine.cancel_tasks_for_owner("job_abc").await, 1);
+        assert!(rx_b1.try_recv().is_ok(), "batch task must be cancelled");
+        assert!(rx_fg.try_recv().is_err(), "foreground task on same file must NOT be cancelled");
     }

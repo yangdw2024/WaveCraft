@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { isAbortError, useAbortableRequest } from '../hooks/useAbortableRequest';
 import { autoSplitFragmentExpr } from '../utils/fragments';
 import type {
   AimBondPath,
@@ -150,6 +151,7 @@ export const AdvancedToolsWorkspace: React.FC<{
   const [reuseBanner, setReuseBanner] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { nextSignal, abort: abortPending } = useAbortableRequest();
 
   // Auto-ingest reused JSON artifact loaded from Export Hub (zero recomputation!)
   useEffect(() => {
@@ -222,7 +224,7 @@ export const AdvancedToolsWorkspace: React.FC<{
   };
 
   const runFragmentDipole = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
     const fragments = fragExpr
       .split(/[;；\n]/)
       .map((s) => s.trim())
@@ -231,52 +233,64 @@ export const AdvancedToolsWorkspace: React.FC<{
       setError('请先填写片段原子范围（用分号分隔多个片段，例如: 1-12; 13-25）');
       return;
     }
+    const signal = nextSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.calculateFragmentMultipole({
-        file_path: inspection.file_path,
-        fragments,
-        partition: fragPartition,
-        origin_mode: fragOriginMode,
-      });
+      const res = await api.calculateFragmentMultipole(
+        {
+          file_path: inspection.file_path,
+          fragments,
+          partition: fragPartition,
+          origin_mode: fragOriginMode,
+        },
+        signal
+      );
+      if (signal.aborted) return;
       setFragDipoleRes(res);
       setShow3dDipole(true);
       setStdout(res.stdout);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError(getErrorMessage(e) || '片段偶极矩计算失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
   const runPlanarity = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
+    const signal = nextSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.calculatePlanarity(inspection.file_path, heavyOnly);
+      const res = await api.calculatePlanarity(inspection.file_path, heavyOnly, signal);
+      if (signal.aborted) return;
       setPlanarityRes(res.planarity);
       setStdout(res.stdout);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError(getErrorMessage(e) || 'MPP/SDP 平面性分析失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
   const runEspSurface = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
+    const signal = nextSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.calculateEspSurface(inspection.file_path, espSpacing);
+      const res = await api.calculateEspSurface(inspection.file_path, espSpacing, signal);
+      if (signal.aborted) return;
       setEspRes(res.esp);
       setStdout(res.stdout);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError(getErrorMessage(e) || 'ESP 分子表面分析失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
@@ -321,17 +335,20 @@ export const AdvancedToolsWorkspace: React.FC<{
   );
 
   const runFuzzy = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
+    const signal = nextSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.calculateFuzzy(inspection.file_path, 'li_di');
+      const res = await api.calculateFuzzy(inspection.file_path, 'li_di', signal);
+      if (signal.aborted) return;
       setFuzzyRes(res.fuzzy);
       setStdout(res.stdout);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError(getErrorMessage(e) || 'Fuzzy 原子空间分析失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
@@ -339,6 +356,8 @@ export const AdvancedToolsWorkspace: React.FC<{
   useEffect(() => {
     const cur = inspection?.file_path || null;
     if (prevMolPathRef.current && prevMolPathRef.current !== cur) {
+      abortPending();
+      setBusy(false);
       setCps([]);
       setBondPaths([]);
       setAromRes(null);
@@ -431,14 +450,16 @@ export const AdvancedToolsWorkspace: React.FC<{
   }, [show3dCdft, cdftEntries, cdftMetric, showCdftLabels]);
 
   const runCdftAndMultipole = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
+    const signal = nextSignal();
     setBusy(true);
     setError(null);
     try {
       const [cRes, mRes] = await Promise.all([
-        api.calculateCdft(inspection.file_path, 'ow_fukui'),
-        api.calculateMultipole(inspection.file_path),
+        api.calculateCdft(inspection.file_path, 'ow_fukui', signal),
+        api.calculateMultipole(inspection.file_path, signal),
       ]);
+      if (signal.aborted) return;
       setCdftEntries(cRes.entries);
       if (cRes.entries.length > 0) {
         setShow3dCdft(true);
@@ -447,43 +468,50 @@ export const AdvancedToolsWorkspace: React.FC<{
       setMultipoleRes(mRes.multipole);
       setStdout(cRes.stdout + '\n\n' + mRes.stdout);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError(getErrorMessage(e) || 'CDFT / 电多极矩分析失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
   const runAim = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
+    const signal = nextSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.calculateAim(inspection.file_path);
+      const res = await api.calculateAim(inspection.file_path, signal);
+      if (signal.aborted) return;
       setCps(res.critical_points);
       setBondPaths(res.bond_paths || []);
       setShowAimPaths(true);
       setStdout(res.stdout);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError(getErrorMessage(e) || 'AIM 拓扑分析失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
   const runAromaticity = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
     if (!ringAtoms.trim()) {
       setError('请先填写环原子序号（例如苯环输入 1,2,3,4,5,6；Shannon 指数请填写环上 BCP 临界点序号）');
       return;
     }
+    const signal = nextSignal();
     setBusy(true);
     setError(null);
     try {
       const res = await api.calculateAromaticity(
         inspection.file_path,
         aromMethod,
-        ringAtoms.trim()
+        ringAtoms.trim(),
+        signal
       );
+      if (signal.aborted) return;
       setAromRes(res.aromaticity);
       setStdout(res.stdout);
       // Add 3D shaded ring overlay for atom-based indices
@@ -524,9 +552,10 @@ export const AdvancedToolsWorkspace: React.FC<{
         }
       }
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError(getErrorMessage(e) || '芳香性计算失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 

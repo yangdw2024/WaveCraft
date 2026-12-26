@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FolderOpen, Loader2, Sparkles, Copy, Check, Download } from 'lucide-react';
 import { api } from '../api/client';
+import { isAbortError, useAbortableRequest } from '../hooks/useAbortableRequest';
 import { autoSplitFragmentExpr } from '../utils/fragments';
 import { getErrorMessage } from '../utils/error';
 import type { DualIsosurfaceResult, MoleculeInspection } from '../types/quantum';
@@ -51,10 +52,13 @@ export const ExcitedStatePanel: React.FC<{ inspection: MoleculeInspection | null
   } | null>(null);
   const ifctSvgRef = useRef<SVGSVGElement | null>(null);
   const prevMolPathRef = useRef<string | null>(null);
+  const { nextSignal, abort: abortPending } = useAbortableRequest();
 
   useEffect(() => {
     const cur = inspection?.file_path || null;
     if (prevMolPathRef.current && prevMolPathRef.current !== cur) {
+      abortPending();
+      setBusy(null);
       setExcitLogPath('');
       setStateIndex(1);
       setError(null);
@@ -66,10 +70,10 @@ export const ExcitedStatePanel: React.FC<{ inspection: MoleculeInspection | null
       setIfctFragExpr('');
     }
     prevMolPathRef.current = cur;
-  }, [inspection?.file_path]);
+  }, [inspection?.file_path, abortPending]);
 
   const runIfct = async () => {
-    if (!inspection || !excitLogPath.trim()) {
+    if (!inspection?.file_path || !excitLogPath.trim()) {
       setError('请先载入基态波函数 (.fch/.fchk) 并选择对应的 TD-DFT 输出文件 (.out/.log)');
       return;
     }
@@ -81,21 +85,27 @@ export const ExcitedStatePanel: React.FC<{ inspection: MoleculeInspection | null
       setError('IFCT 至少需要 2 个片段（用分号分隔，如 1-10; 11-26）');
       return;
     }
+    const signal = nextSignal();
     setBusy('ifct');
     setError(null);
     try {
-      const res = await api.calculateIfct({
-        file_path: inspection.file_path,
-        excit_log_path: excitLogPath.trim(),
-        state_index: stateIndex,
-        partition: ifctPart,
-        fragments: frags,
-      });
+      const res = await api.calculateIfct(
+        {
+          file_path: inspection.file_path,
+          excit_log_path: excitLogPath.trim(),
+          state_index: stateIndex,
+          partition: ifctPart,
+          fragments: frags,
+        },
+        signal
+      );
+      if (signal.aborted) return;
       setIfctRes(res.ifct);
     } catch (e) {
+      if (signal.aborted || isAbortError(e)) return;
       setError(getErrorMessage(e) || 'IFCT 片段间电荷转移分析失败');
     } finally {
-      setBusy(null);
+      if (!signal.aborted) setBusy(null);
     }
   };
 
@@ -111,48 +121,60 @@ export const ExcitedStatePanel: React.FC<{ inspection: MoleculeInspection | null
   };
 
   const runHoleElectron = async () => {
-    if (!inspection || !excitLogPath.trim()) {
+    if (!inspection?.file_path || !excitLogPath.trim()) {
       setError('请先载入基态波函数 (.fch/.fchk) 并选择对应的 TD-DFT 输出文件 (.out/.log)');
       return;
     }
+    const signal = nextSignal();
     setBusy('he');
     setError(null);
     try {
-      const res = await api.calculateElectronHole({
-        file_path: inspection.file_path,
-        excit_log_path: excitLogPath.trim(),
-        state_index: stateIndex,
-        grid_quality: gridQuality,
-        isovalue,
-      });
+      const res = await api.calculateElectronHole(
+        {
+          file_path: inspection.file_path,
+          excit_log_path: excitLogPath.trim(),
+          state_index: stateIndex,
+          grid_quality: gridQuality,
+          isovalue,
+        },
+        signal
+      );
+      if (signal.aborted) return;
       setMetrics(res.metrics);
       setIso(res.isosurface || null);
     } catch (e) {
+      if (signal.aborted || isAbortError(e)) return;
       setError(getErrorMessage(e) || '电子-空穴分析失败');
     } finally {
-      setBusy(null);
+      if (!signal.aborted) setBusy(null);
     }
   };
 
   const runNto = async () => {
-    if (!inspection || !excitLogPath.trim()) {
+    if (!inspection?.file_path || !excitLogPath.trim()) {
       setError('请先载入基态波函数 (.fch/.fchk) 并选择对应的 TD-DFT 输出文件 (.out/.log)');
       return;
     }
+    const signal = nextSignal();
     setBusy('nto');
     setError(null);
     try {
-      const res = await api.calculateNto({
-        file_path: inspection.file_path,
-        excit_log_path: excitLogPath.trim(),
-        state_index: stateIndex,
-      });
+      const res = await api.calculateNto(
+        {
+          file_path: inspection.file_path,
+          excit_log_path: excitLogPath.trim(),
+          state_index: stateIndex,
+        },
+        signal
+      );
+      if (signal.aborted) return;
       setNto(res.nto);
       setNtoFchPath(res.nto_fch_path || null);
     } catch (e) {
+      if (signal.aborted || isAbortError(e)) return;
       setError(getErrorMessage(e) || 'NTO 分析失败');
     } finally {
-      setBusy(null);
+      if (!signal.aborted) setBusy(null);
     }
   };
 

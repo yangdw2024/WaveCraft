@@ -345,12 +345,13 @@ pub(crate) async fn batch_job_create_handler(
                         let m_cmds = CommandGenerator::multipole_commands();
                         match st
                             .engine
-                            .run_multiwfn_with_settings(
+                            .run_multiwfn_with_settings_and_owner(
                                 &run_path,
                                 &m_cmds,
                                 &format!("批量偶极矩 {name}"),
                                 job_timeout_secs,
                                 &worker_overrides,
+                                Some(&jid),
                             )
                             .await
                         {
@@ -363,12 +364,13 @@ pub(crate) async fn batch_job_create_handler(
                         let p_cmds = CommandGenerator::mpp_planarity_commands(true);
                         match st
                             .engine
-                            .run_multiwfn_with_settings(
+                            .run_multiwfn_with_settings_and_owner(
                                 &run_path,
                                 &p_cmds,
                                 &format!("批量平面性 {name}"),
                                 job_timeout_secs,
                                 &worker_overrides,
+                                Some(&jid),
                             )
                             .await
                         {
@@ -385,12 +387,13 @@ pub(crate) async fn batch_job_create_handler(
                         let e_cmds = CommandGenerator::esp_surface_commands(esp_spacing);
                         match st
                             .engine
-                            .run_multiwfn_with_settings(
+                            .run_multiwfn_with_settings_and_owner(
                                 &run_path,
                                 &e_cmds,
                                 &format!("批量ESP {name}"),
                                 job_timeout_secs,
                                 &worker_overrides,
+                                Some(&jid),
                             )
                             .await
                         {
@@ -406,12 +409,13 @@ pub(crate) async fn batch_job_create_handler(
                             if !cflag.load(Ordering::Relaxed) {
                                 match st
                                     .engine
-                                    .run_multiwfn_with_settings(
+                                    .run_multiwfn_with_settings_and_owner(
                                         &run_path,
                                         cmds,
                                         &format!("批量自定义 {name}"),
                                         job_timeout_secs,
                                         &worker_overrides,
+                                        Some(&jid),
                                     )
                                     .await
                                 {
@@ -614,7 +618,7 @@ pub(crate) async fn batch_job_cancel_handler(
     State(state): State<AppState>,
     AxumPath(job_id): AxumPath<String>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
-    let (status_val, job_files) = {
+    let status_val = {
         let mut jobs = state.batch_jobs.write().await;
         let Some(job) = jobs.get_mut(&job_id) else {
             return Err(err_resp(StatusCode::NOT_FOUND, "未找到对应的批量队列任务"));
@@ -623,17 +627,10 @@ pub(crate) async fn batch_job_cancel_handler(
         if job.status == "running" {
             job.status = "cancelling".into();
         }
-        let files: std::collections::HashSet<String> =
-            job.rows.iter().map(|r| r.file_path.clone()).collect();
-        (job.status.clone(), files)
+        job.status.clone()
     };
-    // Actively terminate any in-flight Multiwfn subprocesses spawned for this batch job
-    let active = state.engine.list_active_tasks().await;
-    for t in active {
-        if job_files.contains(&t.input_file) {
-            let _ = state.engine.cancel_active_task(&t.task_id).await;
-        }
-    }
+    // Actively terminate only in-flight Multiwfn subprocesses owned by this batch job_id
+    let _ = state.engine.cancel_tasks_for_owner(&job_id).await;
     persist_batch_jobs_to_disk(&state).await;
     Ok(Json(serde_json::json!({
         "job_id": job_id,

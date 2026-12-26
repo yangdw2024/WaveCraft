@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FolderOpen, GitMerge, Loader2, Play, Sparkles, Download } from 'lucide-react';
 import { api } from '../api/client';
+import { isAbortError, useAbortableRequest } from '../hooks/useAbortableRequest';
 import type { MoleculeInspection, TransferIntegralPair, TransferIntegralResult } from '../types/quantum';
 import { autoSplitFragmentExpr } from '../utils/fragments';
 import { getErrorMessage } from '../utils/error';
@@ -128,6 +129,7 @@ export const ElectronicCouplingPanel: React.FC<{
   const [spinView, setSpinView] = useState<'alpha' | 'beta'>('alpha');
   const [durationMs, setDurationMs] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const { nextSignal, abort: abortPending } = useAbortableRequest();
 
   const hasBetaSpin = Boolean(result?.beta_hole || result?.beta_electron || result?.beta_matrix);
   const activeHole = spinView === 'beta' && hasBetaSpin ? result?.beta_hole : result?.hole;
@@ -135,6 +137,8 @@ export const ElectronicCouplingPanel: React.FC<{
   const activeMatrix = spinView === 'beta' && hasBetaSpin ? result?.beta_matrix : result?.matrix;
 
   useEffect(() => {
+    abortPending();
+    setLoading(false);
     setResult(null);
     setError(null);
     setDurationMs(null);
@@ -178,26 +182,32 @@ export const ElectronicCouplingPanel: React.FC<{
   };
 
   const handleRun = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
+    const signal = nextSignal();
     setLoading(true);
     setError(null);
     try {
-      const res = await api.calculateTransferIntegral({
-        file_path: inspection.file_path,
-        method,
-        frag1: frag1.trim(),
-        frag2: frag2.trim(),
-        frag1_file: method === 'DIPRO' ? frag1File.trim() : undefined,
-        frag2_file: method === 'DIPRO' ? frag2File.trim() : undefined,
-        frontier_span: frontierSpan,
-      });
+      const res = await api.calculateTransferIntegral(
+        {
+          file_path: inspection.file_path,
+          method,
+          frag1: frag1.trim(),
+          frag2: frag2.trim(),
+          frag1_file: method === 'DIPRO' ? frag1File.trim() : undefined,
+          frag2_file: method === 'DIPRO' ? frag2File.trim() : undefined,
+          frontier_span: frontierSpan,
+        },
+        signal
+      );
+      if (signal.aborted) return;
       setResult(res.coupling);
       setDurationMs(res.duration_ms);
       onStdout?.(res.stdout);
     } catch (e) {
+      if (signal.aborted || isAbortError(e)) return;
       setError(getErrorMessage(e));
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   };
 

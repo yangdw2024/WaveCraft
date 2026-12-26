@@ -353,6 +353,7 @@ pub struct ActiveTaskSlot {
     pub started_instant: Instant,
     pub cancel_tx: Option<tokio::sync::oneshot::Sender<()>>,
     pub run_dir: Option<PathBuf>,
+    pub owner_job_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

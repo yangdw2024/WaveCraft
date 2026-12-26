@@ -385,16 +385,16 @@ pub fn parse_spectrum_peaks(text: &str, spec_type: &str) -> Vec<SpectrumPeak> {
         || st_upper.contains("VCD")
         || st_upper.contains("ROA")
     {
-        // Parse fixed-width 3-column Gaussian frequency property lines without shifting indices
-        // when Fortran overflows a column as "************".
+        // Parse 3-column Gaussian frequency property lines without shifting indices
+        // when Fortran overflows a column as "************" or glues adjacent negative floats
+        // like "-123.4567-234.5678".
+        let g3_re = cached_re!(r"\*+|[-+]?\d+(?:\.\d+)?(?:[EeDd][-+]?\d+)?");
         let parse_g_3col = |rest: &str, out: &mut Vec<Option<f64>>| {
-            // Gaussian formats 3 values in columns of ~23 chars (10-12 chars wide) separated by spaces,
-            // e.g. "    123.4567               ************               456.7890"
-            let toks: Vec<&str> = rest.split_whitespace().collect();
-            for tok in toks {
-                if tok.contains('*') {
+            for m in g3_re.find_iter(rest) {
+                let tok = m.as_str();
+                if tok.starts_with('*') {
                     out.push(None);
-                } else if let Ok(v) = tok.parse::<f64>() {
+                } else if let Ok(v) = tok.replace(['D', 'd'], "e").parse::<f64>() {
                     out.push(if v.is_finite() { Some(v) } else { None });
                 } else {
                     out.push(None);

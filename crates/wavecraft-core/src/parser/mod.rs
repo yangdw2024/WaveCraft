@@ -1869,5 +1869,17 @@ C1 C 0.25 0.25 0.25
         let (atoms, summary, _) = parse_cif_stream(std::io::Cursor::new(cif.as_bytes()));
         assert_eq!(atoms.len(), 2);
         assert_eq!(summary.num_atoms, Some(2));
+
+        // Glued negative Gaussian frequency values (e.g. "-123.4567-234.5678")
+        let glued = "\
+ Harmonic frequencies (cm**-1)
+ Frequencies --   -123.4567-234.5678   1500.0000
+ IR Inten    --     10.0000     20.0000     30.0000
+";
+        let g_ir = parse_spectrum_peaks(glued, "IR");
+        assert_eq!(g_ir.len(), 3);
+        assert!((g_ir[0].x_value - (-123.4567)).abs() < 1e-4);
+        assert!((g_ir[1].x_value - (-234.5678)).abs() < 1e-4);
+        assert!((g_ir[2].x_value - 1500.0).abs() < 1e-4);
     }
 }

@@ -1,4 +1,5 @@
 import { useIsosurfaceRequest } from '../hooks/useIsosurfaceRequest';
+import { isAbortError, useAbortableRequest } from '../hooks/useAbortableRequest';
 import { recolorMeshFromScalars, type ColorMode, type ColorStops } from '../utils/isosurfaceColoring';
 import React, { useState } from 'react';
 import { BarChart3, Box, Loader2, Play, Sliders, TrendingUp } from 'lucide-react';
@@ -61,6 +62,9 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
     setIsosurface(surface);
     setEspSurfaceRangeAu(surface.surface_value_range ?? null);
   }, setError);
+  const { nextSignal: nextMainSignal } = useAbortableRequest();
+  const { nextSignal: nextLineSignal } = useAbortableRequest();
+  const { nextSignal: nextSliceSignal } = useAbortableRequest();
 
   const mappedSurface = React.useMemo(() => {
     if (!colorCubeId || !isosurface?.positive.scalars) return isosurface;
@@ -75,37 +79,48 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
   const hasWavefunction = !inspection || inspection.capabilities?.has_wavefunction !== false;
 
   const handleComputeLine = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
+    const signal = nextLineSignal();
     setLineBusy(true);
     setError(null);
     try {
-      const res = await api.calculateLine({
-        file_path: inspection.file_path,
-        func_id: funcId,
-        atom1,
-        atom2,
-      });
+      const res = await api.calculateLine(
+        {
+          file_path: inspection.file_path,
+          func_id: funcId,
+          atom1,
+          atom2,
+        },
+        signal
+      );
+      if (signal.aborted) return;
       setLinePoints(res.points);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError((e instanceof Error ? e.message : String(e)) || '1D 线性质计算失败');
     } finally {
-      setLineBusy(false);
+      if (!signal.aborted) setLineBusy(false);
     }
   };
 
   const handleCompute = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
     isoRequest.cancel();
+    const signal = nextMainSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.computeRealspace({
-        file_path: inspection.file_path,
-        func_id: funcId,
-        grid_quality: gridQuality,
-        isovalue,
-        plane,
-      });
+      const res = await api.computeRealspace(
+        {
+          file_path: inspection.file_path,
+          func_id: funcId,
+          grid_quality: gridQuality,
+          isovalue,
+          plane,
+        },
+        signal
+      );
+      if (signal.aborted) return;
       setCubeId(res.cube_id);
       setColorCubeId(null);
       setEspSurfaceRangeAu(null);
@@ -117,9 +132,10 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
         setColormap('coolwarm');
       }
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError((e instanceof Error ? e.message : String(e)) || '实空间计算失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
@@ -134,17 +150,22 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
   };
 
   const handleComputeEspSurface = async () => {
-    if (!inspection) return;
+    if (!inspection?.file_path) return;
     isoRequest.cancel();
+    const signal = nextMainSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.computeEspMappedSurface({
-        file_path: inspection.file_path,
-        grid_quality: gridQuality,
-        isovalue: 0.001,
-        auto_range: true,
-      });
+      const res = await api.computeEspMappedSurface(
+        {
+          file_path: inspection.file_path,
+          grid_quality: gridQuality,
+          isovalue: 0.001,
+          auto_range: true,
+        },
+        signal
+      );
+      if (signal.aborted) return;
       setCubeId(res.cube_id);
       setColorCubeId(res.color_cube_id);
       setIsovalue(0.001);
@@ -159,9 +180,10 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
       const applied = res.color_range_au ?? res.isosurface?.color_range ?? [-0.042, 0.028];
       syncEspInputs(applied[0], applied[1], espUnit);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError((e instanceof Error ? e.message : String(e)) || 'ESP 映射表面计算失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
@@ -214,8 +236,10 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
     // unless the shell-optimized ESP cube is in use (its slices are zero
     // outside the shell), in which case use the density cube.
     const sliceCubeId = colorCubeId && !espShellOptimized ? colorCubeId : cubeId;
+    const signal = nextSliceSignal();
     try {
-      const next = await api.getCubeSlice(sliceCubeId, newPlane, newIndex);
+      const next = await api.getCubeSlice(sliceCubeId, newPlane, newIndex, signal);
+      if (signal.aborted) return;
       setSlice(next);
     } catch {
       // ignore
@@ -223,17 +247,22 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
   };
 
   const handleRecomputeFullEsp = async (targetIso: number) => {
-    if (!inspection || busy) return;
+    if (!inspection?.file_path || busy) return;
     isoRequest.cancel();
+    const signal = nextMainSignal();
     setBusy(true);
     setError(null);
     try {
-      const res = await api.computeEspMappedSurface({
-        file_path: inspection.file_path,
-        grid_quality: gridQuality,
-        isovalue: targetIso,
-        auto_range: true,
-      });
+      const res = await api.computeEspMappedSurface(
+        {
+          file_path: inspection.file_path,
+          grid_quality: gridQuality,
+          isovalue: targetIso,
+          auto_range: true,
+        },
+        signal
+      );
+      if (signal.aborted) return;
       setCubeId(res.cube_id);
       setColorCubeId(res.color_cube_id);
       setSlice(res.slice_2d);
@@ -245,9 +274,10 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
       const applied = res.color_range_au ?? res.isosurface?.color_range ?? [-0.042, 0.028];
       syncEspInputs(applied[0], applied[1], espUnit);
     } catch (e: unknown) {
+      if (signal.aborted || isAbortError(e)) return;
       setError((e instanceof Error ? e.message : String(e)) || '全网格 ESP 重算失败');
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
 
