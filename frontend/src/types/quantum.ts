@@ -271,6 +271,8 @@ export interface IsosurfaceMesh {
   positions: number[] | Float32Array;
   normals: number[] | Float32Array;
   colors?: number[] | Float32Array;
+  /** Pre-computed linear-RGB Float32Array built off-main-thread by isosurfaceWorker */
+  linear_colors?: Float32Array;
   scalars?: number[] | Float32Array;
   indices: number[] | Uint32Array;
   vertex_count: number;

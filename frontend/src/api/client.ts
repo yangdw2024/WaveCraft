@@ -1,4 +1,4 @@
-import { decodeDualIsosurfaceBinary } from '../utils/isosurfaceBinary';
+import { decodeDualIsosurfaceOffMainThread } from '../utils/isosurfaceWorkerClient';
 import type {
   AromaticityResult,
   BondOrderEntry,
@@ -465,10 +465,11 @@ export const api = {
     const path = `/cube/${cube_id}/isosurface`;
     const res = await sessionFetch(`${path}/binary?${q}`, { signal });
     if (res.ok && res.headers.get('content-type')?.includes('application/octet-stream')) {
-      return decodeDualIsosurfaceBinary(await res.arrayBuffer());
+      return decodeDualIsosurfaceOffMainThread(await res.arrayBuffer(), signal);
     }
     if (res.ok || res.status === 404 || res.status === 405) {
-      return reqJson<DualIsosurfaceResult>(`${path}?${q}`, { signal });
+      const jsonSurface = await reqJson<DualIsosurfaceResult>(`${path}?${q}`, { signal });
+      return decodeDualIsosurfaceOffMainThread(jsonSurface, signal);
     }
     const error = await res.json().catch(() => null);
     throw new Error(error?.error || `请求失败 (${res.status})`);

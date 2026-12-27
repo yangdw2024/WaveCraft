@@ -1,0 +1,170 @@
+import { api } from '../../api/client';
+import type { MoleculeInspection, RemoteServerProfile } from '../../types/quantum';
+import type { QuickCmd, SchedulerKind } from '../../utils/remoteHelpers';
+
+export interface HpcClusterProfileItem {
+  id: string;
+  name: string;
+  transport: string;
+  scheduler: string;
+  ssh_host: string;
+  portal_url: string;
+  allowed_workdir: string;
+  default_partition: string;
+  exclude_nodes: string;
+  max_cpus_safe: number | null;
+  max_mem_gb_safe: number | null;
+  scratch_mode: string;
+  scratch_root: string;
+  remote_multiwfn_path?: string;
+}
+
+export function buildSchedulerQuickCommands(detectedScheduler: SchedulerKind): QuickCmd[] {
+  const common: QuickCmd[] = [
+    { label: 'pwd (当前目录)', cmd: 'pwd' },
+    { label: 'ls -lh (文件)', cmd: 'ls -lh' },
+    { label: 'df -h (磁盘)', cmd: 'df -h' },
+    { label: 'nvidia-smi (显卡)', cmd: 'nvidia-smi' },
+  ];
+  if (detectedScheduler === 'slurm') {
+    return [
+      { label: 'squeue (我的作业)', cmd: 'squeue -u $USER' },
+      { label: 'sinfo (节点概览)', cmd: 'sinfo' },
+      { label: 'sinfo -N (节点明细)', cmd: 'sinfo -N -o "%N %t %C %m"' },
+      { label: 'sacct (历史作业)', cmd: 'sacct -u $USER --format=JobID,JobName,State,Elapsed -n | tail -n 20' },
+      ...common,
+    ];
+  }
+  if (detectedScheduler === 'sge') {
+    return [
+      { label: 'qa (SGE 队列)', cmd: 'qa' },
+      { label: 'pestat (SGE 节点)', cmd: 'pestat' },
+      { label: 'qstat (我的作业)', cmd: 'qstat' },
+      { label: 'qhost (主机状态)', cmd: 'qhost' },
+      ...common,
+    ];
+  }
+  if (detectedScheduler === 'pbs') {
+    return [
+      { label: 'qstat (我的作业)', cmd: 'qstat -u $USER' },
+      { label: 'qstat -Q (队列)', cmd: 'qstat -Q' },
+      { label: 'pbsnodes (节点)', cmd: 'pbsnodes -a | head -n 40' },
+      ...common,
+    ];
+  }
+  return common;
+}
+
+export async function discoverRemoteAndHpcProfiles(): Promise<{
+  mergedServers: RemoteServerProfile[];
+  profiles: HpcClusterProfileItem[];
+  defaultHpcId: string;
+}> {
+  const [cfgRes, hpcRes] = await Promise.all([
+    api.getRemoteConfig().catch(() => ({ servers: [] as RemoteServerProfile[] })),
+    api.getHpcProfiles().catch(() => null),
+  ]);
+  const mergedServers: RemoteServerProfile[] = [];
+  const seenIds = new Set<string>();
+
+  for (const s of cfgRes?.servers || []) {
+    if (s?.id && !seenIds.has(s.id)) {
+      seenIds.add(s.id);
+      mergedServers.push(s);
+    }
+  }
+
+  let profiles: HpcClusterProfileItem[] = [];
+  let defaultHpcId = '';
+  if (hpcRes?.ok && Array.isArray(hpcRes.profiles)) {
+    profiles = hpcRes.profiles;
+    if (profiles.length > 0) {
+      const firstSsh = profiles.find((p) => p.transport === 'ssh');
+      defaultHpcId = (firstSsh || profiles[0]).id;
+    }
+    for (const p of hpcRes.profiles) {
+      if (p.transport === 'ssh' && p.ssh_host && !seenIds.has(p.id)) {
+        seenIds.add(p.id);
+        mergedServers.push({
+          id: p.id,
+          name: p.name,
+          host: p.ssh_host,
+          port: 22,
+          username: p.username || '',
+          password: '',
+          key_path: '',
+          remote_work_dir: p.allowed_workdir || '~',
+          remote_multiwfn_path: p.remote_multiwfn_path || '',
+          is_wsl: false,
+        });
+      }
+    }
+  }
+
+  const rawDistros = (hpcRes as { wsl_distros?: unknown })?.wsl_distros;
+  const detectedDistros: string[] = Array.isArray(rawDistros)
+    ? rawDistros.filter((d): d is string => typeof d === 'string')
+    : [];
+  for (const distro of detectedDistros) {
+    const wslId = `wsl-${distro.toLowerCase()}`;
+    if (!seenIds.has(wslId)) {
+      seenIds.add(wslId);
+      mergedServers.push({
+        id: wslId,
+        name: `本地 WSL2 ${distro}`,
+        host: 'wsl',
+        port: 0,
+        username: '',
+        password: '',
+        key_path: '',
+        remote_work_dir: '~',
+        remote_multiwfn_path: '',
+        is_wsl: true,
+        distro,
+      });
+    }
+  }
+
+  return { mergedServers, profiles, defaultHpcId };
+}
+
+export function buildGaussianGjfInput(params: {
+  inspection: MoleculeInspection;
+  jobInputFile: string;
+  gjfCharge: string;
+  gjfMultiplicity: string;
+  gjfRoute: string;
+  jobCpus: number;
+  jobMemGb: number;
+}): { gjf: string; filename: string; notice: string } {
+  const { inspection, jobInputFile, gjfCharge, gjfMultiplicity, gjfRoute, jobCpus, jobMemGb } = params;
+  const currentStem = (jobInputFile || inspection.file_name).replace(/\.[^.]+$/, '') || 'job';
+  const stem = jobInputFile.toLowerCase().endsWith('.gjf')
+    ? currentStem
+    : inspection.file_name.replace(/\.[^.]+$/, '');
+  const charge = Number.isFinite(parseInt(gjfCharge, 10)) ? parseInt(gjfCharge, 10) : 0;
+  const multRaw = parseInt(gjfMultiplicity, 10);
+  const mult = Number.isFinite(multRaw) && multRaw >= 1 ? multRaw : 1;
+  const route = gjfRoute.trim() || '#p B3LYP/6-31G(d) opt freq';
+  const atoms = inspection.atoms || [];
+  const lines = [
+    `%chk=${stem}.chk`,
+    `%nprocshared=${jobCpus}`,
+    `%mem=${jobMemGb}GB`,
+    route,
+    '',
+    `Generated by WaveCraft from ${inspection.file_name}`,
+    '',
+    `${charge} ${mult}`,
+    ...atoms.map(
+      (a) => `${a.symbol.padEnd(2)} ${a.x.toFixed(6)} ${a.y.toFixed(6)} ${a.z.toFixed(6)}`,
+    ),
+    '',
+    '',
+  ];
+  return {
+    gjf: lines.join('\n'),
+    filename: `${stem}.gjf`,
+    notice: `已由当前分子（${atoms.length} 原子）生成 ${stem}.gjf，可点击「上传输入文件到远程」`,
+  };
+}

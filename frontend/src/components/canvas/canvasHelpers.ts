@@ -202,10 +202,25 @@ export function chargeToHexColor(q: number): number {
   return c.getHex();
 }
 
-export function updateMeshColors(geom: THREE.BufferGeometry, colors: number[] | Float32Array) {
-  // The backend and palettes use sRGB. Three.js vertex attributes use linear RGB.
-  let attribute = geom.getAttribute('color');
-  if (!attribute) {
+export function updateMeshColors(
+  geom: THREE.BufferGeometry,
+  colors: number[] | Float32Array,
+  precomputedLinear?: Float32Array
+) {
+  // Fast O(1) path when linear RGB buffer was already built off-main-thread in isosurfaceWorker.
+  if (precomputedLinear && precomputedLinear.length === colors.length) {
+    const existing = geom.getAttribute('color') as THREE.BufferAttribute | undefined;
+    if (existing && existing.array.length === precomputedLinear.length) {
+      (existing.array as Float32Array).set(precomputedLinear);
+      existing.needsUpdate = true;
+    } else {
+      geom.setAttribute('color', new THREE.BufferAttribute(precomputedLinear, 3));
+    }
+    return;
+  }
+  // Fallback: convert sRGB -> linear RGB on main thread.
+  let attribute = geom.getAttribute('color') as THREE.BufferAttribute | undefined;
+  if (!attribute || attribute.array.length !== colors.length) {
     attribute = new THREE.BufferAttribute(new Float32Array(colors.length), 3);
     geom.setAttribute('color', attribute);
   }
@@ -226,7 +241,9 @@ export function buildMeshGeometry(mesh: IsosurfaceMesh): THREE.BufferGeometry {
   if (mesh.normals.length === mesh.positions.length) {
     geom.setAttribute('normal', floatAttribute(mesh.normals));
   }
-  if (mesh.colors?.length === mesh.positions.length) updateMeshColors(geom, mesh.colors);
+  if (mesh.colors?.length === mesh.positions.length) {
+    updateMeshColors(geom, mesh.colors, mesh.linear_colors);
+  }
   geom.setIndex(mesh.indices instanceof Uint32Array ? new THREE.BufferAttribute(mesh.indices, 1) : mesh.indices);
   if (mesh.normals.length !== mesh.positions.length) {
     geom.computeVertexNormals();

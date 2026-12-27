@@ -1,6 +1,8 @@
 import { useIsosurfaceRequest } from '../hooks/useIsosurfaceRequest';
 import { isAbortError, useAbortableRequest } from '../hooks/useAbortableRequest';
 import { recolorMeshFromScalars, type ColorMode, type ColorStops } from '../utils/isosurfaceColoring';
+import { srgbToLinearFloat32 } from '../utils/isosurfaceMeshPrep';
+import { recolorMeshScalarsOffMainThread } from '../utils/isosurfaceWorkerClient';
 import React, { useState } from 'react';
 import { BarChart3, Box, Loader2, Play, Sliders, TrendingUp } from 'lucide-react';
 import { api } from '../api/client';
@@ -67,14 +69,81 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
   const { nextSignal: nextLineSignal } = useAbortableRequest();
   const { nextSignal: nextSliceSignal } = useAbortableRequest();
 
+  const [workerRecolored, setWorkerRecolored] = React.useState<{
+    key: string;
+    colors: Float32Array;
+    linear_colors: Float32Array;
+  } | null>(null);
+
+  const recolorKey = React.useMemo(() => {
+    if (!colorCubeId || !isosurface?.positive.scalars) return '';
+    return `${isosurface.isovalue}|${isosurface.positive.vertex_count}|${mode}|${espMinAu}|${espMaxAu}|${stops.join(',')}`;
+  }, [colorCubeId, isosurface, mode, espMinAu, espMaxAu, stops]);
+
+  React.useEffect(() => {
+    const scalars = isosurface?.positive.scalars;
+    if (!colorCubeId || !scalars || scalars.length <= 20000) {
+      setWorkerRecolored(null);
+      return;
+    }
+    const ctrl = new AbortController();
+    const range: [number, number] = [espMinAu, espMaxAu];
+    const customStops = mode === 'custom' ? stops : undefined;
+    const key = recolorKey;
+    recolorMeshScalarsOffMainThread(scalars, mode, range, customStops, ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted) {
+          setWorkerRecolored({
+            key,
+            colors: res.colors,
+            linear_colors: res.linearColors,
+          });
+        }
+      })
+      .catch(() => {
+        // aborted or handled by sync fallback
+      });
+    return () => ctrl.abort();
+  }, [isosurface?.positive.scalars, colorCubeId, espMinAu, espMaxAu, mode, stops, recolorKey]);
+
   const mappedSurface = React.useMemo(() => {
     if (!colorCubeId || !isosurface?.positive.scalars) return isosurface;
     const range: [number, number] = [espMinAu, espMaxAu];
+    if (isosurface.positive.scalars.length > 20000 && workerRecolored?.key === recolorKey) {
+      return {
+        ...isosurface,
+        color_range: range,
+        positive: {
+          ...isosurface.positive,
+          colors: workerRecolored.colors,
+          linear_colors: workerRecolored.linear_colors,
+        },
+      };
+    }
+    if (isosurface.positive.scalars.length > 20000 && workerRecolored) {
+      return {
+        ...isosurface,
+        color_range: range,
+        positive: {
+          ...isosurface.positive,
+          colors: workerRecolored.colors,
+          linear_colors: workerRecolored.linear_colors,
+        },
+      };
+    }
     const colors = recolorMeshFromScalars(
-      isosurface.positive, mode, range, mode === 'custom' ? stops : undefined,
+      isosurface.positive,
+      mode,
+      range,
+      mode === 'custom' ? stops : undefined
     );
-    return { ...isosurface, color_range: range, positive: { ...isosurface.positive, colors } };
-  }, [isosurface, colorCubeId, espMinAu, espMaxAu, mode, stops]);
+    const linear_colors = srgbToLinearFloat32(colors);
+    return {
+      ...isosurface,
+      color_range: range,
+      positive: { ...isosurface.positive, colors, linear_colors },
+    };
+  }, [isosurface, colorCubeId, espMinAu, espMaxAu, mode, stops, workerRecolored, recolorKey]);
 
   const activeFunc = functions.find((f) => f.id === funcId);
   const hasWavefunction = !inspection || inspection.capabilities?.has_wavefunction !== false;

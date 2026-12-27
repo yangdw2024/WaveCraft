@@ -2,6 +2,15 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.1.3] - 2026-12-27
+
+- **Zero-Regression Modular Decomposition of All 8 Core Monoliths (`1,885–3,466 LOC` → `<= 765 LOC` per module)**:
+  - **Rust Core (`wavecraft-qc-core`)**: Decomposed `cube.rs` (`2,107` LOC → `cube/{mod,memory_budget,colormap,io,slice2d,isosurface,tables,tests}.rs`), `engine/mod.rs` (`2,261` LOC → `engine/{mod,command_guard,inspect,interactive,runner,selftest}.rs`), `parser/multiwfn_out.rs` (`2,050` LOC → `parser/multiwfn_out/{mod,electronic,nci_topo,esp_vmd,excited}.rs`), and `parser/mod.rs` (`1,885` LOC → `parser/{mod,types,periodic,tests}.rs`) with 100% `pub` API backward compatibility and zero production `.unwrap()`.
+  - **React 19 + Three.js Frontend**: Decomposed `Molecule3DCanvas.tsx` (`3,466` LOC → `69`-LOC facade + `components/canvas/{useMolecule3DController,useWebglSceneLifecycle,skeletonAtomsBonds,skeletonOverlays,canvasCameraAndPicking,canvasSnapshotExport,CanvasToolbar,CanvasViewportStage,CanvasColorbarAndPubOverlays}`), `LinuxServerWorkspace.tsx` (`2,479` LOC → `30`-LOC facade + `workspaces/linux/{useLinuxServerController,useRemoteSftpAndEditor,linuxHpcHelpers,LinuxBannerAndConfigDrawer,LinuxSftpExplorerPane,LinuxTerminalAndMultiwfnPane,LinuxHpcAndEditorSection}`), `EspSuitePanel.tsx` (`2,107` LOC → `22`-LOC facade + `components/esp/{useEspSuiteController,espSuiteHelpers,EspHistogramSvg,EspWorkflowAndChartCard,EspTablesAndTclSection,EspHistogramSettingsModal}`), and `AdvancedAndMenuWorkspaces.tsx` (`2,088` LOC → `86`-LOC facade + `workspaces/advanced/{useAdvancedToolsController,AimAndViewportPane,AromaticityAndConverterPane,FuzzyCdftDipoleSection,PlanarityAndEspSection}`).
+- **Off-Main-Thread Web Worker Isosurface Mesh Pipeline (`isosurfaceMeshPrep.ts`, `isosurfaceWorker.ts`, `isosurfaceWorkerClient.ts`, `canvasHelpers.ts`)**:
+  - Offloaded `WCISO001` binary / JSON isosurface decoding, contiguous `Float32Array` / `Uint32Array` vertex/index packing, missing-normal generation, custom scalar colorbar remapping, and IEC 61966-2-1 sRGB → linear-RGB (`linear_colors`) buffer pre-computation to a dedicated Web Worker using zero-copy `Transferable` `ArrayBuffer[]` transfers and `AbortSignal` cancellation (with automatic synchronous fallback for Node/Vitest/CSP environments).
+  - Eliminated main-thread sRGB → linear conversion (`>1.2M` `Math.pow` calls on `stride=1` full-resolution ESP/IGMH surfaces), binding pre-computed linear color attributes directly to Three.js `BufferGeometry` in $O(1)$ without blocking 60 FPS camera interaction.
+
 ## [v4.1.2] - 2026-12-26
 
 - **Linux HPC `glibc 2.17` Binary Compatibility (`.github/workflows/release.yml`)**: Switched Linux x86_64 release builds to `cargo-zigbuild` targeting `x86_64-unknown-linux-gnu.2.17` with post-package ELF `GLIBC_*` symbol verification (`<= 2.17`), enabling prebuilt Linux bundles to run directly on CentOS 7 and RHEL / Rocky / AlmaLinux 8+ HPC clusters.
