@@ -1,9 +1,10 @@
 import { useState, type RefObject } from 'react';
 import * as THREE from 'three';
-import { FileCode } from 'lucide-react';
+import { Box, FileCode, Layers } from 'lucide-react';
 import type { Atom3D, DualIsosurfaceResult } from '../../types/quantum';
 import { triggerBlobDownload } from '../../utils/figureExport';
 import type { InteractiveScene } from '../../utils/interactiveHtmlExport';
+import { buildMolNovaSceneContract, sanitizeContractStem } from '../../utils/opvContracts';
 import type { AtomInstance, BondInstance } from './moleculeInstances';
 import type { CustomColorScaleConfig } from './canvasHelpers';
 
@@ -100,35 +101,108 @@ function captureScene(props: Props): InteractiveScene {
 }
 
 export function InteractiveHtmlButton(props: Props) {
-  const [busy, setBusy] = useState(false);
+  const [busyMode, setBusyMode] = useState<'html' | 'glb' | 'molnova' | null>(null);
   const [error, setError] = useState('');
-  async function download() {
-    setBusy(true);
+  const slug = sanitizeContractStem(props.title || 'wavecraft_3d');
+
+  async function downloadHtml() {
+    setBusyMode('html');
     setError('');
     try {
       const scene = captureScene(props);
       const { exportInteractiveHtml } = await import('../../utils/interactiveHtmlExport');
       const html = await exportInteractiveHtml(scene);
-      triggerBlobDownload(new Blob([html], { type: 'text/html;charset=utf-8' }), 'wavecraft_3d.html');
+      triggerBlobDownload(
+        new Blob([html], { type: 'text/html;charset=utf-8' }),
+        `${slug}_3d.html`
+      );
       props.onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'HTML 导出失败');
     } finally {
-      setBusy(false);
+      setBusyMode(null);
     }
   }
+
+  async function downloadGlb() {
+    setBusyMode('glb');
+    setError('');
+    try {
+      const scene = captureScene(props);
+      const { exportSceneToGlb } = await import('../../utils/glbExport');
+      const glbBytes = exportSceneToGlb(scene);
+      const copy = new Uint8Array(glbBytes.byteLength);
+      copy.set(glbBytes);
+      triggerBlobDownload(
+        new Blob([copy.buffer], { type: 'model/gltf-binary' }),
+        `${slug}.glb`
+      );
+      props.onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'GLB 导出失败');
+    } finally {
+      setBusyMode(null);
+    }
+  }
+
+  function downloadMolNovaScene() {
+    setBusyMode('molnova');
+    setError('');
+    try {
+      const manifest = buildMolNovaSceneContract({
+        title: props.title || slug,
+        baseStem: slug,
+        background: props.background,
+        iso: props.visible ? props.iso : null,
+      });
+      triggerBlobDownload(
+        new Blob([JSON.stringify(manifest, null, 2)], {
+          type: 'application/json;charset=utf-8',
+        }),
+        `${slug}.molnova.scene.v1.json`
+      );
+      props.onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'MolNova 场景导出失败');
+    } finally {
+      setBusyMode(null);
+    }
+  }
+
   return (
-    <>
+    <div className="space-y-1.5">
       <button
         type="button"
-        disabled={busy}
-        onClick={download}
-        className="flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+        disabled={busyMode !== null}
+        onClick={downloadHtml}
+        className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold cursor-pointer disabled:opacity-60"
       >
         <FileCode className="w-3.5 h-3.5" />
-        {busy ? '正在导出…' : '交互式 3D HTML'}
+        {busyMode === 'html' ? '正在导出…' : '交互式 3D HTML'}
       </button>
-      {error && <span role="alert" className="text-rose-300">{error}</span>}
-    </>
+      <div className="grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          disabled={busyMode !== null}
+          onClick={downloadGlb}
+          title="导出标准 glTF 2.0 二进制 3D 模型（可直接拖入 PowerPoint 365、Blender、Keynote 与系统 3D 查看器）"
+          className="flex items-center justify-center gap-1 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+        >
+          <Box className="w-3.5 h-3.5" />
+          {busyMode === 'glb' ? '生成中…' : '3D 模型 (.glb)'}
+        </button>
+        <button
+          type="button"
+          disabled={busyMode !== null}
+          onClick={downloadMolNovaScene}
+          title="导出 OPV 生态跨仓渲染契约 molnova.scene.v1 + ecofig.style.v1"
+          className="flex items-center justify-center gap-1 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-violet-500/40 text-violet-200 text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>MolNova 场景</span>
+        </button>
+      </div>
+      {error && <span role="alert" className="text-rose-300 block text-[11px]">{error}</span>}
+    </div>
   );
 }

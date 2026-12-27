@@ -316,13 +316,14 @@ pub(crate) async fn orbital_cube_handler(
         .await
         .ok_or_else(|| err_resp(StatusCode::INTERNAL_SERVER_ERROR, "Cube 缓存未命中"))?;
     let omit_mesh = req.omit_inline_mesh.unwrap_or(false);
+    let full_res = req.full_res.unwrap_or(false);
     let cube_clone = cube.clone();
     let (slice_2d, isosurface) = tokio::task::spawn_blocking(move || {
         let s = cube_clone.extract_slice("xy", None);
         let iso_m = if omit_mesh {
             None
         } else {
-            Some(cube_clone.extract_dual_isosurface(iso))
+            Some(cube_clone.extract_dual_isosurface_with_options(iso, full_res))
         };
         (s, iso_m)
     })
@@ -389,6 +390,7 @@ pub(crate) async fn realspace_handler(
         .await
         .ok_or_else(|| err_resp(StatusCode::INTERNAL_SERVER_ERROR, "Cube 缓存未命中"))?;
     let omit_mesh = req.omit_inline_mesh.unwrap_or(false);
+    let full_res = req.full_res.unwrap_or(false);
     let cube_clone = cube.clone();
     let plane_clone = plane.clone();
     let slice_idx = req.slice_index;
@@ -397,7 +399,7 @@ pub(crate) async fn realspace_handler(
         let iso_m = if omit_mesh {
             None
         } else {
-            Some(cube_clone.extract_dual_isosurface(iso))
+            Some(cube_clone.extract_dual_isosurface_with_options(iso, full_res))
         };
         (s, iso_m)
     })
@@ -564,13 +566,15 @@ pub(crate) async fn extract_cube_surface(
         q.color_mid.as_deref(),
         q.color_high.as_deref(),
     );
+    let full_res = q.full_res.unwrap_or(false);
     tokio::task::spawn_blocking(move || {
-        cube.extract_mapped_isosurface_with_palette(
+        cube.extract_mapped_isosurface_with_options(
             iso,
             color_cube.as_deref(),
             &mode,
             custom_range,
             custom_stops,
+            full_res,
         )
     })
     .await
@@ -659,13 +663,15 @@ pub(crate) async fn esp_mapped_surface_handler(
             );
             let dc_clone = density_cube.clone();
             let ec_clone = esp_cube.clone();
+            let full_res = req.full_res.unwrap_or(false);
             let iso_res = tokio::task::spawn_blocking(move || {
-                dc_clone.extract_mapped_isosurface_with_palette(
+                dc_clone.extract_mapped_isosurface_with_options(
                     iso,
                     ec_clone.as_deref(),
                     "bwr",
                     custom_range,
                     custom_stops,
+                    full_res,
                 )
             })
             .await
@@ -947,6 +953,7 @@ pub(crate) fn encode_base64_f32_le(vals: &[f32]) -> String {
     }
 
     let omit_mesh = req.omit_inline_mesh.unwrap_or(false);
+    let full_res = req.full_res.unwrap_or(false);
     let mut slice_2d = None;
     let mut isosurface = None;
     if let Some(ref cid) = res.cube_id {
@@ -961,7 +968,14 @@ pub(crate) fn encode_base64_f32_le(vals: &[f32]) -> String {
                 let iso_m = if omit_mesh {
                     None
                 } else {
-                    Some(cube.extract_mapped_isosurface(iso, color_cube.as_deref(), "bgr"))
+                    Some(cube.extract_mapped_isosurface_with_options(
+                        iso,
+                        color_cube.as_deref(),
+                        "bgr",
+                        None,
+                        None,
+                        full_res,
+                    ))
                 };
                 (s, iso_m)
             })

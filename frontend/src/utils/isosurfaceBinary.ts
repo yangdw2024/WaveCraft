@@ -43,5 +43,6 @@ export function decodeDualIsosurfaceBinary(buffer: ArrayBuffer): DualIsosurfaceR
     color_scale: header.color_scale ?? undefined,
     color_range: header.color_range ?? undefined,
     surface_value_range: header.surface_value_range ?? undefined,
+    applied_stride: typeof header.applied_stride === 'number' ? header.applied_stride : undefined,
   };
 }

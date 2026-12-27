@@ -81,8 +81,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build release binary
+      - name: Install cargo-zigbuild for glibc 2.17 HPC baseline (Linux)
+        if: runner.os == 'Linux'
+        run: python -m pip install --upgrade "ziglang>=0.13,<0.15" "cargo-zigbuild>=0.19"
+      - name: Build release binary (Windows / macOS)
+        if: runner.os != 'Linux'
         run: cargo build --release --locked -p wavecraft-app --target ${{ matrix.target }}
+      - name: Build release binary targeting glibc 2.17 for RHEL/Rocky 8+ HPC compatibility (Linux)
+        if: runner.os == 'Linux'
+        run: cargo zigbuild --release --locked -p wavecraft-app --target ${{ matrix.target }}.2.17
       - name: Stage, archive, and smoke-test bundle
         shell: python
         env:
@@ -181,6 +188,19 @@ jobs:
               exe = td_path / stage_name / os.environ["BIN"]
               if os.name != "nt":
                   os.chmod(exe, 0o755)
+              if sys.platform.startswith("linux"):
+                  import re
+                  objdump_out = subprocess.check_output(["objdump", "-T", str(exe)], text=True, errors="ignore")
+                  glibc_vers = [
+                      tuple(int(x) for x in m.groups() if x is not None)
+                      for m in re.finditer(r"GLIBC_(\d+)\.(\d+)(?:\.(\d+))?", objdump_out)
+                  ]
+                  assert glibc_vers, "Expected dynamically linked GLIBC symbols in Linux binary"
+                  max_glibc = max(glibc_vers)
+                  assert max_glibc[:2] <= (2, 17), (
+                      f"Linux binary requires GLIBC_{'.'.join(map(str, max_glibc))} > 2.17 (breaks CentOS 7 / RHEL 8 HPC)"
+                  )
+                  print(f"[PASS] Verified Linux HPC ABI baseline: max symbol GLIBC_{'.'.join(map(str, max_glibc))} <= 2.17")
               if os.environ.get("IS_CROSS") == "true":
                   import struct
                   hdr = exe.read_bytes()[:8]

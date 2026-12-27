@@ -990,6 +990,7 @@ export const WeakInteractionWorkspace: React.FC<{
       ? `2 片段（${activeFragments[0]} ↔ 互补集 c）`
       : `${activeFragments.length} 片段（${activeFragments.join(' / ')}）`;
 
+  const [isoFullRes, setIsoFullRes] = useState(false);
   const { nextSignal } = useAbortableRequest();
 
   const runWeak = async () => {
@@ -1048,6 +1049,7 @@ export const WeakInteractionWorkspace: React.FC<{
           output_mode: outputMode,
           fragment_atoms: fragmentAtoms || undefined,
           isovalue,
+          full_res: isoFullRes,
         },
         signal
       );
@@ -1078,6 +1080,7 @@ export const WeakInteractionWorkspace: React.FC<{
               color_low: bgrColorScale.low,
               color_mid: bgrColorScale.mid,
               color_high: bgrColorScale.high,
+              full_res: isoFullRes,
             },
             signal
           );
@@ -1112,10 +1115,41 @@ export const WeakInteractionWorkspace: React.FC<{
         color_low: cfg.low,
         color_mid: cfg.mid,
         color_high: cfg.high,
+        full_res: isoFullRes,
       });
       setIsosurface(updated);
     } catch (e: unknown) {
       setError(`更新 3D 色阶失败（请重新点击「计算弱相互作用」刷新 Cube 缓存）：${(e instanceof Error ? e.message : String(e)) || '缓存已失效'}`);
+    }
+  };
+
+  const handleToggleWeakFullRes = async (nextFullRes: boolean) => {
+    setIsoFullRes(nextFullRes);
+    if (!weakCubeId) return;
+    setError(null);
+    try {
+      const updated = await api.getCubeIsosurface(
+        weakCubeId,
+        isovalue,
+        weakColorCubeId
+          ? {
+              color_cube_id: weakColorCubeId,
+              color_mode: 'bgr',
+              color_min: bgrColorScale.min,
+              color_max: bgrColorScale.max,
+              color_low: bgrColorScale.low,
+              color_mid: bgrColorScale.mid,
+              color_high: bgrColorScale.high,
+              include_colors: true,
+              full_res: nextFullRes,
+            }
+          : nextFullRes
+            ? { full_res: true }
+            : undefined
+      );
+      setIsosurface(updated);
+    } catch (e: unknown) {
+      setError(`切换网格精度失败（请重新点击「计算弱相互作用」刷新 Cube 缓存）：${(e instanceof Error ? e.message : String(e)) || '缓存已失效'}`);
     }
   };
 
@@ -1647,6 +1681,8 @@ export const WeakInteractionWorkspace: React.FC<{
                   isosurface={isosurface}
                   isoOpacity={isoOpacity}
                   onIsoOpacityChange={setIsoOpacity}
+                  isoFullRes={isoFullRes}
+                  onToggleIsoFullRes={handleToggleWeakFullRes}
                   onSelectFragmentAtoms={setFragmentAtoms}
                   customColorScale={bgrColorScale}
                   onColorScaleChange={handleWeakColorScaleChange}
@@ -1744,6 +1780,8 @@ export const WeakInteractionWorkspace: React.FC<{
               isosurface={isosurface}
               isoOpacity={isoOpacity}
               onIsoOpacityChange={setIsoOpacity}
+              isoFullRes={isoFullRes}
+              onToggleIsoFullRes={handleToggleWeakFullRes}
               onSelectFragmentAtoms={setFragmentAtoms}
               customColorScale={bgrColorScale}
               onColorScaleChange={handleWeakColorScaleChange}
@@ -1788,6 +1826,8 @@ export const WeakInteractionWorkspace: React.FC<{
               isosurface={isosurface}
               isoOpacity={isoOpacity}
               onIsoOpacityChange={setIsoOpacity}
+              isoFullRes={isoFullRes}
+              onToggleIsoFullRes={handleToggleWeakFullRes}
               onSelectFragmentAtoms={setFragmentAtoms}
               customColorScale={bgrColorScale}
               onColorScaleChange={handleWeakColorScaleChange}
@@ -1834,6 +1874,8 @@ export const WeakInteractionWorkspace: React.FC<{
               isosurface={isosurface}
               isoOpacity={isoOpacity}
               onIsoOpacityChange={setIsoOpacity}
+              isoFullRes={isoFullRes}
+              onToggleIsoFullRes={handleToggleWeakFullRes}
               onSelectFragmentAtoms={setFragmentAtoms}
               title={`3D ${method} 相互作用等值面`}
               defaultHeight={420}

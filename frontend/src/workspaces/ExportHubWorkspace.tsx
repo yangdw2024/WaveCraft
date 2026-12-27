@@ -159,6 +159,8 @@ export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({
   const [exportXyz, setExportXyz] = useState(true);
   const [exportLog, setExportLog] = useState(true);
   const [exportReport, setExportReport] = useState(true);
+  const [exportMolnovaScene, setExportMolnovaScene] = useState(true);
+  const [exportOpvMolecule, setExportOpvMolecule] = useState(true);
 
   const [artifacts, setArtifacts] = useState<GeneratedFileInfo[]>([]);
   const [selectedArtifacts, setSelectedArtifacts] = useState<Set<string>>(new Set());
@@ -303,6 +305,34 @@ export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({
     setFilesWritten([]);
 
     try {
+      const { buildMolNovaSceneContract, buildOpvMoleculeContract, sanitizeContractStem } =
+        await import('../utils/opvContracts');
+      const stem = sanitizeContractStem(inspection.file_name || inspection.file_path);
+      const selectedNames = artifacts
+        .filter((a) => selectedArtifacts.has(a.path))
+        .map((a) => a.name);
+      const molnovaJson = exportMolnovaScene
+        ? JSON.stringify(
+            buildMolNovaSceneContract({
+              title: inspection.summary.title || stem,
+              baseStem: stem,
+              cubeFileNames: selectedNames,
+            }),
+            null,
+            2
+          )
+        : undefined;
+      const opvMolJson = exportOpvMolecule
+        ? JSON.stringify(
+            buildOpvMoleculeContract(inspection, {
+              baseStem: stem,
+              useRelativeXyz: true,
+            }),
+            null,
+            2
+          )
+        : undefined;
+      const needsXyz = exportXyz || exportMolnovaScene || exportOpvMolecule;
       const reportMd = buildDeterministicScientificReport(inspection, artifacts, tasks);
       const res = await api.exportSave({
         file_path: inspection.file_path,
@@ -313,7 +343,11 @@ export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({
         export_log: exportLog,
         export_report: exportReport,
         export_xyz: exportXyz,
-        xyz_content: exportXyz ? buildXyzFromInspection(inspection) : undefined,
+        xyz_content: needsXyz ? buildXyzFromInspection(inspection) : undefined,
+        export_molnova_scene: exportMolnovaScene,
+        molnova_scene_json: molnovaJson,
+        export_opv_molecule: exportOpvMolecule,
+        opv_molecule_json: opvMolJson,
         artifact_paths: Array.from(selectedArtifacts),
         log_content: inspection.raw_output,
         report_markdown: reportMd,
@@ -522,7 +556,9 @@ export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({
           <FileCode className="w-3.5 h-3.5 text-indigo-400" />
           <span>基础分析报告与结构导出</span>
         </h3>
-        <p className="text-[11px] text-slate-400">3D 视口 → 出版出图 → 交互式 3D HTML</p>
+        <p className="text-[11px] text-slate-400">
+          3D 视口 → 出版出图 → 交互式 3D HTML / 3D 模型 (.glb) / MolNova 场景清单 (.json)
+        </p>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
           <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-950/80 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
@@ -575,6 +611,42 @@ export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({
               </div>
               <p className="text-[11px] text-slate-400 mt-0.5">
                 保存波函数解析完整标准输出，便于论文溯源与复核
+              </p>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-950/80 border border-violet-500/30 cursor-pointer hover:border-violet-400/60 transition">
+            <input
+              type="checkbox"
+              checked={exportMolnovaScene}
+              onChange={(e) => setExportMolnovaScene(e.target.checked)}
+              className="mt-0.5 accent-violet-400"
+            />
+            <div>
+              <div className="font-semibold text-slate-200 flex items-center gap-1.5">
+                <FileCode className="w-3.5 h-3.5 text-violet-400" />
+                <span>MolNova 顶刊渲染场景 (.molnova.scene.v1.json)</span>
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                自动关联同目录相对 .xyz 与 .cub 等值面并绑定 ecofig.style.v1 学术色盘，直通 MolNova 600 DPI 渲染
+              </p>
+            </div>
+          </label>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-950/80 border border-emerald-500/30 cursor-pointer hover:border-emerald-400/60 transition">
+            <input
+              type="checkbox"
+              checked={exportOpvMolecule}
+              onChange={(e) => setExportOpvMolecule(e.target.checked)}
+              className="mt-0.5 accent-emerald-400"
+            />
+            <div>
+              <div className="font-semibold text-slate-200 flex items-center gap-1.5">
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+                <span>OPV 跨仓分子契约 (.opv.molecule.v1.json)</span>
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                输出电荷/自旋多重度、前线轨道 HOMO/LUMO/能隙与同目录相对结构契约，直通 MolForge / OSC_AI_Lake
               </p>
             </div>
           </label>

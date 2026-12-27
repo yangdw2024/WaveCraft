@@ -207,6 +207,10 @@ pub(crate) struct ExportSaveReq {
     export_log: Option<bool>,
     export_xyz: Option<bool>,
     xyz_content: Option<String>,
+    export_molnova_scene: Option<bool>,
+    molnova_scene_json: Option<String>,
+    export_opv_molecule: Option<bool>,
+    opv_molecule_json: Option<String>,
     artifact_paths: Option<Vec<String>>,
     log_content: Option<String>,
 }
@@ -380,12 +384,18 @@ pub(crate) async fn export_save_handler(
         }
     }
 
-    // 6. Export Cartesian Coordinates (.xyz)
-    if req.export_xyz.unwrap_or(false) {
+    // 6. Export Cartesian Coordinates (.xyz) - auto-enabled when MolNova/OPV contracts reference sibling XYZ
+    let mut wrote_coords_xyz = false;
+    let coords_xyz_rel = format!("{base_stem}_coords.xyz");
+    let wants_xyz = req.export_xyz.unwrap_or(false)
+        || req.export_molnova_scene.unwrap_or(false)
+        || req.export_opv_molecule.unwrap_or(false);
+    if wants_xyz {
         if let Some(xyz) = &req.xyz_content {
             if !xyz.trim().is_empty() {
-                let xyz_path = target_dir.join(format!("{base_stem}_coords.xyz"));
+                let xyz_path = target_dir.join(&coords_xyz_rel);
                 write_export_file_with_backup(&xyz_path, xyz, &backup_dir, &mut backups, &mut written);
+                wrote_coords_xyz = true;
             }
         }
     }
@@ -411,6 +421,138 @@ pub(crate) async fn export_save_handler(
                 }
             }
         }
+    }
+
+    // 8. Export MolNova 3D Publication Scene Manifest (molnova.scene.v1, strictly relative paths)
+    if req.export_molnova_scene.unwrap_or(false) {
+        let mut cube_names: Vec<String> = written
+            .iter()
+            .filter_map(|p| Path::new(p).file_name().and_then(|n| n.to_str()))
+            .filter(|n| {
+                let l = n.to_ascii_lowercase();
+                l.ends_with(".cub") || l.ends_with(".cube")
+            })
+            .map(ToString::to_string)
+            .collect();
+        cube_names.sort();
+        cube_names.dedup();
+
+        let mut auto_cubes = Vec::new();
+        let sl2r = cube_names
+            .iter()
+            .find(|n| n.to_ascii_lowercase().contains("sl2r"))
+            .cloned();
+        for cname in &cube_names {
+            let lower = cname.to_ascii_lowercase();
+            if Some(cname) == sl2r.as_ref() {
+                continue;
+            }
+            if lower.contains("dg_inter") || lower.contains("rdg") {
+                auto_cubes.push(wavecraft_core::MolNovaVolumetricCube {
+                    path: cname.clone(),
+                    color_cube: sl2r.clone(),
+                    isovalue: 0.005,
+                    colormap: "bgr".to_string(),
+                    range: [-0.05, 0.05],
+                    material: "glossy".to_string(),
+                });
+            } else {
+                auto_cubes.push(wavecraft_core::MolNovaVolumetricCube {
+                    path: cname.clone(),
+                    color_cube: None,
+                    isovalue: 0.02,
+                    colormap: "bwr".to_string(),
+                    range: [-0.05, 0.05],
+                    material: "glossy".to_string(),
+                });
+            }
+        }
+
+        let fallback_struct = if wrote_coords_xyz {
+            coords_xyz_rel.clone()
+        } else {
+            source_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&coords_xyz_rel)
+                .to_string()
+        };
+        let scene = wavecraft_core::validate_or_build_molnova_scene_v1(
+            req.molnova_scene_json.as_deref(),
+            base_stem,
+            &fallback_struct,
+            auto_cubes,
+        )
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+        let scene_pretty = serde_json::to_string_pretty(&scene).map_err(|e| {
+            err_resp(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("序列化 molnova.scene.v1 失败: {e}"),
+            )
+        })?;
+        let scene_path = target_dir.join(format!("{base_stem}.molnova.scene.v1.json"));
+        write_export_file_with_backup(
+            &scene_path,
+            scene_pretty,
+            &backup_dir,
+            &mut backups,
+            &mut written,
+        );
+    }
+
+    // 9. Export OPV Cross-Repo Molecule Contract (opv.molecule.v1, strictly relative or inline XYZ)
+    if req.export_opv_molecule.unwrap_or(false) {
+        let mut contract = if let Some(raw) = req
+            .opv_molecule_json
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            wavecraft_core::parse_opv_molecule_v1(raw)
+                .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?
+        } else {
+            wavecraft_core::OpvMoleculeV1 {
+                schema: wavecraft_core::OPV_MOLECULE_SCHEMA.to_string(),
+                source: wavecraft_core::OpvMoleculeSource::default(),
+                molecule: wavecraft_core::OpvMoleculeSpec {
+                    name: base_stem.to_string(),
+                    role: "acceptor".to_string(),
+                    smiles: String::new(),
+                    repeat_unit_smiles: None,
+                    polymer_class: None,
+                    unit2_smiles: None,
+                    unit1_mol_frac: None,
+                    charge: 0,
+                    multiplicity: 1,
+                    geometry_xyz: None,
+                },
+                device_metrics: wavecraft_core::OpvDeviceMetrics::default(),
+                quantum_metrics: None,
+            }
+        };
+        if wrote_coords_xyz {
+            contract.molecule.geometry_xyz = Some(coords_xyz_rel.clone());
+        } else if let Some(ref g) = contract.molecule.geometry_xyz {
+            if !g.contains('\n') {
+                let valid_rel = wavecraft_core::validate_relative_contract_filename(g)
+                    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+                contract.molecule.geometry_xyz = Some(valid_rel);
+            }
+        }
+        let opv_pretty = serde_json::to_string_pretty(&contract).map_err(|e| {
+            err_resp(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("序列化 opv.molecule.v1 失败: {e}"),
+            )
+        })?;
+        let opv_path = target_dir.join(format!("{base_stem}.opv.molecule.v1.json"));
+        write_export_file_with_backup(
+            &opv_path,
+            opv_pretty,
+            &backup_dir,
+            &mut backups,
+            &mut written,
+        );
     }
 
     if !written.is_empty() {
@@ -496,7 +638,11 @@ pub(crate) fn scan_existing_analysis_files(dir: &Path) -> Vec<serde_json::Value>
             .unwrap_or("")
             .to_string();
         let lower = name.to_ascii_lowercase();
-        let kind = if lower.contains("mpp_planarity") && lower.ends_with(".json") {
+        let kind = if lower.ends_with(".molnova.scene.v1.json") {
+            "molnova_scene_json"
+        } else if lower.ends_with(".opv.molecule.v1.json") {
+            "opv_molecule_json"
+        } else if lower.contains("mpp_planarity") && lower.ends_with(".json") {
             "planarity_json"
         } else if lower.contains("fragment_dipole") && lower.ends_with(".json") {
             "fragment_dipole_json"

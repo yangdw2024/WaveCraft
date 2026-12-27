@@ -305,6 +305,7 @@ pub(crate) async fn upload_handler(
                 | "chg"
                 | "pqr"
                 | "inp"
+                | "json"
                 | "47"
                 | "31"
                 | "37"
@@ -334,6 +335,46 @@ pub(crate) async fn upload_handler(
                 .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("写入文件失败: {e}")))?;
         }
         tokio::io::AsyncWriteExt::flush(&mut file).await.ok();
+        drop(file);
+
+        if ext == "json" {
+            if total_bytes > 4 * 1024 * 1024 {
+                let _ = fs::remove_file(&dest);
+                return Err(err_resp(
+                    StatusCode::BAD_REQUEST,
+                    "安全拦截: JSON 契约文件体积超出 4 MB 安全上限",
+                ));
+            }
+            let raw_json = fs::read_to_string(&dest).map_err(|e| {
+                let _ = fs::remove_file(&dest);
+                err_resp(StatusCode::BAD_REQUEST, format!("读取 UTF-8 JSON 契约失败: {e}"))
+            })?;
+            let (staged_xyz, contract) =
+                wavecraft_core::resolve_opv_molecule_structure(&raw_json, None, &upload_dir)
+                    .map_err(|e| {
+                        let _ = fs::remove_file(&dest);
+                        err_resp(
+                            StatusCode::BAD_REQUEST,
+                            format!("安全拦截: 仅支持有效的 opv.molecule.v1 分子契约 JSON ({e})"),
+                        )
+                    })?;
+            let _ = fs::remove_file(&dest);
+            let mut xyz_path_str = staged_xyz.to_string_lossy().to_string();
+            if let Ok(c) = fs::canonicalize(&staged_xyz) {
+                let s = c.to_string_lossy().to_string();
+                xyz_path_str = s.strip_prefix(r"\\?\").unwrap_or(&s).to_string();
+            }
+            info!(
+                "成功导入 opv.molecule.v1 分子契约: {} -> {}",
+                contract.molecule.name, xyz_path_str
+            );
+            return Ok(Json(serde_json::json!({
+                "file_path": xyz_path_str,
+                "file_name": clean_name,
+                "size_bytes": total_bytes,
+                "opv_contract": contract,
+            })));
+        }
 
         let mut file_path = dest.to_string_lossy().to_string();
         if let Ok(c) = fs::canonicalize(&dest) {
@@ -359,11 +400,106 @@ pub(crate) async fn inspect_handler(
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     let clean_path = strip_matching_outer_quotes(&req.file_path);
     let clean_path = clean_path.strip_prefix(r"\\?\").unwrap_or(clean_path);
+    if clean_path.to_ascii_lowercase().ends_with(".json") {
+        let cfg = state.engine.get_config().await;
+        let staging_dir = PathBuf::from(&cfg.work_dir_root).join("uploads");
+        let raw_json = fs::read_to_string(clean_path).map_err(|e| {
+            err_resp(
+                StatusCode::BAD_REQUEST,
+                format!("读取 opv.molecule.v1 契约文件失败: {e}"),
+            )
+        })?;
+        let (resolved_path, _) = wavecraft_core::resolve_opv_molecule_structure(
+            &raw_json,
+            Some(Path::new(clean_path)),
+            &staging_dir,
+        )
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+        let resolved_str = resolved_path.to_string_lossy().to_string();
+        let resolved_clean = resolved_str
+            .strip_prefix(r"\\?\")
+            .unwrap_or(&resolved_str);
+        return state
+            .engine
+            .inspect_molecule(resolved_clean)
+            .await
+            .map(Json)
+            .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e));
+    }
     state
         .engine
         .inspect_molecule(clean_path)
         .await
         .map(Json)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct OpvImportReq {
+    #[serde(default)]
+    pub(crate) file_path: Option<String>,
+    #[serde(default)]
+    pub(crate) raw_json: Option<String>,
+}
+
+pub(crate) async fn opv_import_molecule_handler(
+    State(state): State<AppState>,
+    Json(req): Json<OpvImportReq>,
+) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    let cfg = state.engine.get_config().await;
+    let staging_dir = PathBuf::from(&cfg.work_dir_root).join("uploads");
+    let source_path_buf = req
+        .file_path
+        .as_deref()
+        .map(strip_matching_outer_quotes)
+        .map(|s| s.strip_prefix(r"\\?\").unwrap_or(s))
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from);
+
+    let json_payload = if let Some(raw) = req
+        .raw_json
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        raw.to_string()
+    } else if let Some(ref p) = source_path_buf {
+        fs::read_to_string(p).map_err(|e| {
+            err_resp(
+                StatusCode::BAD_REQUEST,
+                format!("读取 opv.molecule.v1 文件失败: {e}"),
+            )
+        })?
+    } else {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "请提供 opv.molecule.v1 的 raw_json 文本或本地文件路径 file_path",
+        ));
+    };
+
+    let (resolved_path, contract) = wavecraft_core::resolve_opv_molecule_structure(
+        &json_payload,
+        source_path_buf.as_deref(),
+        &staging_dir,
+    )
+    .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+
+    let raw_resolved = resolved_path.to_string_lossy().to_string();
+    let clean_resolved = raw_resolved
+        .strip_prefix(r"\\?\")
+        .unwrap_or(&raw_resolved)
+        .to_string();
+    let inspection = state
+        .engine
+        .inspect_molecule(&clean_resolved)
+        .await
+        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "resolved_file_path": clean_resolved,
+        "contract": contract,
+        "inspection": inspection,
+    })))
 }
 

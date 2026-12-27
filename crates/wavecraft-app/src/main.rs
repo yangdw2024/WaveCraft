@@ -22,7 +22,7 @@ use routes::analysis::{
 use routes::system::{
     clear_tasks_handler, examples_handler, get_config_handler, health_handler, inspect_handler,
     list_tasks_handler, menu_catalog_handler, multiwfn_autodetect_handler,
-    multiwfn_self_test_handler, update_config_handler, upload_handler,
+    multiwfn_self_test_handler, opv_import_molecule_handler, update_config_handler, upload_handler,
 };
 
 #[cfg(test)]
@@ -700,6 +700,7 @@ async fn main() {
         .route("/dialog/open-file", post(dialog_open_file_handler))
         .route("/dialog/folder", post(dialog_open_folder_handler))
         .route("/inspect", post(inspect_handler))
+        .route("/opv/import-molecule", post(opv_import_molecule_handler))
         .route("/charges", post(charges_handler))
         .route("/charges/compare", post(charges_compare_handler))
         .route("/bonds", post(bonds_handler))

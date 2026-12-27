@@ -286,6 +286,7 @@ export interface DualIsosurfaceResult {
   color_scale?: string;
   color_range?: [number, number];
   surface_value_range?: [number, number];
+  applied_stride?: number;
 }
 
 export interface DosPoint {

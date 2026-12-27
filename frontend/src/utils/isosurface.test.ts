@@ -5,7 +5,7 @@ import { recolorMeshFromScalars } from './isosurfaceColoring';
 
 function frame() {
   const header = new TextEncoder().encode(JSON.stringify({
-    isovalue: 0.1, metadata: { title: '球' }, color_range: [-1, 1],
+    isovalue: 0.1, metadata: { title: '球' }, color_range: [-1, 1], applied_stride: 1,
     positive: { vertex_count: 3, triangle_count: 1, has_scalars: true, has_colors: false },
     negative: { vertex_count: 0, triangle_count: 0, has_colors: false, has_scalars: false },
   }));
@@ -24,7 +24,8 @@ function frame() {
 describe('WCISO001', () => {
   it('keeps aligned views through Three.js geometry creation', () => {
     const buffer = frame();
-    const { positive, negative } = decodeDualIsosurfaceBinary(buffer);
+    const { positive, negative, applied_stride } = decodeDualIsosurfaceBinary(buffer);
+    expect(applied_stride).toBe(1);
     expect(negative?.vertex_count).toBe(0);
     expect(positive.colors).toBeUndefined();
     expect(positive.indices).toEqual(new Uint32Array([0, 2, 1]));

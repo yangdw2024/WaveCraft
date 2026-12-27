@@ -85,6 +85,7 @@ export const StructureOrbitalWorkspace: React.FC<Props> = ({ inspection }) => {
     }
   };
 
+  const [isoFullRes, setIsoFullRes] = useState(false);
   const isoRequest = useIsosurfaceRequest(cubeId, setIsosurface, setError);
 
   const runOrbitalCube = async (targetOrb?: number) => {
@@ -99,7 +100,9 @@ export const StructureOrbitalWorkspace: React.FC<Props> = ({ inspection }) => {
         inspection.file_path,
         orb,
         gridQuality,
-        isovalue
+        isovalue,
+        undefined,
+        isoFullRes
       );
       setCubeId(res.cube_id);
       setIsosurface(res.isosurface);
@@ -113,7 +116,12 @@ export const StructureOrbitalWorkspace: React.FC<Props> = ({ inspection }) => {
 
   const handleIsoChange = (newIso: number) => {
     setIsovalue(newIso);
-    isoRequest.request(newIso);
+    isoRequest.request(newIso, isoFullRes ? { full_res: true } : undefined);
+  };
+
+  const handleToggleIsoFullRes = (nextFullRes: boolean) => {
+    setIsoFullRes(nextFullRes);
+    isoRequest.request(isovalue, nextFullRes ? { full_res: true } : undefined);
   };
 
   const buildXyzText = () => {
@@ -330,6 +338,8 @@ export const StructureOrbitalWorkspace: React.FC<Props> = ({ inspection }) => {
             isoPosColor={isoPosColor}
             isoNegColor={isoNegColor}
             onIsoOpacityChange={setIsoOpacity}
+            isoFullRes={isoFullRes}
+            onToggleIsoFullRes={handleToggleIsoFullRes}
             highlightedAtoms={highlightedAtoms}
             highlightLabel={highlightLabel}
             title={

@@ -4,10 +4,19 @@ pub mod cube;
 pub mod engine;
 pub mod menu_catalog;
 pub mod menu_contract;
+pub mod opv_contracts;
 pub mod parser;
 pub mod pbc;
 
 pub use config::{ExampleFileInfo, MultiwfnDetection, WaveCraftConfig};
+pub use opv_contracts::{
+    build_opv_molecule_from_summary, format_atoms_as_xyz, parse_opv_molecule_v1,
+    resolve_opv_molecule_structure, sanitize_contract_stem, validate_or_build_molnova_scene_v1,
+    validate_relative_contract_filename, MolNovaLayer, MolNovaLighting, MolNovaSceneInputs,
+    MolNovaSceneV1, MolNovaVolumetricCube, OpvDeviceMetrics, OpvMoleculeSource, OpvMoleculeSpec,
+    OpvMoleculeV1, OpvQuantumMetrics, ECOFIG_STYLE_SCHEMA, MOLNOVA_SCENE_SCHEMA,
+    OPV_MOLECULE_SCHEMA,
+};
 pub use cube::{CubeData, IsosurfaceMesh, Slice2DData};
 pub use engine::{
     CalculationResult, MultiwfnEngine, MultiwfnSettingsOverrides, MultiwfnVersionInfo, PromptStep,

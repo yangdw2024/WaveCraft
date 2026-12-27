@@ -309,7 +309,8 @@ export const api = {
     orbital_index: number,
     grid_quality: string,
     isovalue: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    full_res?: boolean
   ) => {
     const res = await reqJson<{
       task_id: string;
@@ -327,12 +328,15 @@ export const api = {
         grid_quality,
         isovalue,
         omit_inline_mesh: true,
+        full_res,
       }),
       signal,
     });
     const isosurface =
       res.isosurface ??
-      (res.cube_id ? await api.getCubeIsosurface(res.cube_id, isovalue, undefined, signal) : null);
+      (res.cube_id
+        ? await api.getCubeIsosurface(res.cube_id, isovalue, full_res ? { full_res: true } : undefined, signal)
+        : null);
     return { ...res, isosurface: isosurface as DualIsosurfaceResult };
   },
 
@@ -343,6 +347,7 @@ export const api = {
       grid_quality: string;
       isovalue: number;
       plane: string;
+      full_res?: boolean;
     },
     signal?: AbortSignal
   ) => {
@@ -362,7 +367,12 @@ export const api = {
     const isosurface =
       res.isosurface ??
       (res.cube_id
-        ? await api.getCubeIsosurface(res.cube_id, params.isovalue, undefined, signal)
+        ? await api.getCubeIsosurface(
+            res.cube_id,
+            params.isovalue,
+            params.full_res ? { full_res: true } : undefined,
+            signal
+          )
         : null);
     return { ...res, isosurface: isosurface as DualIsosurfaceResult };
   },
@@ -378,6 +388,7 @@ export const api = {
       color_low?: string;
       color_mid?: string;
       color_high?: string;
+      full_res?: boolean;
     },
     signal?: AbortSignal
   ) => {
@@ -410,6 +421,7 @@ export const api = {
           color_mid: params.color_mid,
           color_high: params.color_high,
           include_colors: true,
+          full_res: params.full_res,
         },
         signal
       );
@@ -435,6 +447,7 @@ export const api = {
       color_mid?: string;
       color_high?: string;
       include_colors?: boolean;
+      full_res?: boolean;
     },
     signal?: AbortSignal
   ) => {
@@ -448,6 +461,7 @@ export const api = {
     if (opts?.color_high) q.set('color_high', opts.color_high);
     // Existing color-only callers still need RGB. The ESP editor requests scalars only.
     if (opts?.color_cube_id && opts.include_colors !== false) q.set('include_colors', 'true');
+    if (opts?.full_res) q.set('full_res', 'true');
     const path = `/cube/${cube_id}/isosurface`;
     const res = await sessionFetch(`${path}/binary?${q}`, { signal });
     if (res.ok && res.headers.get('content-type')?.includes('application/octet-stream')) {
@@ -534,6 +548,7 @@ export const api = {
       output_mode: 'scatter' | 'cube' | 'both';
       fragment_atoms?: string;
       isovalue?: number;
+      full_res?: boolean;
     },
     signal?: AbortSignal
   ) => {
@@ -570,8 +585,11 @@ export const api = {
               color_min: -0.05,
               color_max: 0.05,
               include_colors: true,
+              full_res: params.full_res,
             }
-          : undefined,
+          : params.full_res
+            ? { full_res: true }
+            : undefined,
         signal
       );
     }
@@ -1070,6 +1088,10 @@ export const api = {
     export_log?: boolean;
     export_xyz?: boolean;
     xyz_content?: string;
+    export_molnova_scene?: boolean;
+    molnova_scene_json?: string;
+    export_opv_molecule?: boolean;
+    opv_molecule_json?: string;
     artifact_paths?: string[];
     log_content?: string;
   }) =>
@@ -1080,6 +1102,17 @@ export const api = {
       count: number;
       message: string;
     }>('/export-save', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  importOpvMolecule: (params: { file_path?: string; raw_json?: string }) =>
+    reqJson<{
+      ok: boolean;
+      resolved_file_path: string;
+      contract: import('../utils/opvContracts').OpvMoleculeContractV1;
+      inspection: MoleculeInspection;
+    }>('/opv/import-molecule', {
       method: 'POST',
       body: JSON.stringify(params),
     }),

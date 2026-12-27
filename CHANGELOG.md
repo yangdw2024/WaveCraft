@@ -2,6 +2,16 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.1.2] - 2026-12-26
+
+- **Linux HPC `glibc 2.17` Binary Compatibility (`.github/workflows/release.yml`)**: Switched Linux x86_64 release builds to `cargo-zigbuild` targeting `x86_64-unknown-linux-gnu.2.17` with post-package ELF `GLIBC_*` symbol verification (`<= 2.17`), enabling prebuilt Linux bundles to run directly on CentOS 7 and RHEL / Rocky / AlmaLinux 8+ HPC clusters.
+- **Lossless `1:1` Full-Resolution Isosurface Toggle (`cube.rs`, `dto.rs`, `analysis.rs`, `Molecule3DCanvas.tsx`)**: Added `full_res` (`stride=1`) override and `applied_stride` metadata (`WCISO001` binary + JSON) alongside a `1:2 预览 ↔ 1:1 全精度` 3D HUD toggle across Orbital, Real-Space/ESP, and Weak Interaction workspaces for `>160`-axis volumetric grids.
+- **OPV Cross-Repo Contracts (`opv.molecule.v1` & `molnova.scene.v1` + `ecofig.style.v1`)**:
+  - Added `crates/wavecraft-core/src/opv_contracts.rs`, `POST /api/opv/import-molecule`, fail-closed `.json` (`opv.molecule.v1`) drag-and-drop/file-dialog inspection, and `FileHubWorkspace` JSON contract import (supporting both inline `geometry_xyz` and path-traversal-guarded relative sibling `.xyz` files).
+  - Added atomic rollback-backed `*.molnova.scene.v1.json` and `*.opv.molecule.v1.json` local archiving in `ExportHubWorkspace` (`POST /api/export-save`) plus 1-click `MolNova 场景` export from the 3D publication popover, enforcing strictly relative sibling paths (`0` absolute machine paths).
+- **Binary glTF 2.0 (`.glb`) 3D Model Export (`glbExport.ts`, `InteractiveHtmlButton.tsx`)**: Added pure-TypeScript binary `.glb` v2 export encoding instanced PBR atoms/bonds and welded dual-lobe or vertex-colored (`COLOR_0`, `BLEND` / `OPAQUE`) ESP/IGMH isosurfaces for direct drag-and-drop into PowerPoint 365, Blender, Keynote, and OS 3D viewers.
+- **Repository Hygiene (`LICENSE`, `docs/VALIDATION.md`)**: Corrected copyright GitHub handle in `LICENSE` (`yangdw2024`) and documented the `1:1` full-resolution override in `docs/VALIDATION.md`.
+
 ## [v4.1.1] - 2026-12-26
 
 Final follow-up polish closing the remaining 3 items from the Round 3 external audit:

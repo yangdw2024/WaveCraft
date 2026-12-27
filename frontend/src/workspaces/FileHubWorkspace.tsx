@@ -75,6 +75,18 @@ export const FileHubWorkspace: React.FC<FileHubWorkspaceProps> = ({
   const [copiedEnv, setCopiedEnv] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
   const [showCapabilities, setShowCapabilities] = useState(false);
+  const [showOpvDrawer, setShowOpvDrawer] = useState(false);
+  const [opvJsonInput, setOpvJsonInput] = useState('');
+  const [opvImportBusy, setOpvImportBusy] = useState(false);
+  const [opvImportError, setOpvImportError] = useState<string | null>(null);
+  const [activeOpvMeta, setActiveOpvMeta] = useState<{
+    name: string;
+    role: string;
+    smiles: string;
+    doi: string;
+    pce_pct?: number;
+    voc_v?: number;
+  } | null>(null);
   const nativeFallbackInputRef = React.useRef<HTMLInputElement>(null);
 
   const envSnippetWin =
@@ -228,7 +240,7 @@ export const FileHubWorkspace: React.FC<FileHubWorkspaceProps> = ({
                   ref={nativeFallbackInputRef}
                   type="file"
                   className="hidden"
-                  accept=".fch,.fchk,.wfn,.wfx,.mwfn,.molden,.gbw,.chk,.pdb,.xyz,.cub,.cube,.out,.log,.gjf,.com,.mol,.cml"
+                  accept=".fch,.fchk,.wfn,.wfx,.mwfn,.bmwfn,.mokp,.molden,.gbw,.chk,.pdb,.xyz,.cub,.cube,.out,.log,.gjf,.com,.mol,.cml,.json"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) onUploadFile(f);
@@ -295,6 +307,98 @@ export const FileHubWorkspace: React.FC<FileHubWorkspaceProps> = ({
                 >
                   载入/解析
                 </button>
+              </div>
+
+              {/* OPV Cross-Repo Contract (opv.molecule.v1) Import Drawer */}
+              <div className="rounded-xl bg-slate-950/70 border border-violet-500/25 px-3 py-2 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setShowOpvDrawer((v) => !v)}
+                    className="font-semibold text-violet-200 hover:text-violet-100 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>🔗 导入 opv.molecule.v1 跨仓分子契约 (MolForge / OSC_AI_Lake)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowOpvDrawer((v) => !v)}
+                    className="text-[11px] text-violet-300 hover:text-violet-200 font-mono cursor-pointer"
+                  >
+                    {showOpvDrawer ? '收起' : '展开粘贴'}
+                  </button>
+                </div>
+                {activeOpvMeta && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] bg-violet-500/10 border border-violet-500/30 rounded-lg px-2.5 py-1 text-violet-100">
+                    <span className="font-bold">{activeOpvMeta.name}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-900 font-mono text-[10px] text-violet-300">
+                      {activeOpvMeta.role}
+                    </span>
+                    {activeOpvMeta.pce_pct !== undefined && (
+                      <span className="font-mono text-emerald-300">
+                        PCE {activeOpvMeta.pce_pct}%
+                      </span>
+                    )}
+                    {activeOpvMeta.voc_v !== undefined && (
+                      <span className="font-mono text-sky-300">Voc {activeOpvMeta.voc_v} V</span>
+                    )}
+                    {activeOpvMeta.doi && (
+                      <span className="font-mono text-slate-400 truncate max-w-[200px]">
+                        DOI: {activeOpvMeta.doi}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {showOpvDrawer && (
+                  <div className="space-y-2 pt-1">
+                    <textarea
+                      rows={4}
+                      value={opvJsonInput}
+                      onChange={(e) => setOpvJsonInput(e.target.value)}
+                      placeholder='粘贴包含 "schema": "opv.molecule.v1" 与内嵌 "geometry_xyz" 的 JSON 文本（也可直接将 *.opv.molecule.v1.json 文件拖入上方上传框）'
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-violet-400"
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] text-slate-400">
+                        自动校验 schema 与内嵌/同目录相对 XYZ，零绝对路径依赖
+                      </span>
+                      <button
+                        type="button"
+                        disabled={opvImportBusy || !opvJsonInput.trim()}
+                        onClick={async () => {
+                          setOpvImportBusy(true);
+                          setOpvImportError(null);
+                          try {
+                            const res = await api.importOpvMolecule({
+                              raw_json: opvJsonInput.trim(),
+                            });
+                            setActiveOpvMeta({
+                              name: res.contract.molecule.name,
+                              role: res.contract.molecule.role,
+                              smiles: res.contract.molecule.smiles,
+                              doi: res.contract.source.doi,
+                              pce_pct: res.contract.device_metrics?.pce_pct,
+                              voc_v: res.contract.device_metrics?.voc_v,
+                            });
+                            setShowOpvDrawer(false);
+                            onSelectFile(res.resolved_file_path);
+                          } catch (e: unknown) {
+                            setOpvImportError(
+                              e instanceof Error ? e.message : String(e)
+                            );
+                          } finally {
+                            setOpvImportBusy(false);
+                          }
+                        }}
+                        className="px-3 py-1 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-50"
+                      >
+                        {opvImportBusy ? '导入中…' : '解析并载入 3D 结构'}
+                      </button>
+                    </div>
+                    {opvImportError && (
+                      <div className="text-[11px] text-rose-300">{opvImportError}</div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {inspection?.file_path && (

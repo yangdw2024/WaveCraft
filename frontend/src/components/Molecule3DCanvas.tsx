@@ -123,6 +123,10 @@ interface Molecule3DCanvasProps {
   isoPosColor?: string;
   isoNegColor?: string;
   onIsoOpacityChange?: (v: number) => void;
+  /** Whether full-resolution stride=1 isosurface extraction is active for >160-axis cubes */
+  isoFullRes?: boolean;
+  /** Toggle callback between stride=2 interactive preview and stride=1 lossless full-res mesh */
+  onToggleIsoFullRes?: (fullRes: boolean) => void;
   onSelectFragmentAtoms?: (rangeExpr: string) => void;
   /** Synchronized atom indices (1-based) to highlight from bond/angle/dihedral tables (2=bond, 3=angle, 4=dihedral) */
   highlightedAtoms?: number[];
@@ -172,6 +176,8 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
   isoPosColor = '#0ea5e9',
   isoNegColor = '#f43f5e',
   onIsoOpacityChange,
+  isoFullRes,
+  onToggleIsoFullRes,
   onSelectFragmentAtoms,
   highlightedAtoms,
   highlightLabel,
@@ -2288,6 +2294,47 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = ({
                   <span>网格</span>
                 </button>
               </Tooltip>
+
+              {(() => {
+                const dims = isosurface.metadata?.dimensions;
+                const maxDim = dims ? Math.max(dims[0] || 0, dims[1] || 0, dims[2] || 0) : 0;
+                const stride = isosurface.applied_stride ?? (maxDim > 160 && !isoFullRes ? 2 : 1);
+                if (maxDim <= 160 && stride === 1) return null;
+                const isExact = stride === 1 || Boolean(isoFullRes);
+                const dimLabel = dims ? `${dims[0]}×${dims[1]}×${dims[2]}` : '>160';
+                if (!onToggleIsoFullRes) {
+                  return (
+                    <span
+                      title={`体素网格 ${dimLabel} · 当前抽样步长 stride=${stride}`}
+                      className="px-2 py-1 rounded-lg text-[11px] font-mono bg-slate-900 text-slate-400 border border-slate-800"
+                    >
+                      {isExact ? '1:1 全精度' : '1:2 预览'}
+                    </span>
+                  );
+                }
+                return (
+                  <Tooltip
+                    title="大网格等值面精度切换"
+                    content={
+                      isExact
+                        ? `当前: 1:1 无损全分辨率网格 (${dimLabel}, stride=1) · 点击切回极速预览`
+                        : `当前: 1:2 交互预览降采样 (${dimLabel}, stride=2) · 点击切换 1:1 无损全精度`
+                    }
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onToggleIsoFullRes(!isExact)}
+                      className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-mono transition cursor-pointer ${
+                        isExact
+                          ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
+                          : 'bg-amber-500/15 text-amber-200 border border-amber-400/35 hover:bg-amber-500/25'
+                      }`}
+                    >
+                      <span>{isExact ? '1:1 全精度' : '1:2 预览'}</span>
+                    </button>
+                  </Tooltip>
+                );
+              })()}
             </>
           )}
 

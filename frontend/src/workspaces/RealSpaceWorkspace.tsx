@@ -57,6 +57,7 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
   const [atom2, setAtom2] = useState(2);
   const [linePoints, setLinePoints] = useState<LinePoint[]>([]);
   const [lineBusy, setLineBusy] = useState(false);
+  const [isoFullRes, setIsoFullRes] = useState(false);
 
   const isoRequest = useIsosurfaceRequest(cubeId, (surface) => {
     setIsosurface(surface);
@@ -117,6 +118,7 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
           grid_quality: gridQuality,
           isovalue,
           plane,
+          full_res: isoFullRes,
         },
         signal
       );
@@ -162,6 +164,7 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
           grid_quality: gridQuality,
           isovalue: 0.001,
           auto_range: true,
+          full_res: isoFullRes,
         },
         signal
       );
@@ -190,7 +193,7 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
   const updateLegacyRange = (min: number, max: number) => {
     if (colorCubeId && !isosurface?.positive.scalars) {
       isoRequest.request(espShellOptimized ? 0.001 : isovalue, {
-        color_cube_id: colorCubeId, color_mode: 'bwr', color_min: min, color_max: max,
+        color_cube_id: colorCubeId, color_mode: 'bwr', color_min: min, color_max: max, full_res: isoFullRes,
       });
     }
   };
@@ -259,6 +262,7 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
           grid_quality: gridQuality,
           isovalue: targetIso,
           auto_range: true,
+          full_res: isoFullRes,
         },
         signal
       );
@@ -288,10 +292,41 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
       isoRequest.cancel();
       return;
     }
-    isoRequest.request(val, colorCubeId ? {
-      color_cube_id: colorCubeId, color_mode: 'bwr', color_min: espMinAu, color_max: espMaxAu,
-      include_colors: false,
-    } : undefined);
+    isoRequest.request(
+      val,
+      colorCubeId
+        ? {
+            color_cube_id: colorCubeId,
+            color_mode: 'bwr',
+            color_min: espMinAu,
+            color_max: espMaxAu,
+            include_colors: false,
+            full_res: isoFullRes,
+          }
+        : isoFullRes
+          ? { full_res: true }
+          : undefined
+    );
+  };
+
+  const handleToggleIsoFullRes = (nextFullRes: boolean) => {
+    setIsoFullRes(nextFullRes);
+    const targetIso = colorCubeId && espShellOptimized ? 0.001 : isovalue;
+    isoRequest.request(
+      targetIso,
+      colorCubeId
+        ? {
+            color_cube_id: colorCubeId,
+            color_mode: 'bwr',
+            color_min: espMinAu,
+            color_max: espMaxAu,
+            include_colors: false,
+            full_res: nextFullRes,
+          }
+        : nextFullRes
+          ? { full_res: true }
+          : undefined
+    );
   };
 
   return (
@@ -574,6 +609,8 @@ export const RealSpaceWorkspace: React.FC<Props> = ({ inspection, functions }) =
               } : undefined}
               isoOpacity={isoOpacity}
               onIsoOpacityChange={setIsoOpacity}
+              isoFullRes={isoFullRes}
+              onToggleIsoFullRes={handleToggleIsoFullRes}
               title={
                 colorCubeId
                   ? `ESP 映射表面 · ρ = ${isovalue.toFixed(3)} a.u.`

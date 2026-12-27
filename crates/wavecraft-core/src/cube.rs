@@ -307,6 +307,8 @@ pub struct DualIsosurfaceResult {
     pub color_range: Option<[f64; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface_value_range: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_stride: Option<usize>,
 }
 
 /// WCISO001: 8-byte magic, little-endian u32 UTF-8 JSON length, JSON, zero padding
@@ -333,6 +335,7 @@ pub fn encode_dual_isosurface_binary(
         "color_scale": surface.color_scale,
         "surface_value_range": surface.surface_value_range,
         "color_range": surface.color_range,
+        "applied_stride": surface.applied_stride,
         "positive": describe(&surface.positive),
         "negative": surface.negative.as_ref().map(describe),
     })
@@ -507,6 +510,14 @@ fn finite_or(val: f64, fallback: f64) -> f64 {
     } else {
         fallback
     }
+}
+
+#[derive(Default, Clone, Copy)]
+struct MarchingCubesColoring<'a> {
+    color_cube: Option<&'a CubeData>,
+    color_mode: Option<&'a str>,
+    color_range: Option<[f64; 2]>,
+    custom_stops: Option<[[f32; 3]; 3]>,
 }
 
 impl CubeData {
@@ -990,7 +1001,15 @@ impl CubeData {
     }
 
     pub fn extract_dual_isosurface(&self, isovalue: f64) -> DualIsosurfaceResult {
-        self.extract_mapped_isosurface_with_range(isovalue, None, "dual", None)
+        self.extract_dual_isosurface_with_options(isovalue, false)
+    }
+
+    pub fn extract_dual_isosurface_with_options(
+        &self,
+        isovalue: f64,
+        full_res: bool,
+    ) -> DualIsosurfaceResult {
+        self.extract_mapped_isosurface_with_options(isovalue, None, "dual", None, None, full_res)
     }
 
     pub fn extract_mapped_isosurface(
@@ -1026,6 +1045,25 @@ impl CubeData {
         custom_range: Option<[f64; 2]>,
         custom_stops: Option<[[f32; 3]; 3]>,
     ) -> DualIsosurfaceResult {
+        self.extract_mapped_isosurface_with_options(
+            isovalue,
+            color_cube,
+            color_mode,
+            custom_range,
+            custom_stops,
+            false,
+        )
+    }
+
+    pub fn extract_mapped_isosurface_with_options(
+        &self,
+        isovalue: f64,
+        color_cube: Option<&CubeData>,
+        color_mode: &str,
+        custom_range: Option<[f64; 2]>,
+        custom_stops: Option<[[f32; 3]; 3]>,
+        full_res: bool,
+    ) -> DualIsosurfaceResult {
         let iso = if isovalue.is_finite() {
             isovalue.abs().max(1e-6)
         } else {
@@ -1037,18 +1075,26 @@ impl CubeData {
             None
         };
 
-        let (positive, surface_value_range, applied_range) = self.marching_cubes_with_stats(
-            iso,
-            false,
-            color_cube,
-            Some(color_mode),
-            explicit_range,
-            custom_stops,
-        );
+        let (positive, surface_value_range, applied_range, applied_stride) =
+            self.marching_cubes_with_stats(
+                iso,
+                false,
+                MarchingCubesColoring {
+                    color_cube,
+                    color_mode: Some(color_mode),
+                    color_range: explicit_range,
+                    custom_stops,
+                },
+                full_res,
+            );
         let has_negative = color_cube.is_none() && self.min_value <= -iso;
         let negative = if has_negative {
-            let (neg_mesh, _, _) =
-                self.marching_cubes_with_stats(iso, true, None, None, None, None);
+            let (neg_mesh, _, _, _) = self.marching_cubes_with_stats(
+                iso,
+                true,
+                MarchingCubesColoring::default(),
+                full_res,
+            );
             if neg_mesh.triangle_count > 0 {
                 Some(neg_mesh)
             } else {
@@ -1077,6 +1123,7 @@ impl CubeData {
             color_scale: scale_str,
             color_range: applied_range,
             surface_value_range,
+            applied_stride: Some(applied_stride),
         }
     }
 
@@ -1127,11 +1174,15 @@ impl CubeData {
         &self,
         isovalue: f64,
         negate: bool,
-        color_cube: Option<&CubeData>,
-        color_mode: Option<&str>,
-        color_range: Option<[f64; 2]>,
-        custom_stops: Option<[[f32; 3]; 3]>,
-    ) -> (IsosurfaceMesh, Option<[f64; 2]>, Option<[f64; 2]>) {
+        coloring: MarchingCubesColoring<'_>,
+        full_res: bool,
+    ) -> (IsosurfaceMesh, Option<[f64; 2]>, Option<[f64; 2]>, usize) {
+        let MarchingCubesColoring {
+            color_cube,
+            color_mode,
+            color_range,
+            custom_stops,
+        } = coloring;
         let [nx, ny, nz] = self.dims;
         if nx < 2 || ny < 2 || nz < 2 {
             return (
@@ -1146,12 +1197,14 @@ impl CubeData {
                 },
                 None,
                 color_range,
+                1usize,
             );
         }
 
-        // Stride down large grids (> 160 on any axis) for ultra-responsive WebGL meshes
+        // Stride down large grids (> 160 on any axis) by default for responsive WebGL preview,
+        // unless `full_res` (stride=1) is explicitly requested for lossless inspection/export.
         let max_dim = nx.max(ny).max(nz);
-        let stride = if max_dim > 160 { 2usize } else { 1usize };
+        let stride = if !full_res && max_dim > 160 { 2usize } else { 1usize };
         let inv_axes = invert_3x3_cols(&self.axes);
 
         let mut positions: Vec<f32> = Vec::new();
@@ -1481,6 +1534,7 @@ impl CubeData {
             },
             surface_value_range,
             applied_range,
+            stride,
         )
     }
 }
@@ -1999,5 +2053,55 @@ mod tests {
         assert_eq!(three_stop_color_map(-1.0, -1.0, 1.0, [lo, mid, hi]), lo);
         assert_eq!(three_stop_color_map(0.0, -1.0, 1.0, [lo, mid, hi]), mid);
         assert_eq!(three_stop_color_map(1.0, -1.0, 1.0, [lo, mid, hi]), hi);
+    }
+
+    #[test]
+    fn test_large_grid_full_res_override_disables_stride_2() {
+        let dims = [165usize, 19, 19];
+        let mut values = Vec::with_capacity(dims[0] * dims[1] * dims[2]);
+        let mut min_v = f64::INFINITY;
+        let mut max_v = f64::NEG_INFINITY;
+        for ix in 0..dims[0] {
+            let x = (ix as f64 - 82.0) * 0.12;
+            for iy in 0..dims[1] {
+                let y = (iy as f64 - 9.0) * 0.25;
+                for iz in 0..dims[2] {
+                    let z = (iz as f64 - 9.0) * 0.25;
+                    let v = (-0.22 * (x * x + y * y + z * z)).exp();
+                    min_v = min_v.min(v);
+                    max_v = max_v.max(v);
+                    values.push(v);
+                }
+            }
+        }
+        let cube = CubeData {
+            title: "elongated_dimer".into(),
+            comment: String::new(),
+            atoms: vec![],
+            dims,
+            origin: [-9.84, -2.25, -2.25],
+            axes: [[0.12, 0.0, 0.0], [0.0, 0.25, 0.0], [0.0, 0.0, 0.25]],
+            values,
+            min_value: min_v,
+            max_value: max_v,
+        };
+
+        let preview = cube.extract_dual_isosurface(0.25);
+        assert_eq!(preview.applied_stride, Some(2));
+        assert!(preview.positive.triangle_count > 50);
+
+        let exact = cube.extract_dual_isosurface_with_options(0.25, true);
+        assert_eq!(exact.applied_stride, Some(1));
+        assert!(
+            exact.positive.triangle_count > preview.positive.triangle_count * 2,
+            "full_res stride=1 should produce >2x triangles vs stride=2 ({} vs {})",
+            exact.positive.triangle_count,
+            preview.positive.triangle_count
+        );
+
+        let bytes = encode_dual_isosurface_binary(&exact, false);
+        let end = 12 + u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        let header: serde_json::Value = serde_json::from_slice(&bytes[12..end]).unwrap();
+        assert_eq!(header["applied_stride"], 1);
     }
 }

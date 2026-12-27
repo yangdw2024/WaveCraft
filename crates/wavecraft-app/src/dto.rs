@@ -42,6 +42,8 @@ pub(crate) struct OrbitalCubeReq {
     pub(crate) isovalue: Option<f64>,
     #[serde(default)]
     pub(crate) omit_inline_mesh: Option<bool>,
+    #[serde(default)]
+    pub(crate) full_res: Option<bool>,
     pub(crate) timeout_secs: Option<u64>,
 }
 
@@ -55,6 +57,8 @@ pub(crate) struct RealspaceReq {
     pub(crate) slice_index: Option<usize>,
     #[serde(default)]
     pub(crate) omit_inline_mesh: Option<bool>,
+    #[serde(default)]
+    pub(crate) full_res: Option<bool>,
     pub(crate) timeout_secs: Option<u64>,
 }
 
@@ -75,6 +79,8 @@ pub(crate) struct IsoQuery {
     pub(crate) color_low: Option<String>,
     pub(crate) color_mid: Option<String>,
     pub(crate) color_high: Option<String>,
+    #[serde(default)]
+    pub(crate) full_res: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -90,6 +96,8 @@ pub(crate) struct EspMappedReq {
     pub(crate) color_high: Option<String>,
     #[serde(default)]
     pub(crate) omit_inline_mesh: Option<bool>,
+    #[serde(default)]
+    pub(crate) full_res: Option<bool>,
     pub(crate) timeout_secs: Option<u64>,
 }
 
@@ -121,6 +129,8 @@ pub(crate) struct WeakReq {
     pub(crate) isovalue: Option<f64>,
     #[serde(default)]
     pub(crate) omit_inline_mesh: Option<bool>,
+    #[serde(default)]
+    pub(crate) full_res: Option<bool>,
     pub(crate) timeout_secs: Option<u64>,
 }
 
