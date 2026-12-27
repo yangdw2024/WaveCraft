@@ -46,3 +46,13 @@ frontend/dist/
 *.key
 *.pem
 *.p12
+
+# Local manuscript build & high-DPI generated figures
+paper/figures/
+paper/build/
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.log
+paper/*.out
+paper/*.pdf

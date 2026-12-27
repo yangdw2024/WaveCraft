@@ -8,10 +8,11 @@ tags:
   - Rust
   - organic photovoltaics
 authors:
-  - name: Dongwang Yang
+  - name: Dewu Yang
+    orcid: 0009-0006-6247-4924
     affiliation: 1
 affiliations:
-  - name: Department of Chemistry, Yanbian University, Yanji, Jilin, China
+  - name: Department of Chemistry, Yanbian University, Yanji, Jilin 133002, China
     index: 1
 date: 27 December 2026
 bibliography: paper.bib

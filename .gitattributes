@@ -9,6 +9,8 @@
 *.yaml text eol=lf
 *.toml text eol=lf
 *.md text eol=lf
+*.tex text eol=lf
+*.bib text eol=lf
 *.bat text eol=crlf
 
 # GitHub Linguist classification to reflect WaveCraft's core Rust + TypeScript stack
@@ -19,3 +21,4 @@ tests/scientific_validation/fixtures/** linguist-vendored
 *.bat linguist-generated
 *.json linguist-generated
 docs/** linguist-vendored
+paper/** linguist-documentation

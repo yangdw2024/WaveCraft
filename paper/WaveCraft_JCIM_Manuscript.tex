@@ -1,0 +1,205 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage[letterpaper,margin=1.0in,columnsep=0.25in]{geometry}
+\usepackage{mathptmx}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+\usepackage[numbers,sort&compress,super]{natbib}
+\usepackage[hyphens]{url}
+\usepackage{hyperref}
+
+\definecolor{acsnavy}{RGB}{15,23,42}
+\definecolor{acsblue}{RGB}{30,58,138}
+\definecolor{acsmuted}{RGB}{71,85,105}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=acsblue,
+  citecolor=acsblue,
+  urlcolor=acsblue,
+  pdftitle={WaveCraft: Zero-Disk WebGPU and Rust Workbench for Multiwfn Wavefunction Analysis},
+  pdfauthor={Dewu Yang}
+}
+
+\setlength{\parskip}{3.5pt plus 1.5pt minus 0.5pt}
+\setlength{\parindent}{0pt}
+\setcounter{secnumdepth}{0}
+\captionsetup{font=small,labelfont={bf,color=acsnavy},labelsep=period}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\textcolor{acsmuted}{\textit{Journal of Chemical Information and Modeling} \,|\, Application Note}}
+\fancyhead[R]{\footnotesize\textcolor{acsmuted}{Yang}}
+\fancyfoot[C]{\footnotesize\textcolor{acsmuted}{\thepage}}
+\renewcommand{\headrulewidth}{0.3pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}%
+  {-10pt \@plus -2pt \@minus -1pt}%
+  {4pt \@plus 1pt}%
+  {\normalfont\normalsize\bfseries\color{acsnavy}\MakeUppercase}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}%
+  {-7pt \@plus -1.5pt \@minus -0.5pt}%
+  {2.5pt \@plus 0.5pt}%
+  {\normalfont\normalsize\bfseries\itshape\color{acsnavy}}}
+\makeatother
+
+\begin{document}
+
+\twocolumn[{%
+  \begin{@twocolumnfalse}
+    {\footnotesize\bfseries\textcolor{acsblue}{JOURNAL OF CHEMICAL INFORMATION AND MODELING \;\textperiodcentered\; APPLICATION NOTE}}\par\vspace{4pt}
+    {\LARGE\bfseries\textcolor{acsnavy}{WaveCraft: Zero-Disk WebGPU and Rust Workbench for Multiwfn Wavefunction Analysis}\par}\vspace{7pt}
+    {\normalsize\bfseries Dewu Yang\textsuperscript{*}\par}\vspace{2pt}
+    {\small\itshape\textcolor{acsmuted}{Department of Chemistry, Yanbian University, Yanji, Jilin 133002, China}\par}\vspace{2pt}
+    {\footnotesize\textcolor{acsmuted}{\textsuperscript{*}Corresponding Author. E-mail: \href{mailto:yangdw2021@gmail.com}{yangdw2021@gmail.com}. ORCID: \href{https://orcid.org/0009-0006-6247-4924}{0009-0006-6247-4924}}\par}\vspace{8pt}
+    \hrule height 0.6pt \vspace{6pt}
+    {\small\textbf{ABSTRACT:} Quantitative electronic wavefunction analysis is central to interpreting chemical bonding, noncovalent interactions, and frontier-orbital energetics, yet high-throughput visual workflows remain constrained by multi-hundred-megabyte Gaussian cube (\texttt{.cub}) disk I/O and version-sensitive terminal menu scripts. We present WaveCraft (\texttt{v4.1.5}), an open-source (MIT) Rust and WebGPU desktop workbench that couples an in-memory Gaussian-type orbital (GTO) evaluator and $4\times 4\times 4$ tiled WGSL compute shaders with deterministic, version-fingerprinted orchestration of Multiwfn (\texttt{2026.12.26}). Across closed-shell, open-shell unrestricted, effective-core-potential, and ORCA \texttt{orca\_2mkl} spherical-harmonic wavefunctions, WaveCraft reproduces Multiwfn orbital amplitudes to better than $10^{-8}$~a.u.\ without writing intermediate cube files while inspecting multi-gigabyte organic photovoltaic tetramers up to 5.63~GB (\texttt{p4-PM6}, 626 atoms) in 41.3~ms ($901\times$ faster than full-file parsing). Prebuilt native bundles for Windows, Linux (\texttt{glibc <= 2.17}), and macOS, alongside PyPI, npm, and \texttt{conda-forge} packages, provide an accessible, reproducible bridge between quantum-chemical calculations, molecular dynamics charge parameterization, and publication-grade 3D visualization.\par}\vspace{4pt}
+    {\small\textbf{KEYWORDS:} \textit{quantum chemistry; wavefunction analysis; Multiwfn; WebGPU; Rust; organic photovoltaics}\par}\vspace{6pt}
+    \begin{center}
+      {\footnotesize\bfseries\textcolor{acsnavy}{For Table of Contents Only}\par}\vspace{2pt}
+      \includegraphics[width=3.25in]{figures/toc_graphic.png}
+    \end{center}
+    \vspace{4pt}\hrule height 0.6pt \vspace{10pt}
+  \end{@twocolumnfalse}
+}]
+
+\section{1. Introduction}
+Electronic wavefunction post-processing translates raw self-consistent field (SCF) and post-Hartree--Fock outputs into physically interpretable descriptors of covalent bonding, charge transfer, steric repulsion, and optical excitations. Over the past decade, Multiwfn\cite{Lu2012Multiwfn,Lu2024Multiwfn} has become an indispensable calculation engine across computational chemistry, supporting real-space, Hilbert-space, conceptual density functional theory (DFT), and population analyses for wavefunctions produced by Gaussian, ORCA,\cite{Neese2025ORCA6} Q-Chem, CP2K, and related electronic-structure packages. In routine research, however, interactive molecular orbital (MO), electrostatic potential (ESP), and weak-interaction analyses typically rely on multi-tool chains combining terminal Multiwfn sessions with external viewers such as VMD\cite{Humphrey1996VMD} or Avogadro.\cite{Hanwell2012Avogadro}
+
+When screening dozens to hundreds of donor--acceptor conformers, photocatalysts, or transition-metal complexes, three engineering bottlenecks emerge. First, conventional orbital and surface workflows are disk-bound: evaluating even a single frontier orbital on a fine three-dimensional grid and serializing a formatted Gaussian \texttt{.cub} file introduces hundreds of megabytes of disk I/O and prevents continuous, real-time isovalue exploration. Second, as Multiwfn evolves rapidly---incorporating modern descriptors such as the independent gradient model based on Hirshfeld partition (IGMH)\cite{Johnson2010NCI,Lu2022IGMH} alongside updated submenus---hardcoded integer keystroke scripts frequently drift across binary releases, silently misrouting commands or failing on legacy builds. Third, transferring computed frontier-orbital levels, surface ESP extrema, and atomic partial charges into downstream molecular dynamics (MD) force-field builders or 600~DPI publication figures often requires ad hoc text parsing.
+
+To resolve these bottlenecks in alignment with community standards for open research software in cheminformatics and molecular modeling,\cite{NunesAlves2026JCIM} we developed WaveCraft (\texttt{v4.1.5}),\cite{Yang2026WaveCraft} an MIT-licensed Rust and WebGPU workbench. WaveCraft neither modifies nor redistributes proprietary third-party binaries; instead, it pairs an independent, memory-safe Rust wavefunction parser and browser-side WebGPU WGSL \texttt{@compute} orbital engine with a fail-closed, version-fingerprinted Multiwfn (\texttt{2026.12.26}) process orchestrator. This hybrid design delivers zero-disk interactive 3D frontier-orbital rendering, sub-50~ms inspection of multi-gigabyte formatted checkpoint files, and one-click access to Multiwfn's analytical modules across Windows, Linux high-performance computing (HPC) clusters, and macOS.
+
+\section{2. Software Architecture and Mathematical Formulation}
+
+\subsection{2.1 Modular Rust Core and 128 KB Early-Exit Streaming}
+WaveCraft separates low-level numerical parsing (\texttt{wavecraft-core} and \texttt{wavecraft-qc-core}) from asynchronous HTTP/WebSocket serving (\texttt{wavecraft-app}, built on Tokio and Axum) and the client-side React~19, TypeScript, and Three.js interface. Across more than 70 modular Rust and TypeScript source files, production code paths enforce strict error propagation with zero \texttt{.unwrap()} calls, bounded memory guards, and Linux \texttt{glibc <= 2.17} binary linkage compatible with enterprise RHEL and Rocky Linux 8+ compute nodes.
+
+Large quantum-chemical checkpoint files often exceed several gigabytes due to dense two-electron or Hessian blocks located after the basis-set and orbital-energy headers. For files $\ge 64$~MB, WaveCraft's \texttt{/api/inspect} endpoint engages a zero-copy 128~KB early-exit streaming scanner with automatic UTF-8, UTF-16LE, and GBK (\texttt{LossyLines}) byte decoding. Atomic coordinates, effective-core-potential (ECP) inner-core electron counts, spin-resolved $\alpha/\beta$ occupations, and HOMO--LUMO gaps are extracted in tens of milliseconds without loading multi-gigabyte trailing matrices into RAM.
+
+\subsection{2.2 Zero-Disk In-Memory GTO Evaluation and WebGPU Compute}
+To eliminate intermediate \texttt{.cub} files during orbital exploration, WaveCraft extracts contracted Gaussian-type orbital (GTO) shells and molecular orbital coefficient matrices directly into memory from \texttt{.fchk}/\texttt{.fch} (including shared diffuse \texttt{SP} shells and unrestricted spin channels), \texttt{.molden} and \texttt{.molden.input}, \texttt{.wfn}, \texttt{.wfx}, and Multiwfn \texttt{.mwfn}/\texttt{.bmwfn} archives.\cite{Schlegel1995Spherical,Lu2021Mwfn} Defining the nuclear displacement $\mathbf{r}_\mu = \mathbf{r} - \mathbf{R}_\mu$ ($r_\mu = \|\mathbf{r}_\mu\|$), each molecular orbital amplitude at real-space position $\mathbf{r} = (x, y, z)$ is evaluated as
+\begin{equation}\label{eq:gto}
+  \psi_i(\mathbf{r}) = \sum_{\mu=1}^{N}\sum_{p=1}^{K_\mu} C_{\mu i}\,\tilde{d}_{\mu p}\, S_{lm}(\mathbf{r}_\mu)\, \mathrm{e}^{-\alpha_{\mu p} r_\mu^2}
+\end{equation}
+where $C_{\mu i}$ is the MO coefficient of basis function $\mu$ centered at $\mathbf{R}_\mu$, $S_{lm}(\mathbf{r}_\mu)$ denotes either Cartesian polynomial prefactors or Schlegel--Frisch pure real solid harmonics (\texttt{5D}, \texttt{7F}, \texttt{9G}),\cite{Schlegel1995Spherical} and $\tilde{d}_{\mu p}$ incorporates primitive normalization and contraction weights. Because utilities such as ORCA's \texttt{orca\_2mkl} emit pre-normalized primitive contractions inside \texttt{.molden} files, WaveCraft analytically integrates each contracted shell's self-overlap on ingest and renormalizes $\tilde{d}_{\mu p}$ whenever deviation from unity is detected.
+
+Pre-normalized primitive arrays stream to a WebGPU WGSL \texttt{@compute @workgroup\_size(4, 4, 4)} kernel that cooperatively loads batches of 64 primitives into workgroup shared memory (\texttt{var<workgroup> tile\_prims}) and applies per-shell bounding-sphere radial cutoffs before accumulating eq~\ref{eq:gto}. When WebGPU is unavailable on older remote desktops, execution falls back transparently to an off-main-thread Web Worker evaluator. Isosurfaces are extracted via a slab-welded Marching Cubes engine\cite{Lorensen1987MarchingCubes} that caches the scalar field in memory, permitting continuous positive/negative lobe isovalue scrubbing with zero network round-trips and zero disk writes.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig1_workbench.png}
+  \caption{Overview of the WaveCraft (\texttt{v4.1.5}) workbench across four representative workflows: \textbf{(a)} light-mode File Hub and zero-copy wavefunction inspector displaying spin-resolved orbital metadata and Multiwfn \texttt{2026.12.26} engine status; \textbf{(b)} zero-disk WebGPU 3D frontier-orbital isosurface rendering (\texttt{benzene.fch} HOMO, 36,000 triangles) with live isovalue scrubbing; \textbf{(c)} real-space ESP-mapped $\rho = 0.001$~a.u.\ molecular surface (\texttt{H2O.fch}) with dual-unit VMD blue--white--red (BWR) colorbars (\texttt{kcal/mol} and \texttt{a.u.}); and \textbf{(d)} synchronized 3D IGMH noncovalent interaction isosurface and two-dimensional $\mathrm{sign}(\lambda_2)\rho$ scatter plot (\texttt{C2H4\_HF.wfn}).}
+  \label{fig:workbench}
+\end{figure*}
+
+\subsection{2.3 Version-Fingerprinted Multiwfn 2026.12.26 Orchestration}
+For real-space integrations and population analyses delegated to Multiwfn, WaveCraft resolves submenu paths through a declarative contract table (\texttt{menu\_contracts.json}) matched against the binary's startup release banner. If a user invokes a Multiwfn \texttt{2026.12} capability while pointing to an older \texttt{3.8} executable whose submenu indices would otherwise silently fall through to Hirshfeld charges, WaveCraft fails closed with an explicit \texttt{HTTP 400} version diagnostic.
+
+Deep integration with Multiwfn \texttt{2026.12.24--2026.12.26} exposes four newly introduced quantum-chemical capabilities directly inside the graphical workbench. First, point-group orbital and Slater-determinant electronic-state irreducible representation (IRREP) purity decomposition (\texttt{Menu 6 -> 39}, exporting \texttt{orbsym.txt}) resolves long-standing \texttt{?} symmetry-assignment failures encountered in broken-symmetry or degenerate Gaussian calculations, supporting Abelian and high-order point groups including $D_{9h}$, $D_{\infty h}$, and $K_h$. Second, OpenMP-accelerated two-electron Coulomb $J_{ij} = (ii|jj)$ and exchange $K_{ij} = (ij|ij)$ integrals (\texttt{Menu 200 -> 17}, in Mulliken notation) enable rapid estimation of vertical first-order singlet--triplet HOMO--LUMO exchange splittings:
+\begin{equation}\label{eq:est}
+  \Delta E_{\mathrm{ST}} \approx 2K_{\mathrm{HL}} = 2(\psi_{\mathrm{H}}\psi_{\mathrm{L}} \mid \psi_{\mathrm{H}}\psi_{\mathrm{L}})
+\end{equation}
+Third, WaveCraft exposes \texttt{POD2L} and \texttt{DIPRO} fragment electronic coupling (\texttt{Menu 300 -> 12}), binary \texttt{.bmwfn} high-speed storage (\texttt{Menu 100 -> 2 -> 40}), and 23 atomic charge schemes spanning wavefunction-derived models---including atomic dipole moment corrected Hirshfeld (ADCH)\cite{Lu2012ADCH} and Hu--Lu--Yang (HLY) ESP fitting\cite{Hu2007HLY}---as well as geometry-only force-field charges (\texttt{QEq},\cite{Rappe1991QEq} \texttt{EQEq},\cite{Wilmer2012EQEq} \texttt{EEQBC},\cite{Froitzheim2025EEQBC} \texttt{MMFF94}, \texttt{AM1-BCC}, and \texttt{ABCG2}) directly on \texttt{.xyz}, \texttt{.pdb}, \texttt{.cif}, and \texttt{.mol2} structures. Fourth, quantitative molecular surface analysis (\texttt{Menu 12}, accelerated by Multiwfn's Libreta integral engine) computes 25 surface descriptors on the $\rho = 0.001$~a.u.\ van der Waals isosurface, including extrema ($V_{s,\min}$, $V_{s,\max}$) and the molecular polarity index ($\mathrm{MPI}$) over $N_v$ surface vertices of area $A_k$ and total area $A$:
+\begin{equation}\label{eq:mpi}
+  \mathrm{MPI} = \frac{1}{A}\sum_{k=1}^{N_v} \left|V_s(\mathbf{r}_k)\right| A_k
+\end{equation}
+
+\section{3. Installation, Workflows, and Ecosystem Interoperability}
+WaveCraft requires zero Python or Node.js runtime dependencies for end users. Standalone native archives (\texttt{windows-x86\_64}, \texttt{linux-x86\_64}, \texttt{macos-arm64}, and \texttt{macos-x86\_64}), verified by \texttt{SHA256SUMS.txt}, launch a local loopback server and open the GPU-accelerated browser workbench directly. Command-line installation is supported via PyPI (\texttt{pip install wavecraft-gui}), npm (\texttt{npx @yangdw2024/wavecraft}), \texttt{conda-forge} (\texttt{rattler-build} CEP-13 \texttt{v1} recipe), and Homebrew. WaveCraft auto-discovers \texttt{Multiwfn}, \texttt{Multiwfn\_noGUI}, or \texttt{Multiwfn.exe} on \texttt{PATH} or user-configured directories while keeping native inspection, zero-disk WebGPU orbital rendering, and ORCA/Gaussian vibrational/optical spectrum parsing fully operational even when Multiwfn is absent.
+
+The user interface organizes 14 specialized workspaces into four collapsible groups (Figure~\ref{fig:workbench}): \textit{(i)}~\textbf{Data \& 3D Viewport} (File Hub, 3D Structure \& Orbitals with IRREP and 2e integral panels, and Real-Space Analysis housing the Universal ESP Publication Suite); \textit{(ii)}~\textbf{Electronic Structure \& Spectra} (23-scheme Atomic Charges, Bond Orders, single- and multi-molecule HOMO/LUMO Orbital Composition diagrams, density of states, click-to-animate ORCA 4--7 and Gaussian 3D normal-mode Spectra, and Weak Interactions covering NCI, IGM, IGMH, mIGM, IRI, and DORI with breadth-first covalent fragment auto-detection); \textit{(iii)}~\textbf{Advanced \& Export Tools} (QTAIM critical points, HOMA/FLU/MCI aromaticity, orbital-weighted Fukui indices, MPP/SDP molecular planarity, a 500-molecule asynchronous batch queue, a 120-template Function Menu console, and an RFC~5987 UTF-8 safe Export Hub); and \textit{(iv)}~\textbf{AI Agent \& Linux HPC Center}.
+
+In a typical donor--acceptor screening workflow, a researcher drops a batch of \texttt{.fchk} or \texttt{.molden} files into the File Hub, compares aligned multi-molecule frontier-orbital energy diagrams with embedded transparent MO thumbnails, scrubs 3D WebGPU orbital isosurfaces in real time, and invokes the Universal ESP Publication Suite (\texttt{Menu 12 -> 0 -> 9}). The suite streams \texttt{vtx.pdb} surface vertices in under 40~ms for re-binned area distributions across 10 scientific colormaps, exports 25-descriptor comparative tables to CSV, Word, or \LaTeX, and writes portable relative-path VMD \texttt{.tcl} scripts. Three-dimensional scenes export losslessly as binary glTF~2.0 (\texttt{.glb}), \texttt{opv.molecule.v1} topology payloads, and \texttt{molnova.scene.v1} (\texttt{ecofig.style.v1}) visual specifications, alongside $2\times$--$4\times$ theme-decoupled transparent PNG renders. For remote cluster workflows, the Linux HPC Center reads \texttt{\textasciitilde/.ssh/config} and WSL2 distributions, provides SFTP transfer and read-only Slurm/SGE/PBS queue probes, and strips credentials before writing batch scripts.
+
+\begin{table*}[!t]
+  \centering
+  \caption{Pointwise Zero-Disk GTO Wavefunction Accuracy at Off-Symmetry Probe Coordinate $\mathbf{r} = (0.7, -0.4, 0.9)$~Bohr Compared against Multiwfn (\texttt{2026.12.26})}
+  \label{tab:gto}
+  \small
+  \begin{tabularx}{\textwidth}{l X c r r}
+    \toprule
+    \textbf{Benchmark System} & \textbf{Basis \& Format Feature} & \textbf{Orbital} & \textbf{WaveCraft $\psi(\mathbf{r})$ (a.u.)} & \textbf{$|\Delta\psi|$ vs.\ Multiwfn (a.u.)} \\
+    \midrule
+    \texttt{benzene.fch} & RHF Cartesian GTO & MO \#21 & $+0.0347018700$ & $4.39 \times 10^{-9}$ \\
+    \texttt{CH3Cl\_631+Gxx.fch} & Shared diffuse \texttt{SP} shells & MO \#13 & $+0.2165201950$ & $6.01 \times 10^{-9}$ \\
+    \texttt{Au\_def2TZVP.fch} & UHF \texttt{5D} + \texttt{7F} spherical (60 ECP $\mathrm{e}^-$) & MO \#10 / \#19 & $-0.0029671212$ & $8.77 \times 10^{-9}$ \\
+    \texttt{CO.molden} & ORCA \texttt{orca\_2mkl} \texttt{[5D]} renormalization & MO \#7 & $-0.0955162724$ & $7.58 \times 10^{-9}$ \\
+    \texttt{HNO2\_FOD.molden.input} & Fractional occupation \texttt{[5D]} & MO \#12 & $-0.0972536006$ & $6.01 \times 10^{-10}$ \\
+    \texttt{benzene.wfn} & Expanded Cartesian GTF primitives & MO \#21 & $+0.0347018695$ & $4.71 \times 10^{-10}$ \\
+    \texttt{Cl\_lanl2.wfx} & Open-shell ECP \texttt{.wfx} (10 core $\mathrm{e}^-$) & MO \#4 & $-0.0885786319$ & $1.89 \times 10^{-10}$ \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig2_benchmarks.png}
+  \caption{Quantitative accuracy and scaling benchmarks of WaveCraft (\texttt{v4.1.5}): \textbf{(a)} log-scale pointwise orbital amplitude deviation $|\Delta\psi(\mathbf{r})|$ at $\mathbf{r} = (0.7, -0.4, 0.9)$~Bohr relative to Multiwfn \texttt{2026.12.26} across seven wavefunction formats and angular-momentum types (red dashed line marks the $10^{-8}$~a.u.\ acceptance threshold); and \textbf{(b)} multi-hundred-megabyte to multi-gigabyte organic photovoltaic \texttt{.fchk} inspection latency comparing full-file parsing against WaveCraft's 128~KB early-exit streaming engine ($33\times$ to $901\times$ speedup up to 5.63~GB \texttt{p4-PM6}).}
+  \label{fig:benchmarks}
+\end{figure*}
+
+\section{4. Validation Benchmarks and Organic Photovoltaic Case Studies}
+
+\subsection{4.1 Analytical CI Suite and Pointwise GTO Parity}
+WaveCraft separates self-contained analytical unit tests from external reference benchmarks. On every continuous-integration push across Linux, macOS, and Windows, \texttt{cargo test --workspace} executes 16 zero-dependency scientific fixtures verifying closed-shell RHF/RKS, open-shell UKS doublet and UHF triplet frontier-orbital gaps ($< 10^{-4}$~eV), Pt and Au 60-core-electron ECP parsing, Fortran \texttt{D}-exponent \texttt{.wfn} spin-channel energy-reset detection, non-orthogonal triclinic lattice trilinear interpolation ($< 10^{-5}$ off-grid error), and radial Gaussian Marching Cubes surface integration.
+
+To validate the zero-disk GTO evaluator (eq~\ref{eq:gto}) against Multiwfn (\texttt{2026.12.26}), orbital amplitudes $\psi_i(\mathbf{r})$ were evaluated at an off-symmetry probe point $\mathbf{r} = (0.7, -0.4, 0.9)$~Bohr across seven representative formats and basis-set topologies (Table~\ref{tab:gto} and Figure~\ref{fig:benchmarks}a). Across Cartesian RHF shells, shared diffuse \texttt{SP} shells (\texttt{CH3Cl}), open-shell UHF \texttt{5D} + \texttt{7F} spherical harmonics with 60 ECP core electrons (\texttt{Au}), ORCA \texttt{orca\_2mkl} pre-normalized \texttt{[5D]} contractions (\texttt{CO}), fractional-occupation orbitals (\texttt{HNO2}), and expanded \texttt{.wfn}/\texttt{.wfx} primitives, absolute deviations $|\Delta\psi|$ remain between $1.89 \times 10^{-10}$ and $8.77 \times 10^{-9}$~a.u., well within the $10^{-8}$~a.u.\ acceptance gate. On ${\sim}531{,}000$-voxel $\rho = 0.001$~a.u.\ grids, WaveCraft's Marching Cubes extractor completes in 2.17--2.61~ms and matches Multiwfn \texttt{Menu 12} marching-tetrahedra surface areas within 0.31\% (\texttt{H2O}: 43.286 vs.\ 43.154~\AA$^2$) and 0.24\% (\texttt{CH3Cl}: 81.062 vs.\ 80.870~\AA$^2$), while confirming a $3.40\times$ Libreta ESP speedup on a 25-atom hydrogen-bonded dimer (5.214~s $\to$ 1.532~s, $\Delta\mathrm{Area} = 0.00000$~\AA$^2$).
+
+\begin{table*}[!t]
+  \centering
+  \caption{Cross-Engine Energy Parity and Multi-Gigabyte Organic Photovoltaic Wavefunction Scaling Benchmarks}
+  \label{tab:opv}
+  \small
+  \begin{tabularx}{\textwidth}{l X r r r}
+    \toprule
+    \textbf{System (Engine)} & \textbf{Size / Scale} & \textbf{$\Delta E$ vs.\ Multiwfn (Ha)} & \textbf{Gap (eV)} & \textbf{Inspect Latency (Speedup)} \\
+    \midrule
+    \texttt{c4h4s} (G16 / CalChem \texttt{5d}) & 1.44 MB $\cdot$ 9 at.\ / 185 bf & $0.00 \times 10^{0}$ & 6.0388 & 128.1 ms ($\Delta\mathrm{Gap} = 0.0000$) \\
+    \texttt{Caffeine} (REST) & 1.11 MB $\cdot$ 24 at.\ / 216 bf & $0.00 \times 10^{0}$ & 5.1321 & 116.5 ms (full parse) \\
+    \texttt{DNTT} (G16 / CalChem \texttt{5d}) & 14.75 MB $\cdot$ 36 at.\ / 616 bf & $0.00 \times 10^{0}$ & 3.3064 & 143.4 ms ($\Delta\mathrm{Gap} = 0.0000$) \\
+    \texttt{Y6} / \texttt{BTP-4F} (G16) & 251.95 MB $\cdot$ 199 at.\ / 2,494 bf & $0.00 \times 10^{0}$ & 2.0283 & Fast-path $\ge 64$ MB \\
+    \texttt{BTP-4Br} (G16) & 272.38 MB $\cdot$ 199 at.\ / 2,598 bf & $0.00 \times 10^{0}$ & 2.0077 & $1{,}118.0 \to \mathbf{33.6\text{ \textbf{ms}}}$ ($\mathbf{33\times}$) \\
+    \texttt{BTP-ClFFCl} (G16) & 255.05 MB $\cdot$ 199 at.\ / 2,510 bf & $0.00 \times 10^{0}$ & 2.0331 & ESP 114k vtx: \textbf{19.8 ms} \\
+    \texttt{HDO-4Cl} (G16) & 332.18 MB $\cdot$ 231 at.\ / 2,862 bf & $0.00 \times 10^{0}$ & 2.1651 & $1{,}247.8 \to \mathbf{24.6\text{ \textbf{ms}}}$ ($\mathbf{51\times}$) \\
+    \texttt{p2-D18} dimer (G16) & 412.70 MB $\cdot$ 364 atoms & $-13{,}691.011281^{\mathrm{a}}$ & 2.3897 & $1{,}544.4 \to \mathbf{19.9\text{ \textbf{ms}}}$ ($\mathbf{78\times}$) \\
+    \texttt{p4-D18} tetramer (G16) & 1.56 GB $\cdot$ 726 atoms & $-27{,}380.846800^{\mathrm{a}}$ & 2.3201 & $6{,}315.5 \to \mathbf{32.1\text{ \textbf{ms}}}$ ($\mathbf{197\times}$) \\
+    \texttt{p4-PM6} (\texttt{wdef2TZVP}, G16) & 5.63 GB $\cdot$ 626 atoms & $-24{,}693.428619^{\mathrm{a}}$ & 5.6987 & $37{,}218.5 \to \mathbf{41.3\text{ \textbf{ms}}}$ ($\mathbf{901\times}$) \\
+    \bottomrule
+  \end{tabularx}
+  \vspace{2pt}
+  {\footnotesize\raggedright\textcolor{acsmuted}{\textsuperscript{a}Total SCF energies (Ha) extracted directly via the 128~KB early-exit header stream on multi-hundred-megabyte to 5.63~GB oligomers (\texttt{at.} = atoms; \texttt{bf} = basis functions).}\par}
+\end{table*}
+
+\subsection{4.2 Cross-Engine Parity and Multi-Gigabyte OPV Scaling}
+Organic photovoltaic donor polymers and Y6-class non-fullerene acceptors (NFAs) routinely contain 200--750 atoms and 2,500+ basis functions, producing formatted checkpoint files between 250~MB and 5.6~GB that stall conventional desktop visualizers. We benchmarked WaveCraft across multi-engine reference systems generated by Gaussian~16, CalChem, REST, and ORCA alongside full-scale NFA monomers (\texttt{Y6}/\texttt{BTP-4F}, \texttt{BTP-4Br}, \texttt{BTP-ClFFCl}, \texttt{HDO-4Cl}) and conjugated donor oligomers (\texttt{p2-D18}, \texttt{p4-D18}, and \texttt{p4-PM6}; Table~\ref{tab:opv} and Figure~\ref{fig:benchmarks}b).
+
+Across every cross-checked system---including linearly dependent \texttt{5d} basis sets in \texttt{DNTT} (616 basis functions)---WaveCraft reproduces Multiwfn total SCF energies to bit-identical precision ($\Delta E = 0.00 \times 10^0$~Ha) and yields zero HOMO--LUMO gap discrepancy ($\Delta\mathrm{Gap} = 0.0000$~eV) between Gaussian~16 and CalChem wavefunctions. Activating the 128~KB early-exit fast path reduces \texttt{/api/inspect} latency on \texttt{BTP-4Br} (272.38~MB) from 1,118.0~ms to 33.6~ms ($33\times$), on \texttt{HDO-4Cl} (332.18~MB) from 1,247.8~ms to 24.6~ms ($51\times$), on the \texttt{p4-D18} tetramer (1.56~GB, 726 atoms) from 6,315.5~ms to 32.1~ms ($197\times$), and on the \texttt{p4-PM6} tetramer (\texttt{wdef2TZVP}, 5.63~GB, 626 atoms) from 37,218.5~ms to 41.3~ms ($901\times$). Furthermore, in comparative halogenation studies of asymmetric \texttt{BTP-ClFFCl} (114,431 surface vertices) and \texttt{HDO-4Cl} (129,510 vertices), the Universal ESP Publication Suite re-bins precomputed \texttt{Menu 12} vertex clouds in 19.8~ms and 37.0~ms, respectively, resolving subtle electrostatic shifts ($V_{s,\min} = -32.30$ vs.\ $-34.30$~kcal/mol; $V_{s,\max} = +26.67$ vs.\ $+24.10$~kcal/mol; $\mathrm{MPI} = 7.37$ vs.\ $6.95$~kcal/mol) that govern intermolecular donor--acceptor packing and charge generation.
+
+\subsection{4.3 Methodological Scope and Long-Term Maintenance}
+WaveCraft transparently surfaces operational boundaries in the user interface. First, for ultra-fine volumetric cubes exceeding $160^3$ voxels, interactive viewport preview defaults to \texttt{stride = 2} to sustain 60~fps camera rotation while exposing a one-click \texttt{1:1} full-resolution (\texttt{stride = 1}) override for final mesh export; quantitative ESP descriptors (eq~\ref{eq:mpi}) always read full-precision Multiwfn \texttt{Menu 12} integrations. Second, experimental periodic parsers (\texttt{.cif} symmetry expansion, VASP \texttt{DOSCAR}/\texttt{EIGENVAL}, and CP2K \texttt{.pdos}) are included for crystal structure inspection, whereas periodic Bloch-wavefunction evaluation is scheduled for future \texttt{v4.x} releases alongside continued Multiwfn contract updates.
+
+\section{5. Data and Software Availability}
+WaveCraft (\texttt{v4.1.5}) is open-source software released under the permissive MIT License, allowing unrestricted academic, educational, and commercial use without registration or fee. Source code, cross-platform prebuilt binaries (\texttt{Windows x64}, \texttt{Linux x64 glibc <= 2.17}, \texttt{macOS arm64/x64}), \texttt{menu\_contracts.json} specifications, and the 16-fixture automated scientific validation suite (\texttt{tests/scientific\_validation/}) are publicly available without login at \url{https://github.com/yangdw2024/WaveCraft} (live documentation portal: \url{https://yangdw2024.github.io/WaveCraft/}) and permanently archived on Zenodo at \url{https://doi.org/10.5281/zenodo.25469910} (concept record: \url{https://doi.org/10.5281/zenodo.24931956}). Command-line distributions are hosted on PyPI (\url{https://pypi.org/project/wavecraft-gui/}) and npm (\url{https://www.npmjs.com/package/@yangdw2024/wavecraft}). Multiwfn is independently available from \url{http://sobereva.com/multiwfn/}.
+
+\section*{Author Information}
+\textbf{Corresponding Author}\\
+\textbf{Dewu Yang} --- \textit{Department of Chemistry, Yanbian University, Yanji, Jilin 133002, China;} \href{https://orcid.org/0009-0006-6247-4924}{orcid.org/0009-0006-6247-4924}; E-mail: \href{mailto:yangdw2021@gmail.com}{yangdw2021@gmail.com}\\
+\textbf{Notes:} The author declares no competing financial interest.
+
+\section*{Acknowledgments}
+The author gratefully acknowledges Prof. Tian Lu (Beijing Kein Research Center for Natural Sciences) for developing and maintaining Multiwfn and for publicly documenting the \texttt{.mwfn} and \texttt{.bmwfn} electronic wavefunction specifications.
+
+\bibliographystyle{unsrt}
+\bibliography{paper}
+
+\end{document}

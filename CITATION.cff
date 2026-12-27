@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software in your research, please cite it as below."
 type: software
-title: "WaveCraft: High-Performance Rust + WebGL Wavefunction Visualization Workbench"
+title: "WaveCraft: Zero-Disk WebGPU and Rust Workbench for Multiwfn Wavefunction Analysis"
 version: "4.1.5"
 date-released: "2026-12-26"
 doi: "10.5281/zenodo.24931956"
@@ -10,13 +10,15 @@ repository-code: "https://github.com/yangdw2024/WaveCraft"
 url: "https://github.com/yangdw2024/WaveCraft"
 authors:
   - family-names: "Yang"
-    given-names: "dw"
+    given-names: "Dewu"
+    affiliation: "Department of Chemistry, Yanbian University, Yanji, Jilin 133002, China"
     orcid: "https://orcid.org/0009-0006-6247-4924"
-abstract: "Desktop wavefunction and real-space electron density visualization workbench built in Rust and React/Three.js, featuring f64 Gaussian Cube parsing, Marching Cubes isosurfaces, and publication-grade ESP/RDG/orbital exports."
+abstract: "Zero-disk WebGPU and Rust wavefunction and real-space electron density analysis workbench for Multiwfn, featuring in-memory GTO orbital evaluation, f64 Gaussian Cube parsing, Marching Cubes isosurfaces, and publication-grade ESP/IGMH/orbital exports."
 keywords:
   - "wavefunction-analysis"
   - "multiwfn"
   - "molecular-orbitals"
+  - "webgpu"
   - "esp"
   - "rust"
   - "computational-chemistry"
