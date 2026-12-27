@@ -12,7 +12,7 @@ authors:
     orcid: 0009-0006-6247-4924
     affiliation: 1
 affiliations:
-  - name: Department of Chemistry, Yanbian University, Yanji, Jilin 133002, China
+  - name: Independent Researcher
     index: 1
 date: 27 December 2026
 bibliography: paper.bib

@@ -906,16 +906,16 @@ fn test_publication_esp_suite_parsers_and_portable_tcl() {
     assert!(!tcl.contains(":/"));
 
     let tcl_custom = generate_vmd_esp_tcl_with_files(
-        "HDO4Cl",
+        "DEMO_NFA",
         0.001,
         -0.055,
         0.038,
-        Some("dir/HDO4Cl_mol.pdb"),
+        Some("dir/DEMO_NFA_mol.pdb"),
         Some("density.cub"),
         Some("ESP.cub"),
-        Some("HDO4Cl_surfanalysis.pdb"),
+        Some("DEMO_NFA_surfanalysis.pdb"),
     );
-    assert!(tcl_custom.contains("mol new HDO4Cl_mol.pdb"));
+    assert!(tcl_custom.contains("mol new DEMO_NFA_mol.pdb"));
     assert!(tcl_custom.contains("mol new density.cub"));
     assert!(tcl_custom.contains("mol addfile ESP.cub"));
     assert!(tcl_custom.contains("mol scaleminmax $cubid 0 -0.0550 0.0380"));

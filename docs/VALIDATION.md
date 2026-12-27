@@ -125,8 +125,8 @@ Reproduced locally using [`tests/scientific_validation/verify_opv_and_cross_engi
 | `DNTT` (CalChem, `5d lindep`) | 8.74 MB | 36 | 616 | **`0.00e+00 Ha`** | 3.3064 | 161.0 ms (`ΔGap vs G16 = 0.0000`) | — |
 | `Y6` (`BTP-4F`, G16) | 251.95 MB | 199 | 2,494 | **`0.00e+00 Ha`** | 2.0283 | 1,111.5 ms (fast-path threshold lowered to 64 MB) | — |
 | `BTP-4Br` (G16) | 272.38 MB | 199 | 2,598 | **`0.00e+00 Ha`** | 2.0077 | 1,118.0 ms → **33.6 ms** | **33×** |
-| `BTP-ClFFCl` (B3LYP, G16) | 255.05 MB | 199 | 2,510 | **`0.00e+00 Ha`** | 2.0331 | 884.7 ms | — |
-| `HDO-4Cl` (B3LYP, G16) | 332.18 MB | 231 | 2,862 | **`0.00e+00 Ha`** | 2.1651 | 1,247.8 ms → **24.6 ms** | **51×** |
+| `NFA-A` (B3LYP, G16) | 255.05 MB | 199 | 2,510 | **`0.00e+00 Ha`** | 2.0331 | 884.7 ms | — |
+| `NFA-B` (B3LYP, G16) | 332.18 MB | 231 | 2,862 | **`0.00e+00 Ha`** | 2.1651 | 1,247.8 ms → **24.6 ms** | **51×** |
 | `p2-D18` dimer (OPT, G16) | 412.70 MB | 364 | — | `E = -13691.011281 Ha` | 2.3897 | 1,544.4 ms → **19.9 ms** | **78×** |
 | `p4-D18` tetramer (OPT, G16) | **1.56 GB** | **726** | — | `E = -27380.846800 Ha` | 2.3201 | 6,315.5 ms → **32.1 ms** | **197×** |
 | `p4-PM6` tetramer (OPT, G16) | **1.73 GB** | **626** | — | `E = -24688.470382 Ha` | 5.7464 | 7,200.7 ms → **30.1 ms** | **239×** |
@@ -134,9 +134,9 @@ Reproduced locally using [`tests/scientific_validation/verify_opv_and_cross_engi
 | **`p4-PM6` tetramer (`wdef2TZVP`, G16)** | **5.63 GB** | **626** | — | `E = -24693.428619 Ha` | 5.6987 | **37,218.5 ms → 41.3 ms** | **901×** |
 
 *Real large volumetric Cubes & ESP Suite folders*:
-- `BTP-FClFCl_density.cub` (**24.35 MB**) inspect: `289.2 ms` (`HTTP 200`); `ClFFCl_surf.cub` (**80.56 MB**) inspect: `635.9 ms` (`HTTP 200`).
-- `ClFFCl` ESP Suite (**114,431** vertices): **`19.8 ms`**, `Vs,min = -32.30 kcal/mol`, `Vs,max = +26.67 kcal/mol`, `MPI = 7.37 kcal/mol`, polar area `28.04%`, peak `[0, 5] = 26.71%`.
-- `HDO4Cl` ESP Suite (**129,510** vertices): **`37.0 ms`**, `Vs,min = -34.30 kcal/mol`, `Vs,max = +24.10 kcal/mol`, `MPI = 6.95 kcal/mol`, polar area `22.46%`, peak `[0, 5] = 30.97%`.
+- `NFA-C_density.cub` (**24.35 MB**) inspect: `289.2 ms` (`HTTP 200`); `NFA-A_surf.cub` (**80.56 MB**) inspect: `635.9 ms` (`HTTP 200`).
+- `NFA-A` ESP Suite (**114,431** vertices): **`19.8 ms`**, `Vs,min = -32.30 kcal/mol`, `Vs,max = +26.67 kcal/mol`, `MPI = 7.37 kcal/mol`, polar area `28.04%`, peak `[0, 5] = 26.71%`.
+- `NFA-B` ESP Suite (**129,510** vertices): **`37.0 ms`**, `Vs,min = -34.30 kcal/mol`, `Vs,max = +24.10 kcal/mol`, `MPI = 6.95 kcal/mol`, polar area `22.46%`, peak `[0, 5] = 30.97%`.
 
 *Note: Files `≥ 64 MB` use WaveCraft's native Rust early-exit parser on `/api/inspect` (zero-copy preview in `20–76 ms` even for `5.63 GB` `.fchk` files). Actual analysis actions (charges, bond orders, MO cubes, ESP, IGMH) continue to invoke Multiwfn on demand.*
 

@@ -11,7 +11,7 @@ url: "https://github.com/yangdw2024/WaveCraft"
 authors:
   - family-names: "Yang"
     given-names: "Dewu"
-    affiliation: "Department of Chemistry, Yanbian University, Yanji, Jilin 133002, China"
+    affiliation: "Independent Researcher"
     orcid: "https://orcid.org/0009-0006-6247-4924"
 abstract: "Zero-disk WebGPU and Rust wavefunction and real-space electron density analysis workbench for Multiwfn, featuring in-memory GTO orbital evaluation, f64 Gaussian Cube parsing, Marching Cubes isosurfaces, and publication-grade ESP/IGMH/orbital exports."
 keywords:

@@ -199,7 +199,7 @@ def build_fig2_benchmarks() -> Path:
     ax2 = fig.add_axes([0.680, 0.20, 0.300, 0.64])
     systems_b = [
         "BTP-4Br (272 MB)",
-        "HDO-4Cl (332 MB)",
+        "NFA-B (332 MB)",
         "p2-D18 (413 MB)",
         "p4-D18 (1.56 GB)",
         "p4-PM6 (5.63 GB)",

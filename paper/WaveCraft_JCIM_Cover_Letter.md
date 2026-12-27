@@ -1,6 +1,6 @@
 # Cover Letter — Journal of Chemical Information and Modeling (Application Note)
 
-**Department of Chemistry, Yanbian University**  
+**Independent Researcher**  
 977 Gongyuan Road, Yanji, Jilin 133002, China · E-mail: yangdw2021@gmail.com · ORCID: 0009-0006-6247-4924
 
 December 27, 2026
@@ -23,4 +23,4 @@ This manuscript is original, unpublished, and not under consideration elsewhere;
 Sincerely,
 
 **Dewu Yang**  
-Department of Chemistry, Yanbian University, Yanji, Jilin 133002, China · yangdw2021@gmail.com
+Independent Researcher · yangdw2021@gmail.com
