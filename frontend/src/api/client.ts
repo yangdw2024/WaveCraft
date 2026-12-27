@@ -27,6 +27,7 @@ import type {
   BatchWorkflowRow,
   MultiwfnAutodetectResult,
   CliBridgeTestResult,
+  ZeroDiskMoBasisPayload,
 } from '../types/quantum';
 
 import { decodeSlice, decodeSurface, type CubeRequest, type PackedSlice, type PackedSurface,
@@ -339,6 +340,49 @@ export const api = {
         : null);
     return { ...res, isosurface: isosurface as DualIsosurfaceResult };
   },
+
+  getZeroDiskOrbitalBasis: async (
+    file_path: string,
+    orbital_index: number,
+    grid_quality: string,
+    signal?: AbortSignal
+  ) =>
+    reqJson<{
+      duration_ms: number;
+      payload: ZeroDiskMoBasisPayload;
+    }>('/orbital/zero-disk/basis', {
+      method: 'POST',
+      body: JSON.stringify({ file_path, orbital_index, grid_quality }),
+      signal,
+    }),
+
+  computeZeroDiskOrbitalCube: async (
+    file_path: string,
+    orbital_index: number,
+    grid_quality: string,
+    isovalue: number,
+    full_res?: boolean,
+    signal?: AbortSignal
+  ) =>
+    reqJson<{
+      cube_id: string;
+      duration_ms: number;
+      source_format: string;
+      num_primitives: number;
+      grid_dims: [number, number, number];
+      slice_2d: Slice2DData;
+      isosurface: DualIsosurfaceResult;
+    }>('/orbital/zero-disk/cube', {
+      method: 'POST',
+      body: JSON.stringify({
+        file_path,
+        orbital_index,
+        grid_quality,
+        isovalue,
+        full_res,
+      }),
+      signal,
+    }),
 
   computeRealspace: async (
     params: {

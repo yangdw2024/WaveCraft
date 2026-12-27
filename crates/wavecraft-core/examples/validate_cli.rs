@@ -11,6 +11,7 @@ use std::time::Instant;
 use wavecraft_core::config::WaveCraftConfig;
 use wavecraft_core::cube::CubeData;
 use wavecraft_core::engine::MultiwfnEngine;
+use wavecraft_core::gto::{evaluate_mo_point_bohr, extract_zero_disk_mo_payload};
 use wavecraft_core::parser::quick_inspect_file;
 
 #[tokio::main]
@@ -115,6 +116,28 @@ async fn main() {
                     std::process::exit(1);
                 }
             }
+        }
+        "eval-mo" => {
+            if args.len() < 7 {
+                eprintln!("Usage: validate_cli eval-mo <file_path> <mo_idx> <x_bohr> <y_bohr> <z_bohr>");
+                std::process::exit(2);
+            }
+            let p = Path::new(&args[2]);
+            let mo: usize = args[3].parse().expect("mo_idx");
+            let xb: f64 = args[4].parse().expect("x_bohr");
+            let yb: f64 = args[5].parse().expect("y_bohr");
+            let zb: f64 = args[6].parse().expect("z_bohr");
+            let payload = extract_zero_disk_mo_payload(p, mo, "Coarse").expect("extract zero disk mo");
+            let val = evaluate_mo_point_bohr(&payload.primitives, [xb, yb, zb]);
+            println!(
+                "{}",
+                serde_json::json!({
+                    "orbital_index": payload.orbital_index,
+                    "source_format": payload.source_format,
+                    "num_primitives": payload.num_primitives,
+                    "value": val,
+                })
+            );
         }
         other => {
             eprintln!("Unknown mode: {other}");

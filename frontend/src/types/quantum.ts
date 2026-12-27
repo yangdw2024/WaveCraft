@@ -234,6 +234,7 @@ export interface CubeMetadata {
   comment: string;
   dimensions: [number, number, number];
   origin_angstrom: [number, number, number];
+  step_angstrom?: [[number, number, number], [number, number, number], [number, number, number]];
   bounds_angstrom: [[number, number], [number, number], [number, number]];
   min_value: number;
   max_value: number;
@@ -778,3 +779,7 @@ export interface EnergyProfileExtractedPoint {
   is_ts: boolean;
   excited_states: ExtractedExcitedState[];
 }
+
+export type { GtoPrimitiveTerm, ZeroDiskMoBasisPayload } from './zeroDiskMo';
+
+

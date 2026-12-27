@@ -1,0 +1,66 @@
+schema_version: 1
+
+context:
+  name: wavecraft
+  version: "4.1.4"
+
+package:
+  name: ${{ name|lower }}
+  version: ${{ version }}
+
+source:
+  url: https://github.com/yangdw2024/WaveCraft/archive/refs/tags/v${{ version }}.tar.gz
+  sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+
+build:
+  number: 0
+  script:
+    - if: unix
+      then:
+        - pnpm --dir frontend install --frozen-lockfile
+        - pnpm --dir frontend run build
+        - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+        - cargo install --no-track --locked --root "${PREFIX}" --path crates/wavecraft-app
+        - mkdir -p "${PREFIX}/share/wavecraft/frontend" "${PREFIX}/share/wavecraft/scripts"
+        - cp -R frontend/dist "${PREFIX}/share/wavecraft/frontend/dist"
+        - cp scripts/linux_bridge.py scripts/remote_cube.py "${PREFIX}/share/wavecraft/scripts/"
+        - ln -sf "${PREFIX}/bin/wavecraft-app" "${PREFIX}/bin/wavecraft"
+    - if: win
+      then:
+        - pnpm --dir frontend install --frozen-lockfile
+        - pnpm --dir frontend run build
+        - cargo-bundle-licenses --format yaml --output THIRDPARTY.yml
+        - cargo install --no-track --locked --root "%LIBRARY_PREFIX%" --path crates/wavecraft-app
+        - mkdir "%LIBRARY_PREFIX%\share\wavecraft\frontend" "%LIBRARY_PREFIX%\share\wavecraft\scripts"
+        - xcopy /E /I /Y frontend\dist "%LIBRARY_PREFIX%\share\wavecraft\frontend\dist"
+        - copy /Y scripts\linux_bridge.py "%LIBRARY_PREFIX%\share\wavecraft\scripts\"
+        - copy /Y scripts\remote_cube.py "%LIBRARY_PREFIX%\share\wavecraft\scripts\"
+        - copy /Y "%LIBRARY_PREFIX%\bin\wavecraft-app.exe" "%LIBRARY_PREFIX%\bin\wavecraft.exe"
+
+requirements:
+  build:
+    - ${{ compiler('c') }}
+    - ${{ stdlib('c') }}
+    - ${{ compiler('rust') }}
+    - cargo-bundle-licenses
+    - nodejs >=22
+    - pnpm >=10
+
+tests:
+  - script:
+      - wavecraft-app --version
+      - wavecraft --version
+
+about:
+  homepage: https://github.com/yangdw2024/WaveCraft
+  repository: https://github.com/yangdw2024/WaveCraft
+  documentation: https://yangdw2024.github.io/WaveCraft/
+  license: MIT
+  license_file:
+    - LICENSE
+    - THIRDPARTY.yml
+  summary: Native Rust + React/Three.js/WebGPU quantum chemistry wavefunction analysis workbench for Multiwfn
+
+extra:
+  recipe-maintainers:
+    - yangdw2024

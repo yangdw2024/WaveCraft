@@ -2,6 +2,15 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.1.4] - 2026-12-27
+
+- **WebGPU WGSL Zero-Disk Real-Time Molecular Orbital Preview (`crates/wavecraft-core/src/gto/`, `POST /api/orbital/zero-disk/{basis,cube}`, `frontend/src/utils/webgpuMo/`)**:
+  - **Rust Zero-Disk GTO Wavefunction Engine**: Direct in-memory Cartesian & Schlegel–Frisch (`5D` / `7F` / `9G`) spherical-harmonic GTO basis + MO coefficient extractor supporting `.fchk`/`.fch` (including `SP` shared shells and UHF Alpha/Beta sub-slicing without full-matrix allocation), `.molden`/`.molden.input` (with automatic ORCA `orca_2mkl` pre-normalized radial contraction detection and direct `[MO]` energy/HOMO-LUMO inspection), `.wfn`, and `.wfx` — verified to **`< 1e-8 a.u.`** pointwise parity against Multiwfn `2026.12.11` with `0` subprocess spawns and `0` `.cub` disk writes.
+  - **WGSL `@compute @workgroup_size(4, 4, 4)` Shader & Live Threshold Scrubbing**: Evaluates 3D MO scalar fields on GPU using 64-primitive shared workgroup memory tiling (`var<workgroup> tile_prims`) with deterministic VRAM buffer cleanup and automatic off-main-thread Web Worker CPU fallback (`evaluateMoFieldCpu` with 3D radial bounding-box pruning), plus client-side slab-welded Paul Bourke Marching Cubes for zero-network, zero-latency Isovalue slider scrubbing in `StructureOrbitalWorkspace` (decomposed cleanly into `StructureOrbitalWorkspace.tsx` + `workspaces/orbital/GeometryAndCoordsPanels.tsx`, all `<= 550 LOC`).
+- **`conda-forge` (`rattler-build` CEP-13 v1) & Homebrew Distribution Recipes (`packaging/conda-forge/`, `packaging/homebrew/wavecraft.rb`, `scripts/sync_distro_recipes.py`)**:
+  - Added official `schema_version: 1` `rattler-build` recipes (`packaging/conda-forge/recipe.yaml` for `noarch: python` and `packaging/conda-forge/native-recipe.yaml` for native Rust + Frontend builds with `cargo-bundle-licenses` and FHS `$PREFIX/share/wavecraft/frontend/dist` discovery).
+  - Added `packaging/homebrew/wavecraft.rb` (macOS `arm64`/`x86_64`, Linux `x86_64`, and `--HEAD` source builds) with FHS/Cellar symlink resolution in `find_frontend_dist()` and automated SHA-256 stamping + release asset upload (`wavecraft.rb`) in `.github/workflows/release.yml`, enforced in CI via `scripts/sync_distro_recipes.py --check`.
+
 ## [v4.1.3] - 2026-12-27
 
 - **Zero-Regression Modular Decomposition of All 8 Core Monoliths (`1,885–3,466 LOC` → `<= 765 LOC` per module)**:

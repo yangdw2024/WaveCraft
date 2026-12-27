@@ -47,7 +47,7 @@ WaveCraft pairs a native **Rust** computational core (Tokio async Multiwfn proce
 
 ### 1. Data & 3D Viewport
 - **File Hub (`波函数中心`)**: Native OS file picker for zero-copy multi-GB inspection (189.4 MB OPV dimer parsed in **20.5 ms**), built-in Multiwfn example library browser, recent files, and engine/thread configuration.
-- **3D Structure & Orbitals (`3D 结构与轨道`)**: Ball-stick / CPK Spacefill / Wireframe / Licorice styles, atom distance/angle/dihedral picking, box/lasso selection with undo/redo, MO dual-phase isosurfaces with wrap-safe journal palettes, and **2×–4× transparent/white PNG export** (always decoupled from UI theme).
+- **3D Structure & Orbitals (`3D 结构与轨道`)**: Dual-engine molecular orbital rendering — **WebGPU WGSL Zero-Disk Real-Time MO Preview** (`4×4×4` tiled compute shader evaluating `.fchk`/`.molden`/`.wfn`/`.wfx` GTO shells in memory with `< 1e-8 a.u.` parity vs. Multiwfn, zero `.cub` disk writes, zero subprocess overhead, and live zero-latency Isovalue scrubbing, with automatic Web Worker CPU fallback) alongside **Multiwfn Cube (`Menu 5 → 4`)**; Ball-stick / CPK Spacefill / Wireframe / Licorice styles, atom distance/angle/dihedral picking, box/lasso selection with undo/redo, binary `.glb` 3D export, and **2×–4× transparent/white PNG export** (always decoupled from UI theme).
 - **Real-Space Analysis (`实空间分析`)**: 14 real-space fields with 2D slice heatmaps and 3D isosurfaces, **ESP-mapped surfaces** ($\rho = 0.001\text{ a.u.}$) with VMD-standard dual-unit BWR colorbars (`kcal/mol` + `a.u.`/`eV`), bounded `float32`-LE cube streaming (`/api/cube/{id}/stream`), OS RAM headroom guards, and the built-in **Universal ESP Publication Suite** (one-click Multiwfn Menu `12→0→9` with custom interval count & optional cube export, zero-recompute folder import, pasted-text parsing, streaming `vtx.pdb` re-binning, 10 scientific colormaps + 4 journal palettes, 25-descriptor multi-molecule comparison table with CSV/Word/LaTeX export, and configurable relative-path VMD `.tcl` generator).
 
 ### 2. Electronic Structure & Spectra
@@ -113,7 +113,22 @@ wavecraft
 ```
 *(Auto-fetches and verifies the same 4-target prebuilt native binary. On PEP 668 systems such as Debian 12 / Ubuntu 24.04 / Homebrew macOS, use `pipx install wavecraft-gui` or `uv tool install wavecraft-gui`.)*
 
-### Option 4: Build from Source
+### Option 4: Homebrew (macOS Apple Silicon / Intel & Linux)
+```bash
+brew install --formula https://github.com/yangdw2024/WaveCraft/releases/latest/download/wavecraft.rb
+wavecraft
+```
+*(Installs the SHA-256-stamped prebuilt native binary + SPA bundle directly into Homebrew Cellar; also supports `--HEAD` from-source builds via `packaging/homebrew/wavecraft.rb`.)*
+
+### Option 5: Conda / Mamba / Pixi (`rattler-build` CEP-13 Recipes)
+```bash
+# Build & install the conda-forge v1 noarch recipe or native Rust+Frontend recipe locally:
+rattler-build build --recipe packaging/conda-forge/recipe.yaml
+# Or native binary package:
+rattler-build build --recipe packaging/conda-forge/native-recipe.yaml
+```
+
+### Option 6: Build from Source
 ```bash
 cd frontend && pnpm install --frozen-lockfile && pnpm run build && cd ..
 export Multiwfnpath=/path/to/Multiwfn_2026.12.11_bin_Linux_noGUI   # Linux / macOS

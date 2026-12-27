@@ -261,15 +261,23 @@ jobs:
     needs: build-native
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
           merge-multiple: true
           path: dist
-      - name: Generate SHA256SUMS.txt
+      - name: Generate SHA256SUMS.txt & stamp Homebrew Formula
         run: |
           cd dist
           sha256sum wavecraft-* > SHA256SUMS.txt
+          cd ..
+          python scripts/sync_distro_recipes.py --stamp-release --sha256sums dist/SHA256SUMS.txt --out-dir dist
+          cd dist
+          sha256sum wavecraft.rb >> SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Upload assets to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')

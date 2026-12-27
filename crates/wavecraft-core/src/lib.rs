@@ -2,6 +2,7 @@ pub mod commands;
 pub mod config;
 pub mod cube;
 pub mod engine;
+pub mod gto;
 pub mod menu_catalog;
 pub mod menu_contract;
 pub mod opv_contracts;
@@ -18,6 +19,10 @@ pub use opv_contracts::{
     OPV_MOLECULE_SCHEMA,
 };
 pub use cube::{CubeData, IsosurfaceMesh, Slice2DData};
+pub use gto::{
+    evaluate_mo_cube_cpu, evaluate_mo_point_bohr, extract_zero_disk_mo_payload, GtoPrimitiveTerm,
+    ZeroDiskMoBasisPayload,
+};
 pub use engine::{
     CalculationResult, MultiwfnEngine, MultiwfnSettingsOverrides, MultiwfnVersionInfo, PromptStep,
     SelfTestCheck, SelfTestReport, TaskRecord, TaskStatus,

@@ -51,6 +51,9 @@ use routes::interactive::{
     interactive_send_handler, interactive_start_handler, interactive_stop_handler,
     live_tasks_handler, session_artifacts_handler,
 };
+use routes::orbital_zerodisk::{
+    orbital_zero_disk_basis_handler, orbital_zero_disk_cube_handler,
+};
 use routes::pbc::{pbc_parse_electronic_handler, pbc_supercell_handler};
 use routes::remote::{
     custom_templates_get_handler, custom_templates_save_handler, remote_config_get_handler,
@@ -395,21 +398,41 @@ pub(crate) fn require_wavefunction_file(
 }
 
 
+fn push_exe_dist_candidates(candidates: &mut Vec<PathBuf>, exe_path: &Path) {
+    if let Some(dir) = exe_path.parent() {
+        candidates.push(dir.join("frontend").join("dist"));
+        candidates.push(dir.join("dist"));
+        if let Some(parent1) = dir.parent() {
+            // Cargo repo root (`target/release/wavecraft-app` -> `frontend/dist`)
+            candidates.push(parent1.join("frontend").join("dist"));
+            // FHS / conda-forge (`$PREFIX/bin/wavecraft-app` -> `$PREFIX/share/wavecraft/frontend/dist`)
+            candidates.push(parent1.join("share").join("wavecraft").join("frontend").join("dist"));
+            candidates.push(parent1.join("share").join("wavecraft").join("dist"));
+            // Homebrew Cellar / Tap (`$PREFIX/bin/wavecraft` -> `$PREFIX/libexec/frontend/dist`)
+            candidates.push(parent1.join("libexec").join("frontend").join("dist"));
+            if let Some(parent2) = parent1.parent() {
+                candidates.push(parent2.join("frontend").join("dist"));
+            }
+        }
+    }
+}
+
 fn find_frontend_dist() -> Option<PathBuf> {
     let mut candidates = Vec::new();
+    if let Ok(explicit) = env::var("WAVECRAFT_FRONTEND_DIST") {
+        let trimmed = explicit.trim();
+        if !trimmed.is_empty() {
+            candidates.push(PathBuf::from(trimmed));
+        }
+    }
     if let Ok(cwd) = env::current_dir() {
         candidates.push(cwd.join("frontend").join("dist"));
     }
     if let Ok(exe) = env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("frontend").join("dist"));
-            candidates.push(dir.join("dist"));
-            // Also walk up 2 levels (e.g. target/release/wavecraft-app.exe -> repo_root/frontend/dist)
-            if let Some(parent1) = dir.parent() {
-                candidates.push(parent1.join("frontend").join("dist"));
-                if let Some(parent2) = parent1.parent() {
-                    candidates.push(parent2.join("frontend").join("dist"));
-                }
+        push_exe_dist_candidates(&mut candidates, &exe);
+        if let Ok(canon) = fs::canonicalize(&exe) {
+            if canon != exe {
+                push_exe_dist_candidates(&mut candidates, &canon);
             }
         }
     }
@@ -706,6 +729,8 @@ async fn main() {
         .route("/bonds", post(bonds_handler))
         .route("/orbital/composition", post(orbital_comp_handler))
         .route("/orbital/cube", post(orbital_cube_handler))
+        .route("/orbital/zero-disk/basis", post(orbital_zero_disk_basis_handler))
+        .route("/orbital/zero-disk/cube", post(orbital_zero_disk_cube_handler))
         .route("/realspace", post(realspace_handler))
         .route("/realspace/esp-mapped", post(esp_mapped_surface_handler))
         .route("/cube/{cube_id}/slice", get(cube_slice_handler))

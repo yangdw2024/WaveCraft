@@ -260,37 +260,139 @@ pub(super) fn parse_wfx_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
 
 pub(super) fn parse_molden_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
-    let mut in_atoms = false;
+    let mut section = "";
     let mut is_au = true;
     let mut atoms = Vec::new();
+    let mut orbitals: Vec<OrbitalInfo> = Vec::new();
+
+    let mut in_mo = false;
+    let mut seen_mo_header = false;
+    let mut in_mo_coeffs = false;
+    let mut cur_eh = 0.0f64;
+    let mut cur_occ = 0.0f64;
+    let mut cur_spin = "Alpha".to_string();
+
+    let flush_mo = |orbitals: &mut Vec<OrbitalInfo>, eh: f64, occ: f64, spin: &str| {
+        let idx = orbitals.len() + 1;
+        let spin_out = if occ > 1.5 {
+            "A+B".to_string()
+        } else {
+            spin.to_string()
+        };
+        orbitals.push(OrbitalInfo {
+            index: idx,
+            energy_hartree: eh,
+            energy_ev: eh * HARTREE_TO_EV,
+            occupancy: occ,
+            spin_type: spin_out,
+            label: None,
+        });
+    };
 
     for line in LossyLines::new(reader) {
         let trimmed = line.trim();
-        if trimmed.starts_with("[Atoms]") || trimmed.starts_with("[ATOMS]") {
-            in_atoms = true;
-            is_au = trimmed.to_uppercase().contains("AU");
+        if trimmed.is_empty() {
             continue;
         }
-        if in_atoms {
-            if trimmed.starts_with('[') {
-                break;
+        if trimmed.starts_with('[') {
+            if in_mo && seen_mo_header {
+                flush_mo(&mut orbitals, cur_eh, cur_occ, &cur_spin);
+                seen_mo_header = false;
+                in_mo_coeffs = false;
             }
+            let upper = trimmed.to_ascii_uppercase();
+            if upper.starts_with("[ATOMS]") {
+                section = "atoms";
+                is_au = upper.contains("AU");
+                in_mo = false;
+            } else if upper.starts_with("[TITLE]") {
+                section = "title";
+                in_mo = false;
+            } else if upper.starts_with("[MO]") {
+                section = "mo";
+                in_mo = true;
+            } else {
+                section = "other";
+                in_mo = false;
+            }
+            continue;
+        }
+
+        if section == "title" && summary.title.is_none() {
+            summary.title = Some(trimmed.to_string());
+        } else if section == "atoms" {
             let parts: Vec<&str> = trimmed.split_whitespace().collect();
             if parts.len() >= 6 {
                 let sym = parts[0];
                 let scale = if is_au { BOHR_TO_ANGSTROM } else { 1.0 };
                 if let (Ok(x), Ok(y), Ok(z)) = (
-                    parts[3].parse::<f64>(),
-                    parts[4].parse::<f64>(),
-                    parts[5].parse::<f64>(),
+                    parts[3].replace(['D', 'd'], "E").parse::<f64>(),
+                    parts[4].replace(['D', 'd'], "E").parse::<f64>(),
+                    parts[5].replace(['D', 'd'], "E").parse::<f64>(),
                 ) {
                     atoms.push(make_atom(atoms.len() + 1, sym, x * scale, y * scale, z * scale));
                 }
             }
+        } else if in_mo {
+            let lower = trimmed.to_ascii_lowercase();
+            if lower.starts_with("sym=") {
+                if seen_mo_header && in_mo_coeffs {
+                    flush_mo(&mut orbitals, cur_eh, cur_occ, &cur_spin);
+                }
+                seen_mo_header = true;
+                in_mo_coeffs = false;
+                cur_eh = 0.0;
+                cur_occ = 0.0;
+                cur_spin = "Alpha".to_string();
+            } else if lower.starts_with("ene=") {
+                if seen_mo_header && in_mo_coeffs {
+                    flush_mo(&mut orbitals, cur_eh, cur_occ, &cur_spin);
+                    cur_occ = 0.0;
+                    cur_spin = "Alpha".to_string();
+                }
+                seen_mo_header = true;
+                in_mo_coeffs = false;
+                if let Some((_, v)) = trimmed.split_once('=') {
+                    cur_eh = v.trim().replace(['D', 'd'], "E").parse::<f64>().unwrap_or(0.0);
+                }
+            } else if lower.starts_with("spin=") {
+                if let Some((_, v)) = trimmed.split_once('=') {
+                    cur_spin = if v.trim().eq_ignore_ascii_case("beta") {
+                        "Beta".to_string()
+                    } else {
+                        "Alpha".to_string()
+                    };
+                }
+            } else if lower.starts_with("occup=") {
+                if let Some((_, v)) = trimmed.split_once('=') {
+                    cur_occ = v.trim().replace(['D', 'd'], "E").parse::<f64>().unwrap_or(0.0);
+                }
+            } else if seen_mo_header {
+                in_mo_coeffs = true;
+            }
         }
+    }
+    if in_mo && seen_mo_header {
+        flush_mo(&mut orbitals, cur_eh, cur_occ, &cur_spin);
+    }
+
+    if !orbitals.is_empty() {
+        let total_ele: f64 = orbitals.iter().map(|o| o.occupancy).sum();
+        if total_ele > 0.0 {
+            summary.num_electrons = Some(total_ele);
+        }
+        let unrestricted = orbitals.iter().any(|o| o.spin_type == "Beta");
+        summary.is_unrestricted = Some(unrestricted);
+        summary.wavefunction_type = Some(if unrestricted {
+            "UHF/UKS".to_string()
+        } else {
+            "RHF/RKS".to_string()
+        });
+        assign_orbital_labels(&mut orbitals);
+        enrich_homo_lumo(&mut summary, &orbitals);
     }
 
     summary.num_atoms = Some(atoms.len());
     summary.formula = Some(compute_formula(&atoms));
-    (atoms, summary, Vec::new())
+    (atoms, summary, orbitals)
 }

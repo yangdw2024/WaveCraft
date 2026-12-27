@@ -48,7 +48,7 @@ WaveCraft 采用原生 **Rust** 计算与解析核心（Tokio 异步隔离 Multi
 | 工作台 | 核心能力与亮点 |
 | :--- | :--- |
 | **波函数中心** | 系统原生文件弹窗零拷贝直读（支持数 GB 大文件，128 KB 早停解析 189.4 MB OPV 二聚体仅 **20.5 ms**）；内置 Multiwfn `examples/` 示例库检索、最近文件记录、引擎路径与线程配置。 |
-| **3D 结构与轨道** | 球棍 / 空间填充 (CPK) / 线框 / 甘草棒渲染；原子测距/键角/二面角、框选/套索选区与撤销重做；HOMO/LUMO 等值面提取（6 套期刊相位配色自适应换行）、2×–4× 透明/白底出版级出图。 |
+| **3D 结构与轨道** | **WebGPU WGSL 零落盘轨道实时预览 + Multiwfn Cube 双引擎**（内存直读 `.fchk`/`.molden`/`.wfn`/`.wfx` GTO 球谐/笛卡尔基组并经 WGSL 计算着色器极速求值，相对 Multiwfn 精度 `< 1e-8 a.u.`，免 `.cub` 落盘、免外部进程、阈值滑块零延迟重提等值面，无 WebGPU 环境自动回退 Worker 内存直算）；球棍 / CPK / 线框 / 甘草棒渲染、键长/键角/二面角测量、二进制 `.glb` 模型与 2×–4× 透明/白底出版级出图。 |
 | **实空间分析** | 14 种实空间函数 2D 切面热图与 3D 体渲染；**ESP 映射表面**（双单位 BWR 色标）；有界 `float32`-LE 流式读取与内存护栏；内置 **通用 ESP 出版级套件**（一键 Multiwfn `12→0→9` 自定义区间数与可选 Cube 导出、已有目录零重算复用、粘贴终端文本解析、流式 `vtx.pdb` 重分箱、10 套科学调色板 + 4 套期刊配色、25 项描述符多分子三线表导出、可配置相对路径 VMD `.tcl` 生成）。 |
 
 ### ② 电子结构与光谱
@@ -120,7 +120,21 @@ wavecraft
 ```
 *(同样支持 4 平台预编译二进制 SHA-256 自动拉取；Debian 12 / Ubuntu 24.04 / Homebrew macOS 请使用 `pipx install wavecraft-gui` 或 `uv tool install wavecraft-gui`)*
 
-### 方式四：从源码构建（Windows / Linux / macOS）
+### 方式四：Homebrew 安装（macOS Apple Silicon / Intel 与 Linux）
+```bash
+brew install --formula https://github.com/yangdw2024/WaveCraft/releases/latest/download/wavecraft.rb
+wavecraft
+```
+*(每次发版自动生成注入真实 `SHA256SUMS.txt` 摘要的 `wavecraft.rb` 发行资产，亦支持 `--HEAD` 源码构建。)*
+
+### 方式五：Conda / Mamba / Pixi（`conda-forge` `rattler-build` v1 标准配方）
+```bash
+# 使用 CEP-13 / rattler-build 构建 noarch Python 启动器包或全原生二进制包：
+rattler-build build --recipe packaging/conda-forge/recipe.yaml
+rattler-build build --recipe packaging/conda-forge/native-recipe.yaml
+```
+
+### 方式六：从源码构建（Windows / Linux / macOS）
 ```bash
 cd frontend && pnpm install --frozen-lockfile && pnpm run build && cd ..
 export Multiwfnpath=/path/to/Multiwfn_2026.12.11_bin_Linux_noGUI   # Linux / macOS

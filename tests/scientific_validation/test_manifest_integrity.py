@@ -79,6 +79,37 @@ class ValidationSuiteIntegrityTest(unittest.TestCase):
         self.assertEqual(frontend_pkg["version"], expected)
         self.assertEqual(npm_pkg["version"], expected)
 
+    def test_conda_forge_and_homebrew_recipes_synchronized(self) -> None:
+        import importlib.util
+        import wavecraft_gui
+
+        spec = importlib.util.spec_from_file_location(
+            "sync_distro_recipes", REPO_ROOT / "scripts" / "sync_distro_recipes.py"
+        )
+        self.assertIsNotNone(spec)
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        expected = wavecraft_gui.__version__
+        errors = mod.validate_recipes(expected)
+        self.assertEqual(errors, [], f"Distro recipe validation errors: {errors}")
+
+        fake_sums = "\n".join(
+            [
+                f"{'a' * 64}  wavecraft-v{expected}-macos-arm64.tar.gz",
+                f"{'b' * 64}  wavecraft-v{expected}-macos-x86_64.tar.gz",
+                f"{'c' * 64}  wavecraft-v{expected}-linux-x86_64.tar.gz",
+            ]
+        )
+        sums_map = mod.parse_sha256sums_map(fake_sums)
+        stamped = mod.render_stamped_homebrew_formula(
+            mod.HOMEBREW_FORMULA.read_text(encoding="utf-8"), expected, sums_map
+        )
+        self.assertIn(f'sha256 "{"a" * 64}"', stamped)
+        self.assertIn(f'sha256 "{"b" * 64}"', stamped)
+        self.assertIn(f'sha256 "{"c" * 64}"', stamped)
+
 
 if __name__ == "__main__":
     unittest.main()
