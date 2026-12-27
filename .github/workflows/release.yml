@@ -37,7 +37,7 @@ jobs:
           retention-days: 3
 
   build-native:
-    name: Build & Smoke Test (${{ matrix.label }})
+    name: Build & Smoke Test (${{ matrix.group }})
     needs: build-frontend
     runs-on: ${{ matrix.os }}
     strategy:
@@ -45,35 +45,31 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            label: windows-x86_64
+            group: windows-x86_64
+            targets: x86_64-pc-windows-msvc
+            labels: windows-x86_64
             ext: .zip
             bin: wavecraft-app.exe
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            label: linux-x86_64
+            group: linux-x86_64
+            targets: x86_64-unknown-linux-gnu
+            labels: linux-x86_64
             ext: .tar.gz
             bin: wavecraft-app
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            label: macos-arm64
+          - os: macos-15
+            group: macos-universal-pair
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+            labels: macos-arm64,macos-x86_64
             ext: .tar.gz
             bin: wavecraft-app
-            cross: "false"
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            label: macos-x86_64
-            ext: .tar.gz
-            bin: wavecraft-app
-            cross: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release-${{ matrix.target }}
+          key: release-${{ matrix.group }}
       - uses: actions/download-artifact@v4
         with:
           name: frontend-dist
@@ -84,22 +80,26 @@ jobs:
       - name: Install cargo-zigbuild for glibc 2.17 HPC baseline (Linux)
         if: runner.os == 'Linux'
         run: python -m pip install --upgrade "ziglang>=0.13,<0.15" "cargo-zigbuild>=0.19"
-      - name: Build release binary (Windows / macOS)
-        if: runner.os != 'Linux'
-        run: cargo build --release --locked -p wavecraft-app --target ${{ matrix.target }}
+      - name: Build release binary (Windows)
+        if: runner.os == 'Windows'
+        run: cargo build --release --locked -p wavecraft-app --target ${{ matrix.targets }}
+      - name: Build release binaries (macOS arm64 + x86_64 on single runner)
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --release --locked -p wavecraft-app --target aarch64-apple-darwin
+          cargo build --release --locked -p wavecraft-app --target x86_64-apple-darwin
       - name: Build release binary targeting glibc 2.17 for RHEL/Rocky 8+ HPC compatibility (Linux)
         if: runner.os == 'Linux'
-        run: cargo zigbuild --release --locked -p wavecraft-app --target ${{ matrix.target }}.2.17
-      - name: Stage, archive, and smoke-test bundle
+        run: cargo zigbuild --release --locked -p wavecraft-app --target ${{ matrix.targets }}.2.17
+      - name: Stage, archive, and smoke-test bundle(s)
         shell: python
         env:
-          LABEL: ${{ matrix.label }}
-          TARGET: ${{ matrix.target }}
+          LABELS: ${{ matrix.labels }}
+          TARGETS: ${{ matrix.targets }}
           EXT: ${{ matrix.ext }}
           BIN: ${{ matrix.bin }}
-          IS_CROSS: ${{ matrix.cross || 'false' }}
         run: |
-          import hashlib, os, pathlib, shutil, subprocess, sys, tarfile, tempfile, time, urllib.request, zipfile
+          import hashlib, os, pathlib, re, shutil, struct, subprocess, sys, tarfile, tempfile, time, urllib.request, zipfile
 
           ref_name = os.environ.get("GITHUB_REF_NAME", "")
           version = ref_name[1:] if ref_name.startswith("v") else ""
@@ -109,142 +109,145 @@ jobs:
                       version = line.split('"')[1]
                       break
 
-          stage_name = f"wavecraft-v{version}-{os.environ['LABEL']}"
           dist_dir = pathlib.Path("release_artifacts")
           dist_dir.mkdir(parents=True, exist_ok=True)
-          stage_dir = dist_dir / stage_name
-          if stage_dir.exists():
-              shutil.rmtree(stage_dir)
-          (stage_dir / "frontend").mkdir(parents=True)
-          (stage_dir / "scripts").mkdir(parents=True)
 
-          bin_src = pathlib.Path("target") / os.environ["TARGET"] / "release" / os.environ["BIN"]
-          bin_dst = stage_dir / os.environ["BIN"]
-          shutil.copy2(bin_src, bin_dst)
-          if os.name != "nt":
-              os.chmod(bin_dst, 0o755)
-          if sys.platform == "darwin":
-              subprocess.run(["codesign", "--force", "--sign", "-", str(bin_dst)], check=True)
+          targets = [t.strip() for t in os.environ["TARGETS"].split(",") if t.strip()]
+          labels = [l.strip() for l in os.environ["LABELS"].split(",") if l.strip()]
+          assert len(targets) == len(labels)
 
-          shutil.copytree("frontend/dist", stage_dir / "frontend" / "dist")
-          shutil.copy2("scripts/linux_bridge.py", stage_dir / "scripts" / "linux_bridge.py")
-          shutil.copy2("scripts/remote_cube.py", stage_dir / "scripts" / "remote_cube.py")
-          for doc in ("README.md", "README_ZH.md", "LICENSE"):
-              p = pathlib.Path(doc)
-              if p.is_file():
-                  shutil.copy2(p, stage_dir / doc)
+          for target, label in zip(targets, labels):
+              is_cross = (sys.platform == "darwin" and target == "x86_64-apple-darwin")
+              stage_name = f"wavecraft-v{version}-{label}"
+              stage_dir = dist_dir / stage_name
+              if stage_dir.exists():
+                  shutil.rmtree(stage_dir)
+              (stage_dir / "frontend").mkdir(parents=True)
+              (stage_dir / "scripts").mkdir(parents=True)
 
-          # Add zero-friction double-click launcher scripts for portable bundles
-          if os.environ["EXT"] == ".zip":
-              bat = stage_dir / "WaveCraft.bat"
-              bat.write_text(
-                  "@echo off\r\n"
-                  "chcp 65001 >nul\r\n"
-                  "title WaveCraft Quantum Chemistry Workbench\r\n"
-                  "cd /d \"%~dp0\"\r\n"
-                  "echo [WaveCraft] Starting local server and opening browser...\r\n"
-                  "\"%~dp0wavecraft-app.exe\" %*\r\n"
-                  "if errorlevel 1 (\r\n"
-                  "  echo.\r\n"
-                  "  echo [WaveCraft] Exited with an error. Press any key to close.\r\n"
-                  "  pause >nul\r\n"
-                  ")\r\n",
-                  encoding="utf-8",
-              )
-          else:
-              sh = stage_dir / "start_wavecraft.sh"
-              sh.write_text(
-                  "#!/usr/bin/env bash\n"
-                  "set -euo pipefail\n"
-                  "SCRIPT_DIR=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\n"
-                  "cd \"$SCRIPT_DIR\"\n"
-                  "if [[ \"$(uname -s)\" == \"Darwin\" ]]; then\n"
-                  "  xattr -d com.apple.quarantine \"$SCRIPT_DIR/wavecraft-app\" 2>/dev/null || true\n"
-                  "fi\n"
-                  "exec \"$SCRIPT_DIR/wavecraft-app\" \"$@\"\n",
-                  encoding="utf-8",
-              )
-              os.chmod(sh, 0o755)
-
-          archive_path = dist_dir / f"{stage_name}{os.environ['EXT']}"
-          if os.environ["EXT"] == ".zip":
-              with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-                  for f in sorted(stage_dir.rglob("*")):
-                      if f.is_file():
-                          zf.write(f, f.relative_to(dist_dir))
-          else:
-              with tarfile.open(archive_path, "w:gz") as tf:
-                  tf.add(stage_dir, arcname=stage_name)
-
-          # Clean-room post-package smoke check
-          with tempfile.TemporaryDirectory() as td:
-              td_path = pathlib.Path(td)
-              if os.environ["EXT"] == ".zip":
-                  with zipfile.ZipFile(archive_path, "r") as zf:
-                      zf.extractall(td_path)
-              else:
-                  with tarfile.open(archive_path, "r:gz") as tf:
-                      tf.extractall(td_path)
-              exe = td_path / stage_name / os.environ["BIN"]
+              bin_src = pathlib.Path("target") / target / "release" / os.environ["BIN"]
+              bin_dst = stage_dir / os.environ["BIN"]
+              shutil.copy2(bin_src, bin_dst)
               if os.name != "nt":
-                  os.chmod(exe, 0o755)
-              if sys.platform.startswith("linux"):
-                  import re
-                  objdump_out = subprocess.check_output(["objdump", "-T", str(exe)], text=True, errors="ignore")
-                  glibc_vers = [
-                      tuple(int(x) for x in m.groups() if x is not None)
-                      for m in re.finditer(r"GLIBC_(\d+)\.(\d+)(?:\.(\d+))?", objdump_out)
-                  ]
-                  assert glibc_vers, "Expected dynamically linked GLIBC symbols in Linux binary"
-                  max_glibc = max(glibc_vers)
-                  assert max_glibc[:2] <= (2, 17), (
-                      f"Linux binary requires GLIBC_{'.'.join(map(str, max_glibc))} > 2.17 (breaks CentOS 7 / RHEL 8 HPC)"
-                  )
-                  print(f"[PASS] Verified Linux HPC ABI baseline: max symbol GLIBC_{'.'.join(map(str, max_glibc))} <= 2.17")
-              if os.environ.get("IS_CROSS") == "true":
-                  import struct
-                  hdr = exe.read_bytes()[:8]
-                  magic, cputype = struct.unpack("<II", hdr)
-                  assert magic == 0xFEEDFACF and cputype == 0x01000007, (
-                      f"Unexpected Mach-O header for x86_64: magic={hex(magic)} cputype={hex(cputype)}"
-                  )
-                  spa_root = (td_path / stage_name / "frontend" / "dist" / "index.html").read_text(encoding="utf-8", errors="ignore").lower()
-                  assert "<div id=\"root\"" in spa_root, "Cross bundle missing SPA root"
-                  assert (td_path / stage_name / "scripts" / "linux_bridge.py").is_file(), "Cross bundle missing linux_bridge.py"
-                  print(f"[PASS] Cross-compiled Mach-O x86_64 binary & bundle verified for {archive_path.name}")
-              else:
-                  proc = subprocess.Popen(
-                      [str(exe), "--port", "18499", "--no-open"],
-                      cwd=str(exe.parent),
-                      stdout=subprocess.PIPE,
-                      stderr=subprocess.PIPE,
-                  )
-                  try:
-                      ok = False
-                      for _ in range(40):
-                          try:
-                              with urllib.request.urlopen("http://127.0.0.1:18499/api/health", timeout=2) as r:
-                                  if r.status == 200 and version in r.read().decode("utf-8", errors="ignore"):
-                                      ok = True
-                                      break
-                          except Exception:
-                              time.sleep(0.25)
-                      assert ok, "Smoke check failed: /api/health did not return 200 with matching version"
-                      with urllib.request.urlopen("http://127.0.0.1:18499/", timeout=2) as r:
-                          html = r.read().decode("utf-8", errors="ignore").lower()
-                          assert r.status == 200 and "<div id=\"root\"" in html, "Smoke check failed: / missing SPA root"
-                      print(f"[PASS] Smoke check succeeded for {archive_path.name}")
-                  finally:
-                      proc.terminate()
-                      try:
-                          proc.wait(timeout=5)
-                      except subprocess.TimeoutExpired:
-                          proc.kill()
+                  os.chmod(bin_dst, 0o755)
+              if sys.platform == "darwin":
+                  subprocess.run(["codesign", "--force", "--sign", "-", str(bin_dst)], check=True)
 
-          shutil.rmtree(stage_dir)
+              shutil.copytree("frontend/dist", stage_dir / "frontend" / "dist")
+              shutil.copy2("scripts/linux_bridge.py", stage_dir / "scripts" / "linux_bridge.py")
+              shutil.copy2("scripts/remote_cube.py", stage_dir / "scripts" / "remote_cube.py")
+              for doc in ("README.md", "README_ZH.md", "LICENSE"):
+                  p = pathlib.Path(doc)
+                  if p.is_file():
+                      shutil.copy2(p, stage_dir / doc)
+
+              if os.environ["EXT"] == ".zip":
+                  bat = stage_dir / "WaveCraft.bat"
+                  bat.write_text(
+                      "@echo off\r\n"
+                      "chcp 65001 >nul\r\n"
+                      "title WaveCraft Quantum Chemistry Workbench\r\n"
+                      "cd /d \"%~dp0\"\r\n"
+                      "echo [WaveCraft] Starting local server and opening browser...\r\n"
+                      "\"%~dp0wavecraft-app.exe\" %*\r\n"
+                      "if errorlevel 1 (\r\n"
+                      "  echo.\r\n"
+                      "  echo [WaveCraft] Exited with an error. Press any key to close.\r\n"
+                      "  pause >nul\r\n"
+                      ")\r\n",
+                      encoding="utf-8",
+                  )
+              else:
+                  sh = stage_dir / "start_wavecraft.sh"
+                  sh.write_text(
+                      "#!/usr/bin/env bash\n"
+                      "set -euo pipefail\n"
+                      "SCRIPT_DIR=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\n"
+                      "cd \"$SCRIPT_DIR\"\n"
+                      "if [[ \"$(uname -s)\" == \"Darwin\" ]]; then\n"
+                      "  xattr -d com.apple.quarantine \"$SCRIPT_DIR/wavecraft-app\" 2>/dev/null || true\n"
+                      "fi\n"
+                      "exec \"$SCRIPT_DIR/wavecraft-app\" \"$@\"\n",
+                      encoding="utf-8",
+                  )
+                  os.chmod(sh, 0o755)
+
+              archive_path = dist_dir / f"{stage_name}{os.environ['EXT']}"
+              if os.environ["EXT"] == ".zip":
+                  with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                      for f in sorted(stage_dir.rglob("*")):
+                          if f.is_file():
+                              zf.write(f, f.relative_to(dist_dir))
+              else:
+                  with tarfile.open(archive_path, "w:gz") as tf:
+                      tf.add(stage_dir, arcname=stage_name)
+
+              with tempfile.TemporaryDirectory() as td:
+                  td_path = pathlib.Path(td)
+                  if os.environ["EXT"] == ".zip":
+                      with zipfile.ZipFile(archive_path, "r") as zf:
+                          zf.extractall(td_path)
+                  else:
+                      with tarfile.open(archive_path, "r:gz") as tf:
+                          tf.extractall(td_path)
+                  exe = td_path / stage_name / os.environ["BIN"]
+                  if os.name != "nt":
+                      os.chmod(exe, 0o755)
+                  if sys.platform.startswith("linux"):
+                      objdump_out = subprocess.check_output(["objdump", "-T", str(exe)], text=True, errors="ignore")
+                      glibc_vers = [
+                          tuple(int(x) for x in m.groups() if x is not None)
+                          for m in re.finditer(r"GLIBC_(\d+)\.(\d+)(?:\.(\d+))?", objdump_out)
+                      ]
+                      assert glibc_vers, "Expected dynamically linked GLIBC symbols in Linux binary"
+                      max_glibc = max(glibc_vers)
+                      assert max_glibc[:2] <= (2, 17), (
+                          f"Linux binary requires GLIBC_{'.'.join(map(str, max_glibc))} > 2.17 (breaks CentOS 7 / RHEL 8 HPC)"
+                      )
+                      print(f"[PASS] Verified Linux HPC ABI baseline: max symbol GLIBC_{'.'.join(map(str, max_glibc))} <= 2.17")
+                  if is_cross:
+                      hdr = exe.read_bytes()[:8]
+                      magic, cputype = struct.unpack("<II", hdr)
+                      assert magic == 0xFEEDFACF and cputype == 0x01000007, (
+                          f"Unexpected Mach-O header for x86_64: magic={hex(magic)} cputype={hex(cputype)}"
+                      )
+                      spa_root = (td_path / stage_name / "frontend" / "dist" / "index.html").read_text(encoding="utf-8", errors="ignore").lower()
+                      assert "<div id=\"root\"" in spa_root, "Cross bundle missing SPA root"
+                      assert (td_path / stage_name / "scripts" / "linux_bridge.py").is_file(), "Cross bundle missing linux_bridge.py"
+                      print(f"[PASS] Cross-compiled Mach-O x86_64 binary & bundle verified for {archive_path.name}")
+                  else:
+                      proc = subprocess.Popen(
+                          [str(exe), "--port", "18499", "--no-open"],
+                          cwd=str(exe.parent),
+                          stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE,
+                      )
+                      try:
+                          ok = False
+                          for _ in range(40):
+                              try:
+                                  with urllib.request.urlopen("http://127.0.0.1:18499/api/health", timeout=2) as r:
+                                      if r.status == 200 and version in r.read().decode("utf-8", errors="ignore"):
+                                          ok = True
+                                          break
+                              except Exception:
+                                  time.sleep(0.25)
+                          assert ok, "Smoke check failed: /api/health did not return 200 with matching version"
+                          with urllib.request.urlopen("http://127.0.0.1:18499/", timeout=2) as r:
+                              html = r.read().decode("utf-8", errors="ignore").lower()
+                              assert r.status == 200 and "<div id=\"root\"" in html, "Smoke check failed: / missing SPA root"
+                          print(f"[PASS] Smoke check succeeded for {archive_path.name}")
+                      finally:
+                          proc.terminate()
+                          try:
+                              proc.wait(timeout=5)
+                          except subprocess.TimeoutExpired:
+                              proc.kill()
+
+              shutil.rmtree(stage_dir)
       - uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.label }}
+          name: release-${{ matrix.group }}
           path: release_artifacts/*
           retention-days: 3
 
