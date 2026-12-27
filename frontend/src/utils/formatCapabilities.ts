@@ -28,10 +28,13 @@ export function deriveCapabilities(
     s.homo_energy_ev !== null &&
     s.lumo_energy_ev !== undefined &&
     s.lumo_energy_ev !== null;
-  const wfExts = ['fch', 'fchk', 'wfn', 'wfx', 'mwfn', 'molden'];
+  const wfExts = ['fch', 'fchk', 'wfn', 'wfx', 'mwfn', 'bmwfn', 'mokp', 'molden'];
   const hasWavefunction = wfExts.includes(ext);
   const supported: string[] = [];
-  if (hasGeometry) supported.push('三维分子结构预览');
+  if (hasGeometry) {
+    supported.push('三维分子结构预览');
+    supported.push('几何极速原子电荷 (QEq/EQEq/EEQBC/MMFF94)');
+  }
   if (hasEnergy) supported.push('电子能量');
   if (hasOrbitalEnergies) supported.push('轨道能级 / TDOS / PDOS');
   if (hasHomoLumo) supported.push('HOMO-LUMO 能隙');

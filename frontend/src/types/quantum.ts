@@ -782,4 +782,8 @@ export interface EnergyProfileExtractedPoint {
 
 export type { GtoPrimitiveTerm, ZeroDiskMoBasisPayload } from './zeroDiskMo';
 
-
+export type {
+  OrbitalIrrepEntry,
+  OrbitalIrrepReport,
+  TwoElectronOrbitalIntegralResult,
+} from './irrepIntegrals';

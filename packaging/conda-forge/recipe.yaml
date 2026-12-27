@@ -2,7 +2,7 @@ schema_version: 1
 
 context:
   name: wavecraft-gui
-  version: "4.1.4"
+  version: "4.1.5"
 
 package:
   name: ${{ name|lower }}
@@ -10,7 +10,7 @@ package:
 
 source:
   url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/wavecraft_gui-${{ version }}.tar.gz
-  sha256: "24b306aeededa9ea9e530d4b3cecd299a777f86f0f7ea2bfea09db03eff5f518"
+  sha256: "d51bb8e24b88ce7f586202ed033a041547f95b38a796d65d0cd9171dea68c515"
 
 build:
   number: 0

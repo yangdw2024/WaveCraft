@@ -19,6 +19,8 @@ import {
   StructureGeometryPanel,
   useGeometryTables,
 } from './orbital/GeometryAndCoordsPanels';
+import { OrbitalIrrepAndIntegralPanel } from './orbital/OrbitalIrrepAndIntegralPanel';
+import type { OrbitalIrrepReport } from '../types/irrepIntegrals';
 
 const ORBITAL_COLOR_PRESETS: Array<{ id: string; label: string; pos: string; neg: string }> = [
   { id: 'blue-red', label: '经典蓝/红', pos: '#0ea5e9', neg: '#f43f5e' },
@@ -29,7 +31,7 @@ const ORBITAL_COLOR_PRESETS: Array<{ id: string; label: string; pos: string; neg
   { id: 'teal-orange', label: '青/橙 (Adv. Mater.)', pos: '#0d9488', neg: '#f97316' },
 ];
 
-const ZERO_DISK_EXTS = new Set(['fch', 'fchk', 'molden', 'wfn', 'wfx']);
+const ZERO_DISK_EXTS = new Set(['fch', 'fchk', 'molden', 'wfn', 'wfx', 'mwfn', 'bmwfn']);
 
 function supportsZeroDiskGto(inspection: MoleculeInspection | null): boolean {
   if (!inspection) return false;
@@ -70,6 +72,7 @@ export const StructureOrbitalWorkspace: React.FC<Props> = ({ inspection }) => {
   const [isoFullRes, setIsoFullRes] = useState(false);
   const [highlightedAtoms, setHighlightedAtoms] = useState<number[]>([]);
   const [highlightLabel, setHighlightLabel] = useState<string>('');
+  const [irrepReport, setIrrepReport] = useState<OrbitalIrrepReport | null>(null);
 
   const zeroDiskAbortRef = useRef<AbortController | null>(null);
   const isoRequest = useIsosurfaceRequest(cubeId, setIsosurface, setError);
@@ -98,6 +101,7 @@ export const StructureOrbitalWorkspace: React.FC<Props> = ({ inspection }) => {
     setError(null);
     setSupercellData(null);
     setScRepeats([1, 1, 1]);
+    setIrrepReport(null);
   }, [inspection?.file_path]);
 
   const applySupercell = async (na: number, nb: number, nc: number) => {
@@ -466,9 +470,17 @@ export const StructureOrbitalWorkspace: React.FC<Props> = ({ inspection }) => {
             </div>
 
             {selectedOrbInfo && (
-              <div className="px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-800 text-xs flex items-center justify-between font-mono">
-                <span className="text-slate-400">
-                  MO #{selectedOrbInfo.index} {selectedOrbInfo.label || ''}
+              <div className="px-3 py-2 rounded-xl bg-slate-900/80 border border-slate-800 text-xs flex flex-wrap items-center justify-between gap-1.5 font-mono">
+                <span className="text-slate-300 flex items-center gap-1.5">
+                  <span>MO #{selectedOrbInfo.index} {selectedOrbInfo.label || ''}</span>
+                  {(() => {
+                    const ir = irrepReport?.orbitals.find((o) => o.index === selectedOrbInfo.index);
+                    return ir ? (
+                      <span className="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/40 text-violet-200 text-[10.5px]">
+                        {ir.irrep} · {ir.purity_pct.toFixed(1)}%
+                      </span>
+                    ) : null;
+                  })()}
                 </span>
                 <span className="text-cyan-300">
                   {selectedOrbInfo.energy_ev.toFixed(3)} eV (Occ {selectedOrbInfo.occupancy})
@@ -614,6 +626,13 @@ export const StructureOrbitalWorkspace: React.FC<Props> = ({ inspection }) => {
               </div>
             )}
           </div>
+
+          <OrbitalIrrepAndIntegralPanel
+            inspection={inspection}
+            activeOrbitalIdx={orbitalIdx}
+            onSelectOrbital={(idx) => runOrbitalCube(idx)}
+            onIrrepReportReady={setIrrepReport}
+          />
 
           <AtomCoordinatesPanel
             inspection={inspection}

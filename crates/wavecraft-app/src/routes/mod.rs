@@ -11,3 +11,5 @@ pub(crate) mod interactive;
 pub(crate) mod orbital_zerodisk;
 pub(crate) mod pbc;
 pub(crate) mod remote;
+pub(crate) mod charges_bonds;
+pub(crate) mod irrep_integrals;

@@ -456,7 +456,7 @@ export function exportSceneToGlb(scene: InteractiveScene): Uint8Array {
   const gltf: Record<string, unknown> = {
     asset: {
       version: '2.0',
-      generator: 'WaveCraft v4.1.4 GLB Exporter',
+      generator: 'WaveCraft v4.1.5 GLB Exporter',
     },
     scene: 0,
     scenes: [

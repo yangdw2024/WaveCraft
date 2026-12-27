@@ -6,11 +6,13 @@ use super::*;
 mod electronic;
 mod esp_vmd;
 mod excited;
+mod irrep_integrals;
 mod nci_topo;
 
 pub use electronic::*;
 pub use esp_vmd::*;
 pub use excited::*;
+pub use irrep_integrals::*;
 pub use nci_topo::*;
 
 pub fn parse_wfn_info(output: &str) -> WavefunctionSummary {

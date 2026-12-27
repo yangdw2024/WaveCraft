@@ -13,12 +13,16 @@ use routes::advanced::{
 use routes::advanced::parse_atom_indices_expr;
 use routes::download::download_handler;
 use routes::analysis::{
-    bonds_handler, charges_compare_handler, charges_handler, cube_isosurface_binary_handler,
-    cube_isosurface_handler, cube_slice_handler, cube_stream_handler, dos_handler,
-    esp_mapped_surface_handler, orbital_comp_handler, orbital_cube_handler, realspace_handler,
+    cube_isosurface_binary_handler, cube_isosurface_handler, cube_slice_handler,
+    cube_stream_handler, dos_handler, esp_mapped_surface_handler, realspace_handler,
     spectrum_handler, system_memory_handler, weak_interaction_handler,
     weak_interaction_raw_scatter_handler,
 };
+use routes::charges_bonds::{
+    bonds_handler, charges_compare_handler, charges_handler, orbital_comp_handler,
+    orbital_cube_handler,
+};
+use routes::irrep_integrals::{orbital_irrep_handler, two_electron_integrals_handler};
 use routes::system::{
     clear_tasks_handler, examples_handler, get_config_handler, health_handler, inspect_handler,
     list_tasks_handler, menu_catalog_handler, multiwfn_autodetect_handler,
@@ -731,6 +735,8 @@ async fn main() {
         .route("/orbital/cube", post(orbital_cube_handler))
         .route("/orbital/zero-disk/basis", post(orbital_zero_disk_basis_handler))
         .route("/orbital/zero-disk/cube", post(orbital_zero_disk_cube_handler))
+        .route("/orbital/irrep", post(orbital_irrep_handler))
+        .route("/orbital/two-electron", post(two_electron_integrals_handler))
         .route("/realspace", post(realspace_handler))
         .route("/realspace/esp-mapped", post(esp_mapped_surface_handler))
         .route("/cube/{cube_id}/slice", get(cube_slice_handler))

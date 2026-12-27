@@ -1,3 +1,4 @@
+import { buildIrrepIntegralsApi } from './irrepIntegralsApi';
 import { decodeDualIsosurfaceOffMainThread } from '../utils/isosurfaceWorkerClient';
 import type {
   AromaticityResult,
@@ -172,6 +173,7 @@ async function reqJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  ...buildIrrepIntegralsApi(reqJson),
   health: () => reqJson<HealthInfo>('/health'),
   getConfig: () => reqJson<WaveCraftConfig>('/config'),
   updateConfig: (cfg: WaveCraftConfig) =>

@@ -72,7 +72,7 @@ fn open_native_file_dialog_win32(executable_mode: bool, multiple: bool) -> Vec<S
     let filter_str = if executable_mode {
         "Multiwfn / Executable (*.exe;*.cmd;*.bat)\0*.exe;*.cmd;*.bat\0All Files (*.*)\0*.*\0\0"
     } else {
-        "Quantum Chemistry Files (*.fchk;*.fch;*.wfn;*.wfx;*.mwfn;*.molden;*.gbw;*.json;*.chk;*.pdb;*.xyz;*.cub;*.cube;*.out;*.log;*.gjf;*.com)\0*.fchk;*.fch;*.wfn;*.wfx;*.mwfn;*.molden;*.gbw;*.json;*.chk;*.pdb;*.xyz;*.cub;*.cube;*.out;*.log;*.gjf;*.com\0All Files (*.*)\0*.*\0\0"
+        "Quantum Chemistry Files (*.fchk;*.fch;*.wfn;*.wfx;*.mwfn;*.bmwfn;*.mokp;*.molden;*.molden.input;*.gbw;*.json;*.chk;*.pdb;*.xyz;*.mol2;*.cif;*.cub;*.cube;*.out;*.log;*.gjf;*.com)\0*.fchk;*.fch;*.wfn;*.wfx;*.mwfn;*.bmwfn;*.mokp;*.molden;*.molden.input;*.gbw;*.json;*.chk;*.pdb;*.xyz;*.mol2;*.cif;*.cub;*.cube;*.out;*.log;*.gjf;*.com\0All Files (*.*)\0*.*\0\0"
     };
     let filter_w: Vec<u16> = filter_str.encode_utf16().collect();
     let title_str = if executable_mode {

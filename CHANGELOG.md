@@ -2,6 +2,19 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.1.5] - 2026-12-27
+
+### Added
+- **Multiwfn `2026.12.24` / `2026.12.26` First-Class Feature Closure**:
+  - **Orbital & Electronic-State Irreducible Representation (IRREP) & Purity (`Menu 6 → 39`, `POST /api/orbital/irrep`)**: Structured parser (`irrep_integrals.rs`) and interactive `OrbitalIrrepAndIntegralPanel` in `StructureOrbitalWorkspace` reporting full point-group symmetry (including high-order `D9h`, linear `Dinfh`, and spherical atomic `Kh` groups), Slater-determinant electronic-state IRREP & purity, and secondary percentage decompositions for broken-symmetry `?` orbitals (`orbsym.txt`).
+  - **OpenMP Two-Electron Coulomb `(ii|jj)` & Exchange `(ij|ij)` Integrals (`Menu 200 → 17`, `POST /api/orbital/two-electron`)**: Evaluates standard `1/r12` and range-separated `erf(ω·r12)/r12` orbital pair integrals with automatic single-configuration `ΔE_ST ≈ 2K` and `K/J` overlap-sensitivity readouts.
+  - **Rapid Large-System Electronegativity Equilibration Charges (`Menu 7 → 24, 25`: `QEq`, `EQEq`, `EEQBC`) & Geometry-Only Charge Unlock**: Added `QEq`, `EQEq`, and Grimme's 2025 bond-capacity `EEQBC` charge models (bringing total supported Menu 7 models to 23) and unlocked geometry-only files (`.xyz`, `.pdb`, `.cif`, `.mol2`) for geometry-driven fast charge evaluation without requiring a wavefunction.
+  - **Binary Wavefunction `.bmwfn` & Periodic $k$-Point `.mokp` End-to-End Integration**: Native Win32/cross-platform file-dialog filters, capability recognition, `Menu 100 → 2 → 40` binary `.bmwfn` export, and transparent ephemeral bridging in `POST /api/orbital/zero-disk/{basis,cube}` so `.bmwfn`/`.mwfn` wavefunctions support WebGPU WGSL zero-latency Isovalue scrubbing.
+- **Citable Academic Method Manuscript (`paper/paper.md` + `paper/paper.bib`)**:
+  - Added JOSS / ACS *JCIM* Application Note method manuscript and verified DOI bibliography covering the zero-disk GTO/WebGPU architecture, 8-system `< 1e-8 a.u.` Multiwfn `2026.12.26` parity benchmark, and OPV ecosystem contracts (`opv.molecule.v1`, `molnova.scene.v1`).
+- **Additional Modular Decomposition (`all new/refactored files <= 763 LOC`, `0` production `.unwrap()`)**:
+  - Split `commands.rs` (`1,020` → `630` + `389` + `135` LOC), `routes/analysis.rs` (`1,081` → `763` + `361` LOC), and `ChargeBondOrbitalsWorkspaces.tsx` (`1,144` → `6` + `460` + `475` + `200` LOC).
+
 ## [v4.1.4] - 2026-12-27
 
 - **WebGPU WGSL Zero-Disk Real-Time Molecular Orbital Preview (`crates/wavecraft-core/src/gto/`, `POST /api/orbital/zero-disk/{basis,cube}`, `frontend/src/utils/webgpuMo/`)**:

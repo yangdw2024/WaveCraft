@@ -286,6 +286,12 @@ impl MultiwfnVersionInfo {
         self.supports_version_at_least(2026, 12, 1)
     }
 
+    /// Returns true when the detected Multiwfn version is `2026.12.16` or newer
+    /// (supporting Menu 6 -> 39 orbital & electronic-state IRREP and purity analysis).
+    pub fn supports_2026_12_16_irrep(&self) -> bool {
+        self.supports_version_at_least(2026, 12, 16)
+    }
+
     /// Returns true when the detected Multiwfn version is `2026.12.21` or newer
     /// (supporting Menu 300 -> 12 POD2L / DIPRO charge transfer integral).
     pub fn supports_2026_12_21_coupling(&self) -> bool {
