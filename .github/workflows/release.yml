@@ -56,7 +56,7 @@ jobs:
             labels: linux-x86_64
             ext: .tar.gz
             bin: wavecraft-app
-          - os: macos-15
+          - os: macos-15-intel
             group: macos-universal-pair
             targets: aarch64-apple-darwin,x86_64-apple-darwin
             labels: macos-arm64,macos-x86_64
@@ -99,7 +99,7 @@ jobs:
           EXT: ${{ matrix.ext }}
           BIN: ${{ matrix.bin }}
         run: |
-          import hashlib, os, pathlib, re, shutil, struct, subprocess, sys, tarfile, tempfile, time, urllib.request, zipfile
+          import hashlib, os, pathlib, platform, re, shutil, struct, subprocess, sys, tarfile, tempfile, time, urllib.request, zipfile
 
           ref_name = os.environ.get("GITHUB_REF_NAME", "")
           version = ref_name[1:] if ref_name.startswith("v") else ""
@@ -116,8 +116,12 @@ jobs:
           labels = [l.strip() for l in os.environ["LABELS"].split(",") if l.strip()]
           assert len(targets) == len(labels)
 
+          host_is_arm64 = platform.machine().lower() in ("arm64", "aarch64")
           for target, label in zip(targets, labels):
-              is_cross = (sys.platform == "darwin" and target == "x86_64-apple-darwin")
+              is_cross = sys.platform == "darwin" and (
+                  (target == "x86_64-apple-darwin" and host_is_arm64)
+                  or (target == "aarch64-apple-darwin" and not host_is_arm64)
+              )
               stage_name = f"wavecraft-v{version}-{label}"
               stage_dir = dist_dir / stage_name
               if stage_dir.exists():
@@ -208,13 +212,14 @@ jobs:
                   if is_cross:
                       hdr = exe.read_bytes()[:8]
                       magic, cputype = struct.unpack("<II", hdr)
-                      assert magic == 0xFEEDFACF and cputype == 0x01000007, (
-                          f"Unexpected Mach-O header for x86_64: magic={hex(magic)} cputype={hex(cputype)}"
+                      expected_cpu = 0x01000007 if target.startswith("x86_64") else 0x0100000C
+                      assert magic == 0xFEEDFACF and cputype == expected_cpu, (
+                          f"Unexpected Mach-O header for {target}: magic={hex(magic)} cputype={hex(cputype)}"
                       )
                       spa_root = (td_path / stage_name / "frontend" / "dist" / "index.html").read_text(encoding="utf-8", errors="ignore").lower()
                       assert "<div id=\"root\"" in spa_root, "Cross bundle missing SPA root"
                       assert (td_path / stage_name / "scripts" / "linux_bridge.py").is_file(), "Cross bundle missing linux_bridge.py"
-                      print(f"[PASS] Cross-compiled Mach-O x86_64 binary & bundle verified for {archive_path.name}")
+                      print(f"[PASS] Cross-compiled Mach-O ({target}) binary & bundle verified for {archive_path.name}")
                   else:
                       proc = subprocess.Popen(
                           [str(exe), "--port", "18499", "--no-open"],
