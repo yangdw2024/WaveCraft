@@ -91,5 +91,27 @@ describe('opvContracts (opv.molecule.v1 + molnova.scene.v1)', () => {
     expect(scene.inputs.volumetric_cubes).toHaveLength(1);
     expect(scene.inputs.volumetric_cubes[0].path).toBe('Y6_dimer_dg_inter.cub');
     expect(scene.inputs.volumetric_cubes[0].color_cube).toBe('Y6_dimer_sl2r.cub');
+    expect(scene.lighting.renderer).toBe('pathtrace');
+    expect(scene.lighting.spp).toBe(64);
+    expect(scene.overlays?.show_colorbar).toBe(true);
+  });
+
+  it('pairs WaveCraft ESP density and totesp cubes with edgy_glass and bwr colormap', () => {
+    const scene = buildMolNovaSceneContract({
+      title: 'TT4F ESP Studio',
+      baseStem: 'TT4F.fchk',
+      background: 'white',
+      cubeFileNames: ['density.cub', 'totesp.cub'],
+      renderer: 'pathtrace',
+      spp: 64,
+      dpi: 600,
+    });
+    expect(scene.background).toBe('white');
+    expect(scene.inputs.volumetric_cubes).toHaveLength(1);
+    expect(scene.inputs.volumetric_cubes[0].path).toBe('density.cub');
+    expect(scene.inputs.volumetric_cubes[0].color_cube).toBe('totesp.cub');
+    expect(scene.inputs.volumetric_cubes[0].colormap).toBe('bwr');
+    expect(scene.inputs.volumetric_cubes[0].material).toBe('edgy_glass');
+    expect(scene.overlays?.show_colorbar).toBe(true);
   });
 });

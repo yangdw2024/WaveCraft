@@ -1169,17 +1169,61 @@ export const api = {
       found: boolean;
       binary_path: string | null;
       source: string | null;
+      version?: string | null;
+      supports_pathtrace?: boolean;
+      supports_mcp?: boolean;
     }>('/opv/molnova-status', { method: 'GET' }),
 
-  launchMolNova: (params: { scene_json: string; xyz_content?: string; stem?: string }) =>
+  launchMolNova: (params: {
+    scene_json: string;
+    xyz_content?: string;
+    stem?: string;
+    cube_paths?: string[];
+  }) =>
     reqJson<{
       ok: boolean;
       launched: boolean;
       binary_path?: string;
       source?: string;
       scene_path: string;
+      staged_cubes?: string[];
       message: string;
     }>('/opv/launch-molnova', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  renderMolNova: (params: {
+    scene_json: string;
+    xyz_content?: string;
+    stem?: string;
+    cube_paths?: string[];
+    pathtrace?: boolean;
+    spp?: number;
+    dpi?: number;
+    resolution?: [number, number];
+    format?: 'png' | 'tiff';
+  }) =>
+    reqJson<{
+      ok: boolean;
+      output_path: string;
+      filename: string;
+      scene_path: string;
+      binary_path: string;
+      source: string;
+      mcp_server: string;
+      mcp_server_version?: string | null;
+      sha256: string;
+      file_size_bytes: number;
+      resolution: [number, number];
+      dpi: number;
+      renderer: string;
+      spp: number;
+      atom_count: number;
+      staged_cubes: string[];
+      elapsed_ms: number;
+      message: string;
+    }>('/opv/render-molnova', {
       method: 'POST',
       body: JSON.stringify(params),
     }),

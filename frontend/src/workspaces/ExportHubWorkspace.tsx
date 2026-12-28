@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   DownloadCloud,
+  ExternalLink,
   FileBox,
   FileCode,
   FileSpreadsheet,
@@ -15,6 +16,7 @@ import {
   FolderOpen,
   HardDrive,
   History,
+  Image as ImageIcon,
   Info,
   Loader2,
   RefreshCw,
@@ -182,6 +184,147 @@ export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({
   const [resultMessage, setResultMessage] = useState<string | null>(null);
   const [filesWritten, setFilesWritten] = useState<string[]>([]);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+
+  // MolNova 600 DPI Studio MCP bridge state
+  const [molnovaStatus, setMolnovaStatus] = useState<{
+    found: boolean;
+    binary_path: string | null;
+    source: string | null;
+    version?: string | null;
+    supports_pathtrace?: boolean;
+    supports_mcp?: boolean;
+  } | null>(null);
+  const [molnovaEngine, setMolnovaEngine] = useState<'pathtrace' | 'raster'>('pathtrace');
+  const [molnovaQuality, setMolnovaQuality] = useState<'preview' | 'journal' | 'uhd'>('journal');
+  const [molnovaShowColorbar, setMolnovaShowColorbar] = useState(true);
+  const [molnovaShowScaleBar, setMolnovaShowScaleBar] = useState(true);
+  const [molnovaRendering, setMolnovaRendering] = useState(false);
+  const [molnovaLaunching, setMolnovaLaunching] = useState(false);
+  const [molnovaError, setMolnovaError] = useState<string | null>(null);
+  const [molnovaNotice, setMolnovaNotice] = useState<string | null>(null);
+  const [molnovaRenderResult, setMolnovaRenderResult] = useState<{
+    output_path: string;
+    filename: string;
+    scene_path: string;
+    sha256: string;
+    file_size_bytes: number;
+    resolution: [number, number];
+    dpi: number;
+    renderer: string;
+    spp: number;
+    atom_count: number;
+    staged_cubes: string[];
+    elapsed_ms: number;
+    mcp_server_version?: string | null;
+    message: string;
+  } | null>(null);
+
+  const refreshMolnovaStatus = useCallback(async () => {
+    try {
+      const st = await api.getMolNovaStatus();
+      setMolnovaStatus(st);
+    } catch {
+      setMolnovaStatus({ found: false, binary_path: null, source: null });
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshMolnovaStatus();
+  }, [refreshMolnovaStatus]);
+
+  const selectedCubeArtifacts = useMemo(
+    () =>
+      artifacts.filter(
+        (a) => selectedArtifacts.has(a.path) && /\.(cub|cube)$/i.test(a.name)
+      ),
+    [artifacts, selectedArtifacts]
+  );
+
+  const buildCurrentMolnovaPayload = async () => {
+    if (!inspection) return null;
+    const { buildMolNovaSceneContract, sanitizeContractStem } = await import(
+      '../utils/opvContracts'
+    );
+    const stem = sanitizeContractStem(inspection.file_name || inspection.file_path);
+    const presetMap: Record<
+      'preview' | 'journal' | 'uhd',
+      { res: [number, number]; spp: number; dpi: number }
+    > = {
+      preview: { res: [1280, 720], spp: 16, dpi: 300 },
+      journal: { res: [2400, 1800], spp: 64, dpi: 600 },
+      uhd: { res: [3840, 2160], spp: 128, dpi: 600 },
+    };
+    const preset = presetMap[molnovaQuality];
+    const cubeNames = selectedCubeArtifacts.map((a) => a.name);
+    const cubePaths = selectedCubeArtifacts.map((a) => a.path);
+    const contract = buildMolNovaSceneContract({
+      title: inspection.summary.title || stem,
+      baseStem: stem,
+      background: 'white',
+      cubeFileNames: cubeNames,
+      renderer: molnovaEngine,
+      spp: preset.spp,
+      dpi: preset.dpi,
+      resolution: preset.res,
+      showColorbar: molnovaShowColorbar && cubeNames.length > 0,
+      showScaleBar: molnovaShowScaleBar,
+    });
+    return {
+      stem,
+      preset,
+      cubePaths,
+      xyzContent: buildXyzFromInspection(inspection),
+      sceneJson: JSON.stringify(contract, null, 2),
+    };
+  };
+
+  const handleMolnovaRender = async () => {
+    const payload = await buildCurrentMolnovaPayload();
+    if (!payload) return;
+    setMolnovaRendering(true);
+    setMolnovaError(null);
+    setMolnovaNotice(null);
+    try {
+      const res = await api.renderMolNova({
+        scene_json: payload.sceneJson,
+        xyz_content: payload.xyzContent,
+        stem: payload.stem,
+        cube_paths: payload.cubePaths,
+        pathtrace: molnovaEngine === 'pathtrace',
+        spp: payload.preset.spp,
+        dpi: payload.preset.dpi,
+        resolution: payload.preset.res,
+        format: 'png',
+      });
+      setMolnovaRenderResult(res);
+      setMolnovaNotice(res.message);
+    } catch (e: unknown) {
+      setMolnovaError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setMolnovaRendering(false);
+    }
+  };
+
+  const handleMolnovaLaunch = async () => {
+    const payload = await buildCurrentMolnovaPayload();
+    if (!payload) return;
+    setMolnovaLaunching(true);
+    setMolnovaError(null);
+    setMolnovaNotice(null);
+    try {
+      const res = await api.launchMolNova({
+        scene_json: payload.sceneJson,
+        xyz_content: payload.xyzContent,
+        stem: payload.stem,
+        cube_paths: payload.cubePaths,
+      });
+      setMolnovaNotice(res.message);
+    } catch (e: unknown) {
+      setMolnovaError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setMolnovaLaunching(false);
+    }
+  };
 
   const handleBrowseTargetDir = async () => {
     setBrowsingFolder(true);
@@ -548,6 +691,198 @@ export const ExportHubWorkspace: React.FC<ExportHubWorkspaceProps> = ({
             );
           })()}
         </div>
+      </div>
+
+      {/* MolNova 600 DPI Studio Path-Trace MCP Bridge */}
+      <div className="glass-panel rounded-2xl p-4 space-y-3 border border-violet-500/35 bg-gradient-to-br from-slate-950/90 via-violet-950/15 to-slate-950/90">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="space-y-0.5">
+            <h3 className="text-xs font-bold text-violet-200 tracking-wide flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+              <span>MolNova 600 DPI 影棚级光追直出（MCP 跨仓闭环）</span>
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              将当前分子坐标与已选 .cub 体数据（ESP / IGMH / 分子轨道）自动暂存为 molnova.scene.v1，经内置 molnova mcp JSON-RPC 2.0 直接调用 WGSL 路径追踪引擎出图
+            </p>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {molnovaStatus?.found ? (
+              <span className="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 font-mono">
+                MolNova {molnovaStatus.version ? `v${molnovaStatus.version}` : '已就绪'} ·{' '}
+                {molnovaStatus.supports_mcp ? 'WGSL 光追 + MCP' : molnovaStatus.source}
+              </span>
+            ) : (
+              <span className="text-[11px] px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-200">
+                未检测到本机 MolNova（pip install -U molnova）
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={refreshMolnovaStatus}
+              className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] text-slate-300 hover:border-violet-400/60 flex items-center gap-1 cursor-pointer"
+              title="重新探测本机 MolNova"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>刷新状态</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <span className="text-slate-400">渲染引擎:</span>
+          <button
+            type="button"
+            onClick={() => setMolnovaEngine('pathtrace')}
+            className={`px-2.5 py-1 rounded-lg border whitespace-nowrap cursor-pointer transition ${
+              molnovaEngine === 'pathtrace'
+                ? 'bg-violet-500/25 border-violet-400 text-violet-100 font-semibold'
+                : 'bg-slate-900/80 border-slate-700 text-slate-300 hover:border-slate-500'
+            }`}
+          >
+            WGSL 路径追踪 (推荐)
+          </button>
+          <button
+            type="button"
+            onClick={() => setMolnovaEngine('raster')}
+            className={`px-2.5 py-1 rounded-lg border whitespace-nowrap cursor-pointer transition ${
+              molnovaEngine === 'raster'
+                ? 'bg-sky-500/25 border-sky-400 text-sky-100 font-semibold'
+                : 'bg-slate-900/80 border-slate-700 text-slate-300 hover:border-slate-500'
+            }`}
+          >
+            SSAA 栅格化
+          </button>
+
+          <span className="text-slate-600 mx-1">|</span>
+          <span className="text-slate-400">规格:</span>
+          {(
+            [
+              { id: 'preview', label: '快速预览 1280×720 · 16 spp' },
+              { id: 'journal', label: '顶刊 600 DPI · 2400×1800 · 64 spp' },
+              { id: 'uhd', label: '超精 4K 600 DPI · 3840×2160 · 128 spp' },
+            ] as const
+          ).map((q) => (
+            <button
+              key={q.id}
+              type="button"
+              onClick={() => setMolnovaQuality(q.id)}
+              className={`px-2.5 py-1 rounded-lg border whitespace-nowrap cursor-pointer transition ${
+                molnovaQuality === q.id
+                  ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100 font-semibold'
+                  : 'bg-slate-900/80 border-slate-700 text-slate-300 hover:border-slate-500'
+              }`}
+            >
+              {q.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={molnovaShowColorbar}
+                onChange={(e) => setMolnovaShowColorbar(e.target.checked)}
+                className="accent-violet-400"
+              />
+              <span>内嵌双单位色标棒 (kcal/mol)</span>
+            </label>
+            <label className="flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={molnovaShowScaleBar}
+                onChange={(e) => setMolnovaShowScaleBar(e.target.checked)}
+                className="accent-violet-400"
+              />
+              <span>内嵌比例尺 (Å)</span>
+            </label>
+            <span className="text-slate-400 font-mono">
+              待同步 Cube: {selectedCubeArtifacts.length > 0 ? selectedCubeArtifacts.map((c) => c.name).join(', ') : '仅分子结构'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={!inspection || !molnovaStatus?.found || molnovaRendering}
+              onClick={handleMolnovaRender}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-lg shadow-violet-500/20 hover:brightness-110 transition whitespace-nowrap"
+            >
+              {molnovaRendering ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <ImageIcon className="w-3.5 h-3.5" />
+              )}
+              <span>{molnovaRendering ? 'MCP 光追渲染中…' : '一键 MCP 600 DPI 影棚级出图'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={!inspection || molnovaLaunching}
+              onClick={handleMolnovaLaunch}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 border border-violet-500/50 text-violet-200 hover:bg-violet-500/15 font-semibold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition whitespace-nowrap"
+            >
+              {molnovaLaunching ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <ExternalLink className="w-3.5 h-3.5" />
+              )}
+              <span>在 MolNova 桌面端打开</span>
+            </button>
+          </div>
+        </div>
+
+        {molnovaError && (
+          <div className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-500/40 text-xs text-rose-200">
+            {molnovaError}
+          </div>
+        )}
+
+        {molnovaNotice && !molnovaError && (
+          <div className="p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-500/35 text-xs text-emerald-200 flex items-center gap-2">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <span>{molnovaNotice}</span>
+          </div>
+        )}
+
+        {molnovaRenderResult && (
+          <div className="rounded-xl border border-slate-700/80 bg-slate-950/90 p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 font-mono text-slate-300">
+                <span className="text-violet-300 font-semibold">{molnovaRenderResult.filename}</span>
+                <span>
+                  {molnovaRenderResult.resolution[0]}×{molnovaRenderResult.resolution[1]} @{' '}
+                  {molnovaRenderResult.dpi} DPI
+                </span>
+                <span>{(molnovaRenderResult.file_size_bytes / 1024).toFixed(1)} KB</span>
+                <span>{molnovaRenderResult.elapsed_ms} ms</span>
+                {molnovaRenderResult.mcp_server_version && (
+                  <span className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 text-violet-200">
+                    molnova-mcp v{molnovaRenderResult.mcp_server_version}
+                  </span>
+                )}
+              </div>
+              <a
+                href={api.downloadUrl(molnovaRenderResult.output_path)}
+                download={molnovaRenderResult.filename}
+                className="px-3 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>下载 600 DPI PNG</span>
+              </a>
+            </div>
+            <div className="rounded-lg overflow-hidden border border-slate-800 bg-white flex items-center justify-center max-h-[420px]">
+              <img
+                src={api.downloadUrl(molnovaRenderResult.output_path)}
+                alt={molnovaRenderResult.filename}
+                className="max-h-[400px] w-auto object-contain block"
+              />
+            </div>
+            <div className="text-[10px] font-mono text-slate-400 break-all">
+              SHA-256: {molnovaRenderResult.sha256}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Built-in Core Exports */}

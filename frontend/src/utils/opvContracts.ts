@@ -64,6 +64,9 @@ export interface MolNovaSceneContractV1 {
     ao_ambient: number;
     ao_direct: number;
     shadows: string;
+    renderer?: 'pathtrace' | 'raster';
+    spp?: number;
+    bounces?: number;
   };
   inputs: {
     structure: string;
@@ -81,6 +84,11 @@ export interface MolNovaSceneContractV1 {
     material: string;
     opacity: number;
   }>;
+  overlays?: {
+    show_colorbar: boolean;
+    show_scale_bar: boolean;
+    colorbar_unit?: string;
+  };
 }
 
 export function sanitizeContractStem(rawPathOrName: string): string {
@@ -167,6 +175,13 @@ export function buildMolNovaSceneContract(params: {
   background?: string;
   iso?: DualIsosurfaceResult | null;
   cubeFileNames?: string[];
+  renderer?: 'pathtrace' | 'raster';
+  spp?: number;
+  bounces?: number;
+  dpi?: number;
+  resolution?: [number, number];
+  showColorbar?: boolean;
+  showScaleBar?: boolean;
 }): MolNovaSceneContractV1 {
   const stem = sanitizeContractStem(params.baseStem || params.title);
   const bgRaw = (params.background || '').toLowerCase();
@@ -183,16 +198,30 @@ export function buildMolNovaSceneContract(params: {
 
   const volumetricCubes: MolNovaVolumetricCubeSpec[] = [];
   const sl2r = cleanCubes.find((n) => n.toLowerCase().includes('sl2r')) || null;
+  const espColorCube =
+    cleanCubes.find((n) => /(^|[_-])(tot)?esp(\.|[_-]|$)/i.test(n) && !/density/i.test(n)) || null;
+  const densityCube = cleanCubes.find((n) => /density/i.test(n)) || null;
+
   for (const cname of cleanCubes) {
     if (cname === sl2r) continue;
+    if (cname === espColorCube && densityCube) continue;
     const isIgmh = /dg_inter|rdg/i.test(cname);
+    const isEspDensity = cname === densityCube && Boolean(espColorCube);
     volumetricCubes.push({
       path: cname,
-      color_cube: isIgmh ? sl2r : null,
-      isovalue: params.iso?.isovalue ?? (isIgmh ? 0.005 : 0.02),
-      colormap: params.iso?.color_scale === 'bwr' ? 'bwr' : isIgmh ? 'bgr' : 'bwr',
-      range: params.iso?.color_range ?? (isIgmh ? [-0.05, 0.05] : [-0.04, 0.04]),
-      material: 'glossy',
+      color_cube: isIgmh ? sl2r : isEspDensity ? espColorCube : null,
+      isovalue: params.iso?.isovalue ?? (isEspDensity ? 0.001 : isIgmh ? 0.005 : 0.02),
+      colormap: isEspDensity
+        ? 'bwr'
+        : params.iso?.color_scale === 'bwr'
+          ? 'bwr'
+          : isIgmh
+            ? 'bgr'
+            : 'bwr',
+      range:
+        params.iso?.color_range ??
+        (isEspDensity ? [-0.03, 0.03] : isIgmh ? [-0.05, 0.05] : [-0.04, 0.04]),
+      material: isEspDensity ? 'edgy_glass' : 'glossy',
     });
   }
 
@@ -205,9 +234,14 @@ export function buildMolNovaSceneContract(params: {
       isovalue: params.iso.isovalue,
       colormap: isEsp ? 'bwr' : 'bgr',
       range: params.iso.color_range ?? [-0.05, 0.05],
-      material: 'glossy',
+      material: isEsp ? 'edgy_glass' : 'glossy',
     });
   }
+
+  const hasColorCube = volumetricCubes.some((v) => Boolean(v.color_cube));
+  const renderer = params.renderer ?? 'pathtrace';
+  const spp = params.spp ?? 64;
+  const bounces = params.bounces ?? 2;
 
   return {
     schema: MOLNOVA_SCENE_SCHEMA,
@@ -216,14 +250,17 @@ export function buildMolNovaSceneContract(params: {
     preset: 'journal-glossy-cpk',
     background,
     projection: 'orthographic',
-    resolution: [3840, 2160],
-    dpi: 600,
+    resolution: params.resolution ?? [2400, 1800],
+    dpi: params.dpi ?? 600,
     lighting: {
       style: 'ao-glossy-tachyon',
       ao_samples: 32,
       ao_ambient: 0.8,
       ao_direct: 0.42,
       shadows: 'soft',
+      renderer,
+      spp,
+      bounces,
     },
     inputs: {
       structure: `${stem}_coords.xyz`,
@@ -243,5 +280,10 @@ export function buildMolNovaSceneContract(params: {
         opacity: 1.0,
       },
     ],
+    overlays: {
+      show_colorbar: params.showColorbar ?? hasColorCube,
+      show_scale_bar: params.showScaleBar ?? true,
+      colorbar_unit: 'kcal/mol',
+    },
   };
 }

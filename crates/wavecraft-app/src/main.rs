@@ -23,7 +23,7 @@ use routes::charges_bonds::{
     orbital_cube_handler,
 };
 use routes::irrep_integrals::{orbital_irrep_handler, two_electron_integrals_handler};
-use routes::molnova::{launch_molnova_handler, molnova_status_handler};
+use routes::molnova::{launch_molnova_handler, molnova_status_handler, render_molnova_handler};
 use routes::system::{
     clear_tasks_handler, examples_handler, get_config_handler, health_handler, inspect_handler,
     list_tasks_handler, menu_catalog_handler, multiwfn_autodetect_handler,
@@ -731,6 +731,7 @@ async fn main() {
         .route("/opv/import-molecule", post(opv_import_molecule_handler))
         .route("/opv/molnova-status", get(molnova_status_handler))
         .route("/opv/launch-molnova", post(launch_molnova_handler))
+        .route("/opv/render-molnova", post(render_molnova_handler))
         .route("/charges", post(charges_handler))
         .route("/charges/compare", post(charges_compare_handler))
         .route("/bonds", post(bonds_handler))
