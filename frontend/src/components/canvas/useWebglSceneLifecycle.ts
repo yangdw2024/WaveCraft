@@ -531,7 +531,9 @@ export function useWebglSceneLifecycle(params: WebglSceneLifecycleParams): void 
     isosurface?.positive.positions,
     isosurface?.positive.indices,
     isosurface?.positive.normals,
-    !!isosurface?.positive.colors?.length,
+    isosurface?.positive.colors,
+    isosurface?.color_range?.[0],
+    isosurface?.color_range?.[1],
     isosurface?.negative,
   ]);
 

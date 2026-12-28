@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, AlertTriangle, ChevronLeft, ChevronRight, Columns, LayoutGrid, Loader2, MoveUpRight, Pause, Play, Rows, Sparkles, Waves } from 'lucide-react';
 import { api } from '../api/client';
 import { isAbortError, useAbortableRequest } from '../hooks/useAbortableRequest';
@@ -18,17 +18,15 @@ import {
   SpectrumChart,
 } from '../components/ScientificChart';
 import { Molecule3DCanvas, type CustomColorScaleConfig, type FragmentStyleSpec } from '../components/Molecule3DCanvas';
-
-const DEFAULT_FRAG_COLORS = [
-  '#38bdf8',
-  '#fb7185',
-  '#34d399',
-  '#fbbf24',
-  '#a78bfa',
-  '#f97316',
-  '#22d3ee',
-  '#e879f9',
-];
+import {
+  DEFAULT_FRAG_COLORS,
+  computeFragmentStyleSpecs,
+  defaultFragmentStyle,
+  enableDistinctFragmentTint,
+  parseFragmentRaw,
+  syncFragmentStylesForList,
+  type FragmentStyleEntry,
+} from '../utils/weakInteractionFragments';
 import { ExportToolbar } from '../components/ExportToolbar';
 import { MultiMolSpectrumCompare } from '../components/MultiMolSpectrumCompare';
 import { Tooltip } from '../components/Tooltip';
@@ -774,8 +772,9 @@ export const WeakInteractionWorkspace: React.FC<{
   const [outputMode, setOutputMode] = useState<'scatter' | 'cube' | 'both'>('both');
   const [fragmentAtoms, setFragmentAtoms] = useState('');
   const [fragmentList, setFragmentList] = useState<string[]>(['']);
-  const [fragStyles, setFragStyles] = useState<{ color: string; tint: boolean; opacity: number }[]>([
-    { color: DEFAULT_FRAG_COLORS[0], tint: false, opacity: 1.0 },
+  const [fragStyles, setFragStyles] = useState<FragmentStyleEntry[]>([
+    defaultFragmentStyle(0),
+    defaultFragmentStyle(1),
   ]);
   const [multiFragOpen, setMultiFragOpen] = useState(false);
   const [isovalue, setIsovalue] = useState(0.005);
@@ -863,9 +862,7 @@ export const WeakInteractionWorkspace: React.FC<{
 
   const syncFragmentList = (nextList: string[]) => {
     setFragmentList(nextList);
-    setFragStyles((prev) =>
-      nextList.map((_, i) => prev[i] || { color: DEFAULT_FRAG_COLORS[i % DEFAULT_FRAG_COLORS.length], tint: false, opacity: 1.0 })
-    );
+    setFragStyles((prev) => syncFragmentStylesForList(prev, nextList.length));
     setFragmentAtoms(
       nextList
         .map((s) => s.trim())
@@ -874,10 +871,15 @@ export const WeakInteractionWorkspace: React.FC<{
     );
   };
 
-  const activeFragments = fragmentAtoms
-    .split(/[;|\n]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const syncFragmentAtomsFromRaw = (raw: string) => {
+    setFragmentAtoms(raw);
+    const parts = parseFragmentRaw(raw);
+    const nextList = parts.length > 0 ? parts : [''];
+    setFragmentList(nextList);
+    setFragStyles((prev) => syncFragmentStylesForList(prev, nextList.length));
+  };
+
+  const activeFragments = parseFragmentRaw(fragmentAtoms);
 
   // Detect whether the current fragment split cuts through covalent bonds (which puts huge
   // red/blue "inter-fragment" lobes directly on top of atoms instead of between monomers!).
@@ -931,57 +933,16 @@ export const WeakInteractionWorkspace: React.FC<{
     return cuts;
   }, [inspection, activeFragments, isIgm]);
 
-  const computedFragmentStyles = useMemo<FragmentStyleSpec[]>(() => {
-    if (!inspection || activeFragments.length === 0 || !isIgm) return [];
-    const total = inspection.atoms.length;
-    const expandExpr = (expr: string): number[] => {
-      const res: number[] = [];
-      for (const tok of expr.split(/[\s,]+/).filter(Boolean)) {
-        const mRange = /^(\d+)-(\d+)$/.exec(tok);
-        const mSingle = /^(\d+)$/.exec(tok);
-        if (mRange) {
-          const a = Number(mRange[1]);
-          const b = Number(mRange[2]);
-          if (a >= 1 && b >= a && b <= total) {
-            for (let k = a; k <= b; k++) res.push(k);
-          }
-        } else if (mSingle) {
-          const a = Number(mSingle[1]);
-          if (a >= 1 && a <= total) res.push(a);
-        }
-      }
-      return res;
-    };
-    const used = new Set<number>();
-    const specs: FragmentStyleSpec[] = [];
-    const compIdx = activeFragments.findIndex((f) => f.toLowerCase() === 'c');
-    activeFragments.forEach((expr, fi) => {
-      const low = expr.toLowerCase();
-      if (low === 'c' || low === 'a') return;
-      const ids = expandExpr(expr);
-      ids.forEach((id) => used.add(id));
-      const st = fragStyles[fi] || { color: DEFAULT_FRAG_COLORS[fi % DEFAULT_FRAG_COLORS.length], tint: false, opacity: 1.0 };
-      if (ids.length > 0 && (st.tint || st.opacity < 0.999)) {
-        specs.push({ atomIndices: ids, color: st.tint ? st.color : null, opacity: st.opacity });
-      }
-    });
-    if (used.size > 0) {
-      const compIds: number[] = [];
-      for (let i = 1; i <= total; i++) {
-        if (!used.has(i)) compIds.push(i);
-      }
-      if (compIds.length > 0) {
-        const styleIdx = compIdx >= 0 ? compIdx : activeFragments.length === 1 ? 1 : -1;
-        if (styleIdx >= 0) {
-          const st = fragStyles[styleIdx] || { color: DEFAULT_FRAG_COLORS[styleIdx % DEFAULT_FRAG_COLORS.length], tint: false, opacity: 1.0 };
-          if (st.tint || st.opacity < 0.999) {
-            specs.push({ atomIndices: compIds, color: st.tint ? st.color : null, opacity: st.opacity });
-          }
-        }
-      }
-    }
-    return specs;
-  }, [inspection, activeFragments, fragStyles, isIgm]);
+  const computedFragmentStyles = useMemo<FragmentStyleSpec[]>(
+    () =>
+      computeFragmentStyleSpecs(
+        inspection?.atoms.length || 0,
+        activeFragments,
+        fragStyles,
+        isIgm
+      ),
+    [inspection?.atoms.length, activeFragments, fragStyles, isIgm]
+  );
 
   const fragmentSummary =
     activeFragments.length === 0
@@ -991,7 +952,32 @@ export const WeakInteractionWorkspace: React.FC<{
       : `${activeFragments.length} 片段（${activeFragments.join(' / ')}）`;
 
   const [isoFullRes, setIsoFullRes] = useState(false);
-  const { nextSignal } = useAbortableRequest();
+  const { nextSignal, abort: abortPending } = useAbortableRequest();
+
+  // Clear stale cubes, scatter points, and fragment ranges when switching molecules.
+  const prevWeakMolRef = useRef<string | null>(null);
+  useEffect(() => {
+    const cur = inspection?.file_path || null;
+    if (prevWeakMolRef.current && prevWeakMolRef.current !== cur) {
+      abortPending();
+      setBusy(false);
+      setError(null);
+      setPoints([]);
+      setPackedXyB64('');
+      setRawScatterCount(0);
+      setIsIntraScatter(false);
+      setLastTaskId('');
+      setIsosurface(null);
+      setWeakCubeId(null);
+      setWeakColorCubeId(null);
+      setIsoFullRes(false);
+      setStdout('');
+      setFragmentAtoms('');
+      setFragmentList(['']);
+      setFragStyles([defaultFragmentStyle(0), defaultFragmentStyle(1)]);
+    }
+    prevWeakMolRef.current = cur;
+  }, [inspection?.file_path, abortPending]);
 
   const runWeak = async () => {
     if (!inspection?.file_path) return;
@@ -1153,6 +1139,44 @@ export const WeakInteractionWorkspace: React.FC<{
     }
   };
 
+  // Single-source 3D & scatter renderers so all 4 layout modes stay 100% prop-synced.
+  const renderWeak3DCanvas = (title: string, defaultHeight: number) =>
+    outputMode !== 'scatter' ? (
+      <Molecule3DCanvas
+        atoms={inspection?.atoms || []}
+        bonds={inspection?.bonds || []}
+        fragmentStyles={computedFragmentStyles}
+        isosurface={isosurface}
+        isoOpacity={isoOpacity}
+        onIsoOpacityChange={setIsoOpacity}
+        isoFullRes={isoFullRes}
+        onToggleIsoFullRes={handleToggleWeakFullRes}
+        onSelectFragmentAtoms={syncFragmentAtomsFromRaw}
+        customColorScale={bgrColorScale}
+        onColorScaleChange={handleWeakColorScaleChange}
+        title={title}
+        defaultHeight={defaultHeight}
+        resizable={true}
+      />
+    ) : null;
+
+  const renderWeakScatter = (emptyPlaceholder: React.ReactNode = null) =>
+    outputMode !== 'cube' ? (
+      points.length > 0 ? (
+        <NciScatterChart
+          points={points}
+          method={method}
+          packedXyB64={packedXyB64}
+          rawCount={rawScatterCount}
+          isIntra={isIntraScatter}
+          taskId={lastTaskId}
+          colorScale={bgrColorScale}
+        />
+      ) : (
+        emptyPlaceholder
+      )
+    ) : null;
+
   return (
     <div className="space-y-4">
       <CapabilityNotice
@@ -1215,9 +1239,10 @@ export const WeakInteractionWorkspace: React.FC<{
                 value={fragmentAtoms}
                 onChange={(e) => {
                   const val = e.target.value;
-                  setFragmentAtoms(val);
-                  const parts = val.split(/[;|\n]+/).map((s) => s.trim());
-                  setFragmentList(parts.length > 0 ? parts : ['']);
+                  syncFragmentAtomsFromRaw(val);
+                  if (val.includes(';') || val.includes('|')) {
+                    setMultiFragOpen(true);
+                  }
                 }}
                 placeholder="片段 (如 1-3 或 1-3;4-6;7-9)"
                 className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-mono text-slate-200 w-44"
@@ -1435,14 +1460,13 @@ export const WeakInteractionWorkspace: React.FC<{
                 </button>
                 <button
                   onClick={() => {
-                    const count = Math.max(2, activeFragments.length === 1 ? 2 : fragmentList.length);
-                    setFragStyles((prev) =>
-                      Array.from({ length: count }, (_, i) => ({
-                        color: prev[i]?.color || DEFAULT_FRAG_COLORS[i % DEFAULT_FRAG_COLORS.length],
-                        tint: true,
-                        opacity: prev[i]?.opacity ?? 1.0,
-                      }))
+                    const { nextList, nextStyles } = enableDistinctFragmentTint(
+                      fragStyles,
+                      activeFragments,
+                      fragmentList
                     );
+                    if (nextList !== fragmentList) setFragmentList(nextList);
+                    setFragStyles(nextStyles);
                   }}
                   className="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-400/35 text-sky-200 hover:bg-sky-500/25 cursor-pointer"
                   title="为所有片段一键启用区分染色"
@@ -1673,48 +1697,23 @@ export const WeakInteractionWorkspace: React.FC<{
           defaultSplit={52}
           left={
             <div className="space-y-4">
-              {outputMode !== 'scatter' && (
-                <Molecule3DCanvas
-                  atoms={inspection?.atoms || []}
-                  bonds={inspection?.bonds || []}
-                  fragmentStyles={computedFragmentStyles}
-                  isosurface={isosurface}
-                  isoOpacity={isoOpacity}
-                  onIsoOpacityChange={setIsoOpacity}
-                  isoFullRes={isoFullRes}
-                  onToggleIsoFullRes={handleToggleWeakFullRes}
-                  onSelectFragmentAtoms={setFragmentAtoms}
-                  customColorScale={bgrColorScale}
-                  onColorScaleChange={handleWeakColorScaleChange}
-                  title={`3D ${method} 相互作用等值面 (BGR [${bgrColorScale.min.toFixed(2)}, ${bgrColorScale.max >= 0 ? '+' : ''}${bgrColorScale.max.toFixed(2)}])`}
-                  defaultHeight={580}
-                  resizable={true}
-                />
+              {renderWeak3DCanvas(
+                `3D ${method} 相互作用等值面 (BGR [${bgrColorScale.min.toFixed(2)}, ${bgrColorScale.max >= 0 ? '+' : ''}${bgrColorScale.max.toFixed(2)}])`,
+                580
               )}
             </div>
           }
           right={
             <div className="space-y-4">
-              {outputMode !== 'cube' &&
-                (points.length > 0 ? (
-                  <NciScatterChart
-                    points={points}
-                    method={method}
-                    packedXyB64={packedXyB64}
-                    rawCount={rawScatterCount}
-                    isIntra={isIntraScatter}
-                    taskId={lastTaskId}
-                    colorScale={bgrColorScale}
-                  />
-                ) : (
-                  <div className="min-h-[240px] h-[340px] resize-y overflow-auto flex flex-col items-center justify-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-2xl p-6 bg-slate-950/40">
-                    <Sparkles className="w-8 h-8 text-slate-600 mb-2" />
-                    <p className="font-medium text-slate-300">未生成相互作用散点数据</p>
-                    <p className="text-[11px] mt-1 text-slate-500">
-                      点击上方「计算弱相互作用」即可即时生成 {isIgm ? 'δg_inter vs sign(λ₂)ρ' : 'RDG vs sign(λ₂)ρ'} 散点图
-                    </p>
-                  </div>
-                ))}
+              {renderWeakScatter(
+                <div className="min-h-[240px] h-[340px] resize-y overflow-auto flex flex-col items-center justify-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-2xl p-6 bg-slate-950/40">
+                  <Sparkles className="w-8 h-8 text-slate-600 mb-2" />
+                  <p className="font-medium text-slate-300">未生成相互作用散点数据</p>
+                  <p className="text-[11px] mt-1 text-slate-500">
+                    点击上方「计算弱相互作用」即可即时生成 {isIgm ? 'δg_inter vs sign(λ₂)ρ' : 'RDG vs sign(λ₂)ρ'} 散点图
+                  </p>
+                </div>
+              )}
 
               {/* Scientifically Rigorous Qualitative / Semi-Quantitative Reference (Synced to Active Colorbar) */}
               <div className="glass-panel rounded-2xl p-4 space-y-2.5">
@@ -1748,7 +1747,7 @@ export const WeakInteractionWorkspace: React.FC<{
                   <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 space-y-0.5">
                     <div className="flex items-center gap-1.5 font-bold">
                       <span className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/30" style={{ backgroundColor: bgrColorScale.high }} />
-                      <span className="font-mono">sign(λ₂)ρ → +{bgrColorScale.max.toFixed(3)} a.u.</span>
+                      <span className="font-mono">sign(λ₂)ρ → {bgrColorScale.max >= 0 ? '+' : ''}{bgrColorScale.max.toFixed(3)} a.u.</span>
                     </div>
                     <div className="text-[10px] text-rose-200/80 leading-relaxed">
                       正值端（排斥/环拓扑）：空间位阻或芳环/稠环中心 (RCP)，非必为位阻冲突
@@ -1773,41 +1772,12 @@ export const WeakInteractionWorkspace: React.FC<{
 
       {layoutMode === 'stacked' && (
         <div className="space-y-4">
-          {outputMode !== 'scatter' && (
-            <Molecule3DCanvas
-              atoms={inspection?.atoms || []}
-              bonds={inspection?.bonds || []}
-              isosurface={isosurface}
-              isoOpacity={isoOpacity}
-              onIsoOpacityChange={setIsoOpacity}
-              isoFullRes={isoFullRes}
-              onToggleIsoFullRes={handleToggleWeakFullRes}
-              onSelectFragmentAtoms={setFragmentAtoms}
-              customColorScale={bgrColorScale}
-              onColorScaleChange={handleWeakColorScaleChange}
-              title={`3D ${method} 相互作用等值面 (VMD BGR 色彩映射)`}
-              defaultHeight={520}
-              resizable={true}
-            />
+          {renderWeak3DCanvas(`3D ${method} 相互作用等值面 (VMD BGR 色彩映射)`, 520)}
+          {renderWeakScatter(
+            <div className="h-[280px] flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-2xl">
+              点击上方「计算弱相互作用」生成交互式散点图
+            </div>
           )}
-
-          {outputMode !== 'cube' &&
-            (points.length > 0 ? (
-              <NciScatterChart
-                points={points}
-                method={method}
-                packedXyB64={packedXyB64}
-                rawCount={rawScatterCount}
-                isIntra={isIntraScatter}
-                taskId={lastTaskId}
-                colorScale={bgrColorScale}
-              />
-            ) : (
-              <div className="h-[280px] flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-2xl">
-                点击上方「计算弱相互作用」生成交互式散点图
-              </div>
-            ))}
-
           <ExpandableConsole
             title="物理判据与原始计算输出"
             content={stdout}
@@ -1819,69 +1789,19 @@ export const WeakInteractionWorkspace: React.FC<{
 
       {layoutMode === '3d-focus' && (
         <div className="space-y-4">
-          {outputMode !== 'scatter' && (
-            <Molecule3DCanvas
-              atoms={inspection?.atoms || []}
-              bonds={inspection?.bonds || []}
-              isosurface={isosurface}
-              isoOpacity={isoOpacity}
-              onIsoOpacityChange={setIsoOpacity}
-              isoFullRes={isoFullRes}
-              onToggleIsoFullRes={handleToggleWeakFullRes}
-              onSelectFragmentAtoms={setFragmentAtoms}
-              customColorScale={bgrColorScale}
-              onColorScaleChange={handleWeakColorScaleChange}
-              title={`3D ${method} 相互作用等值面 (沉浸巨幕)`}
-              defaultHeight={680}
-              resizable={true}
-            />
-          )}
-          {outputMode !== 'cube' && points.length > 0 && (
-            <NciScatterChart
-              points={points}
-              method={method}
-              packedXyB64={packedXyB64}
-              rawCount={rawScatterCount}
-              isIntra={isIntraScatter}
-              taskId={lastTaskId}
-            />
-          )}
+          {renderWeak3DCanvas(`3D ${method} 相互作用等值面 (沉浸巨幕)`, 680)}
+          {renderWeakScatter()}
         </div>
       )}
 
       {layoutMode === 'scatter-focus' && (
         <div className="space-y-4">
-          {outputMode !== 'cube' &&
-            (points.length > 0 ? (
-              <NciScatterChart
-                points={points}
-                method={method}
-                packedXyB64={packedXyB64}
-                rawCount={rawScatterCount}
-                isIntra={isIntraScatter}
-                taskId={lastTaskId}
-                colorScale={bgrColorScale}
-              />
-            ) : (
-              <div className="min-h-[240px] h-[360px] resize-y overflow-auto flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-2xl">
-                点击上方「计算弱相互作用」生成精细散点图
-              </div>
-            ))}
-          {outputMode !== 'scatter' && (
-            <Molecule3DCanvas
-              atoms={inspection?.atoms || []}
-              bonds={inspection?.bonds || []}
-              isosurface={isosurface}
-              isoOpacity={isoOpacity}
-              onIsoOpacityChange={setIsoOpacity}
-              isoFullRes={isoFullRes}
-              onToggleIsoFullRes={handleToggleWeakFullRes}
-              onSelectFragmentAtoms={setFragmentAtoms}
-              title={`3D ${method} 相互作用等值面`}
-              defaultHeight={420}
-              resizable={true}
-            />
+          {renderWeakScatter(
+            <div className="min-h-[240px] h-[360px] resize-y overflow-auto flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-800 rounded-2xl">
+              点击上方「计算弱相互作用」生成精细散点图
+            </div>
           )}
+          {renderWeak3DCanvas(`3D ${method} 相互作用等值面`, 420)}
         </div>
       )}
     </div>
