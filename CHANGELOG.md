@@ -2,6 +2,21 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.1.6] - 2026-12-28
+
+### Fixed
+- **Weak Interaction Dual-Fragment Coloring & 4-Layout Synchronization (`DosSpectrumWeakWorkspaces.tsx`, `weakInteractionFragments.ts`, `useWebglSceneLifecycle.ts`)**:
+  - Consolidated four duplicated `<Molecule3DCanvas>` and `<NciScatterChart>` branches into single-source `renderWeak3DCanvas()` and `renderWeakScatter()` helpers so all four layouts (`Side-by-Side`, `Stacked`, `3D Focus`, `Scatter Focus`) stay 100% prop-synced for custom fragment colors, opacities, and BGR color scales.
+  - Preserved slot-2 styling for implicit complement (`c`) in single-fragment splits (e.g., `1-14`), cleared stale weak-interaction cubes/fragments immediately on molecule switch, fixed negative upper-bound colorbar formatting (`+-0.010`), and wired real `isosurface?.positive.colors` + `color_range` dependencies in Three.js lifecycle redraws.
+- **Windows CRLF IRREP Table Parsing (`irrep_integrals.rs`)**:
+  - Fixed `ORB_ROW_RE` end-of-line matching (`\r?$`) so Windows `Multiwfn.exe` CRLF stdout parses every orbital IRREP row reliably (verified live against `Multiwfn 2026.12.26` `H2O.fch` & `O2.fch`).
+
+### Added
+- **Real Headless-Browser Functional E2E Regression Suite (`tests/scientific_validation/ui_smoke.py`)**:
+  - Extended CI Playwright (`ubuntu-24.04`) and local Chrome/Edge Headless CDP verification to load real `.fchk` fixtures via File Hub, toggle dual-fragment and implicit-complement (`c`) tinting, assert actual WebGL `<canvas>` RGB pixel changes across all 3D layout modes (`并排分栏`, `上下堆叠`, `聚焦 3D`), and verify stale-state cleanup on molecule switching.
+- **Ecosystem Interoperability & Interactive Playground**:
+  - Added zero-CDN WebGL2 3D playground (`docs/demo.html`), `ecofig.style.v1` JSON export/import + 1:1 physical print sizing (`chartTheme.ts`, `figureExport.ts`), and allowlisted local MolNova 600 DPI rendering handoff (`routes/molnova.rs`).
+
 ## [v4.1.5] - 2026-12-27
 
 ### Added

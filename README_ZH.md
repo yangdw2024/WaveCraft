@@ -12,7 +12,7 @@
 
 [English](README.md) | 简体中文 | [**在线 3D 体验沙盒（免安装）**](https://yangdw2024.github.io/WaveCraft/demo.html) | [完整实战教程](docs/TUTORIAL.md) | [科学验证报告](docs/VALIDATION.md)
 
-> **`v4.1.x LTS` 稳定维护承诺**：`v4.1.5` 已完成 v4.1 全线架构重构与 Multiwfn `2026.12.26` 特性收口，后续进入双周/月度稳态维护节奏，专注真实用户问题修复、Multiwfn 版本契约稳定与跨平台分发。
+> **`v4.1.x LTS` 稳定维护承诺**：`v4.1.6` 已完成 v4.1 全线架构重构、Multiwfn `2026.12.26` 特性收口与真机浏览器 3D 交互回归防线，后续进入双周/月度稳态维护节奏，专注真实用户问题修复、Multiwfn 版本契约稳定与跨平台分发。
 
 </div>
 

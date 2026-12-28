@@ -52,7 +52,7 @@ static EXCHANGE_RE: OnceLock<Option<Regex>> = OnceLock::new();
 fn parse_irrep_table_rows(table_src: &str) -> Vec<OrbitalIrrepEntry> {
     let row_re = ORB_ROW_RE.get_or_init(|| {
         Regex::new(
-            r"(?m)^[ \t]*(\d+)(?:\([ \t]*(\d+)\))?[ \t]+([-+\d.Ee]+)[ \t]+([-+\d.Ee]+)[ \t]+(A\+B|A|B)[ \t]+(\S+)[ \t]+([\d.]+)%[ \t]*([^\r\n]*)$",
+            r"(?m)^[ \t]*(\d+)(?:\([ \t]*(\d+)\))?[ \t]+([-+\d.Ee]+)[ \t]+([-+\d.Ee]+)[ \t]+(A\+B|A|B)[ \t]+(\S+)[ \t]+([\d.]+)%[ \t]*([^\r\n]*)\r?$",
         )
         .ok()
     });

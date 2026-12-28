@@ -13,7 +13,7 @@
 
 English | [简体中文](README_ZH.md) | [**Live 3D Playground (No Install)**](https://yangdw2024.github.io/WaveCraft/demo.html) | [Complete Tutorial (中文教程)](docs/TUTORIAL.md) | [Scientific Validation Report](docs/VALIDATION.md)
 
-> **`v4.1.x LTS` Stability Line**: WaveCraft `v4.1.5` completes the v4.1 architecture and Multiwfn `2026.12.26` feature closure. Maintenance releases follow a calm biweekly/monthly cadence focused on real user issues, Multiwfn contract stability, and cross-platform packaging.
+> **`v4.1.x LTS` Stability Line**: WaveCraft `v4.1.6` completes the v4.1 architecture, Multiwfn `2026.12.26` feature closure, and end-to-end 3D UI regression hardening. Maintenance releases follow a calm biweekly/monthly cadence focused on real user issues, Multiwfn contract stability, and cross-platform packaging.
 
 </div>
 

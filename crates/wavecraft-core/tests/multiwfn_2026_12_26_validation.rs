@@ -7,16 +7,16 @@ use wavecraft_core::parser::{
     parse_chg_file, parse_orbital_irrep_report, parse_two_electron_integrals,
 };
 
-fn fixture_path(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/scientific_validation/fixtures")
-        .join(name)
+fn resolve_multiwfn_example(name: &str) -> Option<PathBuf> {
+    let mwfn_exe = WaveCraftConfig::detect_multiwfn_path()?;
+    let candidate = PathBuf::from(mwfn_exe).parent()?.join("examples").join(name);
+    candidate.is_file().then_some(candidate)
 }
 
 #[tokio::test]
 async fn test_multiwfn_2026_12_24_plus_live_irrep_eeqbc_2e_and_bmwfn() {
     let mut cfg = WaveCraftConfig::default();
-    let tmp_work = std::env::temp_dir().join(format!("wc_v415_test_{}", std::process::id()));
+    let tmp_work = std::env::temp_dir().join(format!("wc_v416_test_{}", std::process::id()));
     let _ = fs::create_dir_all(&tmp_work);
     cfg.work_dir_root = tmp_work.to_string_lossy().to_string();
 
@@ -31,8 +31,15 @@ async fn test_multiwfn_2026_12_24_plus_live_irrep_eeqbc_2e_and_bmwfn() {
         return;
     }
 
+    let (Some(h2o), Some(o2)) = (
+        resolve_multiwfn_example("H2O.fch"),
+        resolve_multiwfn_example("O2.fch"),
+    ) else {
+        let _ = fs::remove_dir_all(&tmp_work);
+        return;
+    };
+
     // 1. Live Menu 6 -> 39 IRREP & Purity on closed-shell H2O (C2v) & open-shell O2 (Dinfh)
-    let h2o = fixture_path("01_h2o_rhf_closed.fchk");
     let irrep_cmds = CommandGenerator::orbital_irrep_commands("occupied", "tight", false)
         .expect("valid irrep commands");
     let ir_res = engine
@@ -49,7 +56,6 @@ async fn test_multiwfn_2026_12_24_plus_live_irrep_eeqbc_2e_and_bmwfn() {
     assert_eq!(rep.electronic_state_irrep.as_deref(), Some("1A1"));
     assert!(!rep.orbitals.is_empty());
 
-    let o2 = fixture_path("05_o2_uhf_triplet.fchk");
     let o2_res = engine
         .run_multiwfn(&o2.to_string_lossy(), &irrep_cmds, "test_o2_irrep", 30)
         .await
