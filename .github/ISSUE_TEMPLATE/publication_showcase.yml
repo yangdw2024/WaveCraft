@@ -1,0 +1,28 @@
+name: "Publication & Figure Showcase (论文引用与出图晒单)"
+description: Share a published paper, preprint, thesis figure, or real-world case study created with WaveCraft.
+title: "[Showcase]: "
+labels: ["showcase"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We love highlighting real scientific figures and papers using WaveCraft (+ Multiwfn)! Accepted submissions may be featured in the README Showcase (with credit and DOI link).
+  - type: input
+    id: citation
+    attributes:
+      label: Paper / Preprint Title & DOI (or Thesis Info)
+      placeholder: "e.g., J. Phys. Chem. Lett. 2027, DOI: 10.1021/..."
+    validations:
+      required: true
+  - type: textarea
+    id: modules_used
+    attributes:
+      label: WaveCraft Modules Used
+      placeholder: "e.g., Universal ESP Publication Suite, WebGPU MO Preview, Multi-Mol HOMO/LUMO, IGMH"
+    validations:
+      required: true
+  - type: textarea
+    id: feedback
+    attributes:
+      label: Figure Preview or Experience Notes
+      description: Drag-and-drop a figure screenshot (if permitted) and tell us what worked well or could be improved.

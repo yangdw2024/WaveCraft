@@ -10,7 +10,7 @@
  * - WebP (high-efficiency lossless/near-lossless web & slide format)
  */
 
-import { isDarkStyle, type ChartStyleConfig } from './chartTheme';
+import { isDarkStyle, resolvePrintSizePreset, type ChartStyleConfig } from './chartTheme';
 
 export type ExportFigureFormat =
   | 'png-600'
@@ -142,9 +142,14 @@ export function encodeRgbaToTiff(
  * Wrap a JPEG byte stream in a valid single-page PDF 1.4 document sized to
  * physical ACS full-width (6.5 in = 468 pt) preserving aspect ratio.
  */
-export function wrapJpegBytesAsPdf(jpegBytes: Uint8Array, pixelW: number, pixelH: number): Uint8Array {
-  const pageW = 468; // 6.5 in * 72 pt/in
-  const pageH = Math.max(100, Math.round((pageW * pixelH) / Math.max(1, pixelW)));
+export function wrapJpegBytesAsPdf(
+  jpegBytes: Uint8Array,
+  pixelW: number,
+  pixelH: number,
+  physicalWidthIn = 6.5
+): Uint8Array {
+  const pageW = Math.max(72, Math.round(physicalWidthIn * 72));
+  const pageH = Math.max(72, Math.round((pageW * pixelH) / Math.max(1, pixelW)));
   const enc = new TextEncoder();
 
   const parts: Uint8Array[] = [];
@@ -236,7 +241,8 @@ export function exportCanvasFigure(
   canvas: HTMLCanvasElement,
   baseName: string,
   format: ExportFigureFormat,
-  isTransparentBg: boolean
+  isTransparentBg: boolean,
+  physicalWidthIn = 6.5
 ): void {
   const safeBase = baseName.replace(/[^a-zA-Z0-9_\-.]+/g, '_');
   if (format === 'png-600' || format === 'png-300') {
@@ -269,7 +275,7 @@ export function exportCanvasFigure(
   if (format === 'pdf') {
     const flat = isTransparentBg ? flattenCanvasForOpaque(canvas, '#ffffff') : canvas;
     const jpgUrl = flat.toDataURL('image/jpeg', 0.96);
-    const pdfBytes = wrapJpegBytesAsPdf(dataUrlToBytes(jpgUrl), flat.width, flat.height);
+    const pdfBytes = wrapJpegBytesAsPdf(dataUrlToBytes(jpgUrl), flat.width, flat.height, physicalWidthIn);
     triggerBlobDownload(new Blob([pdfBytes.buffer as ArrayBuffer], { type: 'application/pdf' }), `${safeBase}.pdf`);
     return;
   }
@@ -356,13 +362,29 @@ export function exportSvgFigure(
   const svgStr = serializeStyledSvg(svgElement, style);
 
   if (format === 'svg') {
-    triggerBlobDownload(new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' }), `${safeBase}.svg`);
+    const preset = resolvePrintSizePreset(style.printSizeId);
+    let outSvg = svgStr;
+    if (preset.widthIn && preset.heightIn) {
+      outSvg = outSvg
+        .replace(/\bwidth="[^"]*"/, `width="${preset.widthIn.toFixed(2)}in"`)
+        .replace(/\bheight="[^"]*"/, `height="${preset.heightIn.toFixed(2)}in"`);
+    }
+    triggerBlobDownload(new Blob([outSvg], { type: 'image/svg+xml;charset=utf-8' }), `${safeBase}.svg`);
     return;
   }
 
-  const scale = format === 'png-600' || format === 'tiff-600' || format === 'pdf' ? 3.5 : 2.0;
-  const w = Math.round(logicalWidth * scale);
-  const h = Math.round(logicalHeight * scale);
+  const preset = resolvePrintSizePreset(style.printSizeId);
+  const dpi = format === 'png-600' || format === 'tiff-600' || format === 'pdf' ? 600 : 300;
+  let w: number;
+  let h: number;
+  if (preset.widthIn && preset.heightIn) {
+    w = Math.round(preset.widthIn * dpi);
+    h = Math.round(preset.heightIn * dpi);
+  } else {
+    const scale = dpi === 600 ? 3.5 : 2.0;
+    w = Math.round(logicalWidth * scale);
+    h = Math.round(logicalHeight * scale);
+  }
   const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
   const blobUrl = URL.createObjectURL(blob);
 
@@ -377,8 +399,24 @@ export function exportSvgFigure(
         ctx.fillStyle = style.bgColor;
         ctx.fillRect(0, 0, w, h);
       }
-      ctx.drawImage(img, 0, 0, w, h);
-      exportCanvasFigure(canvas, safeBase, format, style.bgKind === 'transparent');
+      // Letterbox-safe aspect preservation when physical print box differs from SVG viewBox
+      const imgAspect = img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : w / h;
+      const boxAspect = w / Math.max(1, h);
+      let dw = w;
+      let dh = h;
+      let dx = 0;
+      let dy = 0;
+      if (Math.abs(imgAspect - boxAspect) > 0.02) {
+        if (imgAspect > boxAspect) {
+          dh = Math.round(w / imgAspect);
+          dy = Math.round((h - dh) / 2);
+        } else {
+          dw = Math.round(h * imgAspect);
+          dx = Math.round((w - dw) / 2);
+        }
+      }
+      ctx.drawImage(img, dx, dy, dw, dh);
+      exportCanvasFigure(canvas, safeBase, format, style.bgKind === 'transparent', preset.widthIn ?? 6.5);
     }
     URL.revokeObjectURL(blobUrl);
   };

@@ -10,7 +10,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24931956.svg)](https://doi.org/10.5281/zenodo.24931956)
 
-[English](README.md) | 简体中文 | [完整实战教程](docs/TUTORIAL.md) | [科学验证报告](docs/VALIDATION.md)
+[English](README.md) | 简体中文 | [**在线 3D 体验沙盒（免安装）**](https://yangdw2024.github.io/WaveCraft/demo.html) | [完整实战教程](docs/TUTORIAL.md) | [科学验证报告](docs/VALIDATION.md)
+
+> **`v4.1.x LTS` 稳定维护承诺**：`v4.1.5` 已完成 v4.1 全线架构重构与 Multiwfn `2026.12.26` 特性收口，后续进入双周/月度稳态维护节奏，专注真实用户问题修复、Multiwfn 版本契约稳定与跨平台分发。
 
 </div>
 

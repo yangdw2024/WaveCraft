@@ -11,7 +11,9 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24931956.svg)](https://doi.org/10.5281/zenodo.24931956)
 [![Release](https://img.shields.io/github/v/release/yangdw2024/WaveCraft?style=flat-square&color=2563eb&label=Release)](https://github.com/yangdw2024/WaveCraft/releases) [![Website](https://img.shields.io/badge/Website-Live_Portal-2563eb?style=flat-square&logo=githubpages&logoColor=white)](https://yangdw2024.github.io/WaveCraft/) [![Platform](https://img.shields.io/badge/platform-Windows_%7C_macOS_%7C_Linux-475569?style=flat-square)](https://github.com/yangdw2024/WaveCraft/)
 
-English | [简体中文](README_ZH.md) | [Complete Tutorial (中文教程)](docs/TUTORIAL.md) | [Scientific Validation Report](docs/VALIDATION.md)
+English | [简体中文](README_ZH.md) | [**Live 3D Playground (No Install)**](https://yangdw2024.github.io/WaveCraft/demo.html) | [Complete Tutorial (中文教程)](docs/TUTORIAL.md) | [Scientific Validation Report](docs/VALIDATION.md)
+
+> **`v4.1.x LTS` Stability Line**: WaveCraft `v4.1.5` completes the v4.1 architecture and Multiwfn `2026.12.26` feature closure. Maintenance releases follow a calm biweekly/monthly cadence focused on real user issues, Multiwfn contract stability, and cross-platform packaging.
 
 </div>
 

@@ -1,18 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Download, Palette } from 'lucide-react';
+import { Check, ChevronDown, Download, FileJson, Palette, Upload } from 'lucide-react';
 import { ColorSwatchButton } from './ColorPickerDialog';
 import {
   applyPreset,
   CHART_COLOR_PALETTES,
   CHART_FONT_OPTIONS,
   CHART_STYLE_PRESETS,
+  parseEcoFigStyle,
+  PRINT_SIZE_PRESETS,
+  serializeEcoFigStyle,
   type ChartAxisFrame,
   type ChartFontWeight,
   type ChartStyleConfig,
+  type PrintSizePresetId,
   hexLuminance,
 } from '../utils/chartTheme';
 import {
   EXPORT_FORMAT_OPTIONS,
+  triggerBlobDownload,
   type ExportFigureFormat,
 } from '../utils/figureExport';
 
@@ -42,7 +47,33 @@ export const ChartStyleToolbar: React.FC<ChartStyleToolbarProps> = ({
 }) => {
   const [openMenu, setOpenMenu] = useState<'none' | 'style' | 'export'>('none');
   const [appliedToast, setAppliedToast] = useState(false);
+  const [ecofigMsg, setEcofigMsg] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const ecofigInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleExportEcoFig = () => {
+    const payload = serializeEcoFigStyle(style);
+    triggerBlobDownload(
+      new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }),
+      `wavecraft_${style.presetId || 'custom'}.ecofig.style.v1.json`
+    );
+    setEcofigMsg('已导出 ecofig.style.v1');
+    window.setTimeout(() => setEcofigMsg(null), 2000);
+  };
+
+  const handleImportEcoFig = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const next = parseEcoFigStyle(await file.text());
+      onChange(next);
+      setEcofigMsg('已导入 ecofig.style.v1');
+    } catch (err) {
+      setEcofigMsg(err instanceof Error ? err.message : '导入失败');
+    }
+    window.setTimeout(() => setEcofigMsg(null), 2800);
+  };
 
   useEffect(() => {
     if (openMenu === 'none') return;
@@ -364,6 +395,54 @@ export const ChartStyleToolbar: React.FC<ChartStyleToolbarProps> = ({
               ))}
             </div>
           </div>
+
+          {/* 1:1 Physical Print Size Selector (600 DPI / Vector inch sizing) */}
+          <div className="mb-2.5">
+            <div className="text-[10px] font-semibold text-slate-400 mb-1">1:1 物理印刷尺寸 (600 DPI / 矢量英寸)</div>
+            <select
+              value={style.printSizeId ?? 'auto'}
+              onChange={(e) => onChange({ printSizeId: e.target.value as PrintSizePresetId })}
+              className="w-full text-[11px] bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-slate-100 outline-none focus:border-cyan-400"
+            >
+              {PRINT_SIZE_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* EcoFig v1 Cross-Repo Style Contract Import / Export */}
+          <div className="mb-2.5 flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleExportEcoFig}
+              title="导出全生态标准 2D 图表规范 ecofig.style.v1 JSON（可导入 GROMACS-Studio / MolNova / DynaMol）"
+              className="flex-1 inline-flex items-center justify-center gap-1 text-[10px] px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-semibold cursor-pointer"
+            >
+              <FileJson className="w-3 h-3 text-cyan-300" />
+              <span>导出 ecofig.style.v1</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => ecofigInputRef.current?.click()}
+              title="从本地 JSON 导入 ecofig.style.v1 期刊样式规范"
+              className="flex-1 inline-flex items-center justify-center gap-1 text-[10px] px-2 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-semibold cursor-pointer"
+            >
+              <Upload className="w-3 h-3 text-emerald-300" />
+              <span>导入样式 JSON</span>
+            </button>
+            <input
+              ref={ecofigInputRef}
+              type="file"
+              accept=".json"
+              onChange={handleImportEcoFig}
+              className="hidden"
+            />
+          </div>
+          {ecofigMsg && (
+            <div className="mb-2 text-[10px] text-cyan-300 font-mono truncate">{ecofigMsg}</div>
+          )}
 
           {/* Grid toggle & Sync all */}
           <div className="flex items-center justify-between pt-2 border-t border-slate-800">

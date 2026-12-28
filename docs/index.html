@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>WaveCraft · Wavefunction Analysis (v4.0.29)</title>
-  <meta name="description" content="High-precision Rust + React 19 / Three.js WebGL quantum chemistry wavefunction workbench for Multiwfn 3.8 (f64 Cube, BWR ESP, RDG/NCI)." />
+  <title>WaveCraft · Zero-Disk WebGPU &amp; Rust Wavefunction Workbench (v4.1.5)</title>
+  <meta name="description" content="Zero-disk WebGPU WGSL + Rust quantum chemistry wavefunction workbench for Multiwfn 3.8 / 2026.12 (f64 Cube, <1e-8 a.u. GTO parity, BWR ESP, IGMH/NCI)." />
   <style>
     :root {
       --bg: #fafbfd;
@@ -193,6 +193,7 @@
         <span class="badge" id="nav-ver"></span>
       </a>
       <nav class="nav-links">
+        <a href="./demo.html" data-i18n="nav_demo" style="color:var(--primary);font-weight:700;">Live 3D Demo ▶</a>
         <a href="#installer" data-i18n="nav_install">Install</a>
         <a href="#capabilities" data-i18n="nav_caps">Capabilities</a>
         <a href="#architecture" data-i18n="nav_arch">Workflow</a>
@@ -216,10 +217,10 @@
         <h1 id="hero-title"></h1>
         <p class="hero-sub" id="hero-sub"></p>
         <div class="cta-row">
-          <a class="btn-primary" href="#installer" data-i18n="cta_install">Quick Install ↓</a>
+          <a class="btn-primary" href="./demo.html" data-i18n="cta_demo">▶ Try Live 3D Playground (No Install)</a>
+          <a class="btn-secondary" href="#installer" data-i18n="cta_install">Quick Install ↓</a>
           <a class="btn-secondary" href="./manual.html" data-i18n="cta_manual">中文手册</a>
           <a class="btn-secondary" id="cta-repo" target="_blank" rel="noopener" data-i18n="cta_repo">Source on GitHub ↗</a>
-          <a class="btn-secondary" href="https://yangdw2024.github.io/agy-marketplace/" data-i18n="cta_hub">Ecosystem Hub</a>
         </div>
 
         <div class="terminal-wrap" id="installer">
@@ -274,21 +275,21 @@
   </footer>
 
   <script>
-    const DATA = {"name": "WaveCraft", "ver": "v4.1.5", "lic": "MIT", "cat": "Wavefunction Analysis", "en_sub": "High-precision Rust + React 19 / Three.js WebGL quantum chemistry wavefunction workbench for Multiwfn 3.8 (f64 Cube, BWR ESP, RDG/NCI).", "zh_sub": "面向 Multiwfn 3.8 的高精度 Rust + React 19 / Three.js WebGL 波函数分析工作台（f64 格点、BWR 静电势与 RDG/NCI 渲染）。", "modules": [{"id": "portable", "label": "GitHub Releases Portable (Win / Linux / macOS)", "checked": true, "win": "Download wavecraft-v4.1.5-windows-x86_64.zip from Releases -> unzip -> double-click WaveCraft.bat", "unix": "Download wavecraft-v4.1.5-<linux-x86_64|macos-arm64|macos-x86_64>.tar.gz -> tar -xzf -> ./start_wavecraft.sh", "verify": "wavecraft-app --version"}, {"id": "npx", "label": "npx @yangdw2024/wavecraft (CLI)", "checked": false, "win": "npx @yangdw2024/wavecraft", "unix": "npx @yangdw2024/wavecraft", "verify": "npx @yangdw2024/wavecraft --version"}, {"id": "pip", "label": "wavecraft-gui (PyPI CLI)", "checked": false, "win": "pip install -U wavecraft-gui && wavecraft", "unix": "pipx install wavecraft-gui && wavecraft", "verify": "wavecraft --version"}], "caps": [["f64 Cube & Marching Cubes", "Exact numerical agreement validated against Multiwfn 3.8"], ["300 DPI BWR ESP Mapping", "Unified kcal/mol & a.u. colorbars for publication figures"], ["RDG / NCI & Frontier Orbitals", "Interactive HOMO/LUMO & non-covalent interaction surfaces"], ["Public Multiwfn Validation Suite", "Reproducible benchmark fixtures and error-bound reports"]], "pipeline": [".fchk / .wfn / .cube Input", "Rust f64 Grid & Marching Cubes", "Three.js PBR + 300 DPI Export"], "media": [{"label": "docs/assets/wavecraft_esp_bwr.png", "url": "https://raw.githubusercontent.com/yangdw2024/WaveCraft/main/docs/assets/wavecraft_esp_bwr.png"}, {"label": "docs/assets/wavecraft_nci_rdg.png", "url": "https://raw.githubusercontent.com/yangdw2024/WaveCraft/main/docs/assets/wavecraft_nci_rdg.png"}, {"label": "docs/assets/wavecraft_orbital_homo.png", "url": "https://raw.githubusercontent.com/yangdw2024/WaveCraft/main/docs/assets/wavecraft_orbital_homo.png"}], "topics": ["computational-chemistry", "molecular-visualization", "multiwfn", "quantum-chemistry", "react", "rust", "threejs", "wavefunction"], "doi": "10.5281/zenodo.24931956", "repoUrl": "https://github.com/yangdw2024/WaveCraft"};
+    const DATA = {"name": "WaveCraft", "ver": "v4.1.5 LTS", "lic": "MIT", "cat": "Wavefunction Analysis", "en_sub": "Zero-disk WebGPU WGSL + Rust quantum chemistry wavefunction workbench for Multiwfn 3.8 / 2026.12 (<1e-8 a.u. GTO parity, 41 ms 5.6 GB inspection, 600 DPI ESP/IGMH publication export).", "zh_sub": "面向 Multiwfn 3.8 / 2026.12 的零落盘 WebGPU WGSL + Rust 波函数分析工作台（<1e-8 a.u. 轨道精度、41 ms 秒开 5.6 GB .fchk、600 DPI ESP/IGMH 出版出图）。", "modules": [{"id": "portable", "label": "GitHub Releases Portable (Win / Linux glibc 2.17 / macOS)", "checked": true, "win": "Download wavecraft-v4.1.5-windows-x86_64.zip -> unzip -> double-click WaveCraft.bat\n# Mainland China mirror: https://ghfast.top/https://github.com/yangdw2024/WaveCraft/releases/download/v4.1.5/wavecraft-v4.1.5-windows-x86_64.zip", "unix": "Download wavecraft-v4.1.5-<linux-x86_64|macos-arm64|macos-x86_64>.tar.gz -> tar -xzf -> ./start_wavecraft.sh", "verify": "wavecraft-app --version"}, {"id": "npx", "label": "npx @yangdw2024/wavecraft", "checked": false, "win": "npx @yangdw2024/wavecraft", "unix": "npx @yangdw2024/wavecraft", "verify": "npx @yangdw2024/wavecraft --version"}, {"id": "pip", "label": "PyPI wavecraft-gui", "checked": false, "win": "pip install -U wavecraft-gui && wavecraft", "unix": "pipx install wavecraft-gui && wavecraft", "verify": "wavecraft --version"}, {"id": "brew", "label": "Homebrew (macOS / Linux)", "checked": false, "win": "# Homebrew is available on macOS and Linux (WSL2)", "unix": "brew install --formula https://github.com/yangdw2024/WaveCraft/releases/latest/download/wavecraft.rb && wavecraft", "verify": "wavecraft --version"}], "caps": [["Zero-Disk WebGPU WGSL Orbitals", "In-memory Cartesian & 5D/7F/9G GTO evaluation (< 1e-8 a.u. parity vs Multiwfn 2026.12.26) with zero .cub writes and live isovalue scrubbing."], ["Universal ESP Publication Suite", "One-click Menu 12->0->9 dual-unit BWR surface mapping, 25 descriptors, multi-molecule Word/LaTeX tables, and 600 DPI EcoFig / MolNova handoff."], ["Multiwfn 2026.12.26 First-Class Support", "IRREP purity (6->39), OpenMP 2e integrals (200->17), POD2L/DIPRO coupling (300->12), 23 charge models (incl. EEQBC/QEq), and .bmwfn/.mokp."], ["Multi-GB HPC & Cross-Platform Ready", "5.63 GB p4-PM6 inspected in 41.3 ms (901x faster); glibc <= 2.17 Linux HPC binary, ORCA/Gaussian 3D vibration sync, and glTF 2.0 (.glb) export."]], "pipeline": [".fchk / .molden / .wfn / .bmwfn", "Rust GTO & Multiwfn 2026.12 Core", "WebGPU / Three.js + 600 DPI & MolNova"], "media": [{"label": "docs/assets/wavecraft_esp_bwr.png", "url": "https://raw.githubusercontent.com/yangdw2024/WaveCraft/main/docs/assets/wavecraft_esp_bwr.png"}, {"label": "docs/assets/wavecraft_nci_rdg.png", "url": "https://raw.githubusercontent.com/yangdw2024/WaveCraft/main/docs/assets/wavecraft_nci_rdg.png"}, {"label": "docs/assets/wavecraft_orbital_homo.png", "url": "https://raw.githubusercontent.com/yangdw2024/WaveCraft/main/docs/assets/wavecraft_orbital_homo.png"}, {"label": "docs/assets/wavecraft_orca_vibration.png", "url": "https://raw.githubusercontent.com/yangdw2024/WaveCraft/main/docs/assets/wavecraft_orca_vibration.png"}], "topics": ["computational-chemistry", "multiwfn", "quantum-chemistry", "webgpu", "rust", "wavefunction"], "doi": "10.5281/zenodo.24931956", "repoUrl": "https://github.com/yangdw2024/WaveCraft"};
     const I18N = {
       en: {
-        nav_install: "Install", nav_caps: "Capabilities", nav_arch: "Workflow", nav_manual: "Manual", nav_hub: "All 28 Sites ↗",
-        cta_install: "Quick Install ↓", cta_manual: "Manual (中文)", cta_repo: "Source on GitHub ↗", cta_hub: "Ecosystem Hub",
+        nav_demo: "Live 3D Demo ▶", nav_install: "Install", nav_caps: "Capabilities", nav_arch: "Workflow", nav_manual: "Manual", nav_hub: "All 28 Sites ↗",
+        cta_demo: "▶ Try Live 3D Playground (No Install)", cta_install: "Quick Install ↓", cta_manual: "Manual (中文)", cta_repo: "Source on GitHub ↗", cta_hub: "Ecosystem Hub",
         selected_lbl: "Selected:", caps_h2: "Core Capabilities",
-        caps_p: "Verified architecture, deterministic execution, and reproducible engineering standards.",
+        caps_p: "Verified architecture, deterministic execution, and reproducible engineering standards (v4.1.x LTS).",
         arch_h2: "Pipeline & Visuals", arch_p: "End-to-end execution flow and repository assets.",
         footer_hub: "← Back to 28-Project Ecosystem Hub"
       },
       zh: {
-        nav_install: "安装终端", nav_caps: "核心能力", nav_arch: "工作流与演示", nav_manual: "使用手册", nav_hub: "28 个项目总站 ↗",
-        cta_install: "一键配置安装 ↓", cta_manual: "中文使用手册", cta_repo: "GitHub 源码 ↗", cta_hub: "返回生态总站",
+        nav_demo: "在线 3D 体验 ▶", nav_install: "安装终端", nav_caps: "核心能力", nav_arch: "工作流与演示", nav_manual: "使用手册", nav_hub: "28 个项目总站 ↗",
+        cta_demo: "▶ 5 秒免安装在线 3D 体验", cta_install: "一键配置安装 ↓", cta_manual: "中文使用手册", cta_repo: "GitHub 源码 ↗", cta_hub: "返回生态总站",
         selected_lbl: "已选模块:", caps_h2: "核心特性与工程边界",
-        caps_p: "严格遵循可复现验证、零硬编码与安全隔离标准的开源实现。",
+        caps_p: "严格遵循可复现验证、零硬编码与安全隔离标准的开源实现（v4.1.x LTS 稳定维护线）。",
         arch_h2: "架构流水线与实机演示", arch_p: "端到端运行链路与仓库真实演示素材。",
         footer_hub: "← 返回 28 个自建项目官网总览"
       }

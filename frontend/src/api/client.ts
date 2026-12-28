@@ -1164,6 +1164,26 @@ export const api = {
       body: JSON.stringify(params),
     }),
 
+  getMolNovaStatus: () =>
+    reqJson<{
+      found: boolean;
+      binary_path: string | null;
+      source: string | null;
+    }>('/opv/molnova-status', { method: 'GET' }),
+
+  launchMolNova: (params: { scene_json: string; xyz_content?: string; stem?: string }) =>
+    reqJson<{
+      ok: boolean;
+      launched: boolean;
+      binary_path?: string;
+      source?: string;
+      scene_path: string;
+      message: string;
+    }>('/opv/launch-molnova', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
   searchSobko: (query: string, top_k?: number) =>
     reqJson<{
       query: string;

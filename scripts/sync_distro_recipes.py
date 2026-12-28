@@ -50,8 +50,8 @@ def sync_recipe_versions(version: str, pypi_sdist_sha256: str | None = None) -> 
         txt = re.sub(r'(^\s*version:\s*)"[^"]+"', rf'\1"{version}"', txt, flags=re.M)
         if pypi_sdist_sha256 and recipe_path == CONDA_PYPI_RECIPE:
             txt = re.sub(
-                r'(^\s*sha256:\s*)"[0-9a-fA-F]{64}"',
-                rf'\1"{pypi_sdist_sha256.lower()}"',
+                r'(^\s*sha256:\s*)"?[0-9a-fA-F]{64}"?',
+                rf'\1{pypi_sdist_sha256.lower()}',
                 txt,
                 flags=re.M,
             )
@@ -107,6 +107,13 @@ def validate_recipes(expected_version: str) -> list[str]:
             errors.append(f"{recipe_path.name}: missing 'license: MIT'")
         if "recipe-maintainers:" not in txt:
             errors.append(f"{recipe_path.name}: missing 'recipe-maintainers'")
+        sha_m = re.search(r'^\s*sha256:\s*"?([0-9a-fA-F]{64})"?', txt, re.M)
+        if not sha_m:
+            errors.append(f"{recipe_path.name}: missing valid 64-hex sha256")
+        elif sha_m.group(1) == "0" * 64:
+            errors.append(f"{recipe_path.name}: sha256 is still an all-zero placeholder")
+        if recipe_path == CONDA_PYPI_RECIPE and "${{ python_min }}" not in txt:
+            errors.append(f"{recipe_path.name}: missing CFEP-25 '${{{{ python_min }}}}' constraint")
 
     if not HOMEBREW_FORMULA.is_file():
         errors.append(f"Missing Homebrew formula: {HOMEBREW_FORMULA}")

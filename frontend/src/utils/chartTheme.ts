@@ -8,6 +8,55 @@
 export type ChartBgKind = 'solid' | 'transparent';
 export type ChartFontWeight = '400' | '600' | '700';
 export type ChartAxisFrame = 'box' | 'l-axes';
+export type PrintSizePresetId =
+  | 'auto'
+  | 'acs-single'
+  | 'acs-double'
+  | 'nature-single'
+  | 'nature-double'
+  | 'acs-toc';
+
+export interface PrintSizePreset {
+  id: PrintSizePresetId;
+  label: string;
+  shortLabel: string;
+  widthIn: number | null;
+  heightIn: number | null;
+}
+
+export const PRINT_SIZE_PRESETS: PrintSizePreset[] = [
+  { id: 'auto', label: '自适应画布比例', shortLabel: '自适应', widthIn: null, heightIn: null },
+  { id: 'acs-single', label: 'ACS 单栏 (3.25 × 2.40 in)', shortLabel: 'ACS 单栏 3.25"', widthIn: 3.25, heightIn: 2.40 },
+  { id: 'acs-double', label: 'ACS 整栏 (6.50 × 4.20 in)', shortLabel: 'ACS 整栏 6.50"', widthIn: 6.50, heightIn: 4.20 },
+  { id: 'nature-single', label: 'Nature 单栏 (3.50 × 2.60 in)', shortLabel: 'Nature 3.50"', widthIn: 3.50, heightIn: 2.60 },
+  { id: 'nature-double', label: 'Nature 双栏 (7.08 × 4.50 in)', shortLabel: 'Nature 7.08"', widthIn: 7.08, heightIn: 4.50 },
+  { id: 'acs-toc', label: 'ACS TOC 摘要图 (3.25 × 1.75 in)', shortLabel: 'TOC 3.25×1.75"', widthIn: 3.25, heightIn: 1.75 },
+];
+
+export const ECOFIG_STYLE_SCHEMA = 'ecofig.style.v1' as const;
+
+export interface EcoFigStyleV1 {
+  schema: typeof ECOFIG_STYLE_SCHEMA;
+  source: string;
+  dpi: number;
+  presetId: string;
+  bgKind: ChartBgKind;
+  bgColor: string;
+  textColor: string;
+  subTextColor: string;
+  borderColor: string;
+  gridColor: string;
+  fontFamily: string;
+  fontScale: number;
+  fontWeight: ChartFontWeight;
+  showGrid: boolean;
+  axisFrame: ChartAxisFrame;
+  paletteId: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  printSizeId: PrintSizePresetId;
+}
 
 export interface ChartColorPalettePreset {
   id: string;
@@ -43,6 +92,7 @@ export interface ChartStyleConfig {
   primaryColor: string;
   secondaryColor: string;
   accentColor: string;
+  printSizeId?: PrintSizePresetId;
 }
 
 export interface ChartStylePreset {
@@ -215,7 +265,90 @@ export const DEFAULT_CHART_STYLE: ChartStyleConfig = {
   primaryColor: CHART_COLOR_PALETTES[0].primary,
   secondaryColor: CHART_COLOR_PALETTES[0].secondary,
   accentColor: CHART_COLOR_PALETTES[0].accent,
+  printSizeId: 'auto',
 };
+
+const VALID_PRINT_IDS = new Set<PrintSizePresetId>(PRINT_SIZE_PRESETS.map((p) => p.id));
+
+export function resolvePrintSizePreset(id?: PrintSizePresetId): PrintSizePreset {
+  return PRINT_SIZE_PRESETS.find((p) => p.id === id) ?? PRINT_SIZE_PRESETS[0];
+}
+
+export function serializeEcoFigStyle(style: ChartStyleConfig): EcoFigStyleV1 {
+  const printSizeId: PrintSizePresetId =
+    style.printSizeId && VALID_PRINT_IDS.has(style.printSizeId) ? style.printSizeId : 'auto';
+  return {
+    schema: ECOFIG_STYLE_SCHEMA,
+    source: 'WaveCraft',
+    dpi: 600,
+    presetId: style.presetId,
+    bgKind: style.bgKind,
+    bgColor: style.bgColor,
+    textColor: style.textColor,
+    subTextColor: style.subTextColor,
+    borderColor: style.borderColor,
+    gridColor: style.gridColor,
+    fontFamily: style.fontFamily,
+    fontScale: Number(style.fontScale.toFixed(3)),
+    fontWeight: style.fontWeight,
+    showGrid: Boolean(style.showGrid),
+    axisFrame: style.axisFrame,
+    paletteId: style.paletteId,
+    primaryColor: style.primaryColor,
+    secondaryColor: style.secondaryColor,
+    accentColor: style.accentColor,
+    printSizeId,
+  };
+}
+
+export function parseEcoFigStyle(rawJson: string): ChartStyleConfig {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('ecofig.style.v1 解析失败：不是合法的 JSON 文件');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('ecofig.style.v1 解析失败：顶层必须为 JSON 对象');
+  }
+  const obj = parsed as Record<string, unknown>;
+  if (obj.schema !== ECOFIG_STYLE_SCHEMA) {
+    throw new Error(`不支持的图表样式契约: ${String(obj.schema ?? 'missing')}（需要 ${ECOFIG_STYLE_SCHEMA}）`);
+  }
+  const pickStr = (k: string, fallback: string) =>
+    typeof obj[k] === 'string' && (obj[k] as string).trim().length > 0 ? (obj[k] as string).trim() : fallback;
+  const bgKind: ChartBgKind = obj.bgKind === 'transparent' ? 'transparent' : 'solid';
+  const fontWeight: ChartFontWeight =
+    obj.fontWeight === '400' || obj.fontWeight === '600' || obj.fontWeight === '700'
+      ? obj.fontWeight
+      : DEFAULT_CHART_STYLE.fontWeight;
+  const axisFrame: ChartAxisFrame = obj.axisFrame === 'l-axes' ? 'l-axes' : 'box';
+  const rawPrint = typeof obj.printSizeId === 'string' ? (obj.printSizeId as PrintSizePresetId) : 'auto';
+  const printSizeId: PrintSizePresetId = VALID_PRINT_IDS.has(rawPrint) ? rawPrint : 'auto';
+  const rawScale = Number(obj.fontScale);
+  const fontScale = Number.isFinite(rawScale)
+    ? Math.min(1.5, Math.max(0.75, rawScale))
+    : DEFAULT_CHART_STYLE.fontScale;
+  return {
+    presetId: pickStr('presetId', 'custom'),
+    bgKind,
+    bgColor: pickStr('bgColor', DEFAULT_CHART_STYLE.bgColor),
+    textColor: pickStr('textColor', DEFAULT_CHART_STYLE.textColor),
+    subTextColor: pickStr('subTextColor', DEFAULT_CHART_STYLE.subTextColor),
+    borderColor: pickStr('borderColor', DEFAULT_CHART_STYLE.borderColor),
+    gridColor: pickStr('gridColor', DEFAULT_CHART_STYLE.gridColor),
+    fontFamily: pickStr('fontFamily', DEFAULT_CHART_STYLE.fontFamily),
+    fontScale,
+    fontWeight,
+    showGrid: typeof obj.showGrid === 'boolean' ? obj.showGrid : DEFAULT_CHART_STYLE.showGrid,
+    axisFrame,
+    paletteId: pickStr('paletteId', DEFAULT_CHART_STYLE.paletteId),
+    primaryColor: pickStr('primaryColor', DEFAULT_CHART_STYLE.primaryColor),
+    secondaryColor: pickStr('secondaryColor', DEFAULT_CHART_STYLE.secondaryColor),
+    accentColor: pickStr('accentColor', DEFAULT_CHART_STYLE.accentColor),
+    printSizeId,
+  };
+}
 
 const STORAGE_KEY = 'wavecraft_pub_chart_style_v1';
 
@@ -246,6 +379,7 @@ export function applyPreset(presetId: string, current?: ChartStyleConfig): Chart
     primaryColor: current?.primaryColor ?? DEFAULT_CHART_STYLE.primaryColor,
     secondaryColor: current?.secondaryColor ?? DEFAULT_CHART_STYLE.secondaryColor,
     accentColor: current?.accentColor ?? DEFAULT_CHART_STYLE.accentColor,
+    printSizeId: current?.printSizeId ?? DEFAULT_CHART_STYLE.printSizeId,
   };
 }
 

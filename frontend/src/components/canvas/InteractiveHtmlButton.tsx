@@ -1,6 +1,7 @@
 import { useState, type RefObject } from 'react';
 import * as THREE from 'three';
-import { Box, FileCode, Layers } from 'lucide-react';
+import { Box, ExternalLink, FileCode, Layers } from 'lucide-react';
+import { api } from '../../api/client';
 import type { Atom3D, DualIsosurfaceResult } from '../../types/quantum';
 import { triggerBlobDownload } from '../../utils/figureExport';
 import type { InteractiveScene } from '../../utils/interactiveHtmlExport';
@@ -101,8 +102,9 @@ function captureScene(props: Props): InteractiveScene {
 }
 
 export function InteractiveHtmlButton(props: Props) {
-  const [busyMode, setBusyMode] = useState<'html' | 'glb' | 'molnova' | null>(null);
+  const [busyMode, setBusyMode] = useState<'html' | 'glb' | 'molnova' | 'molnova-launch' | null>(null);
   const [error, setError] = useState('');
+  const [statusNote, setStatusNote] = useState('');
   const slug = sanitizeContractStem(props.title || 'wavecraft_3d');
 
   async function downloadHtml() {
@@ -148,6 +150,7 @@ export function InteractiveHtmlButton(props: Props) {
   function downloadMolNovaScene() {
     setBusyMode('molnova');
     setError('');
+    setStatusNote('');
     try {
       const manifest = buildMolNovaSceneContract({
         title: props.title || slug,
@@ -164,6 +167,41 @@ export function InteractiveHtmlButton(props: Props) {
       props.onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'MolNova 场景导出失败');
+    } finally {
+      setBusyMode(null);
+    }
+  }
+
+  async function launchInMolNova() {
+    setBusyMode('molnova-launch');
+    setError('');
+    setStatusNote('');
+    try {
+      const manifest = buildMolNovaSceneContract({
+        title: props.title || slug,
+        baseStem: slug,
+        background: props.background,
+        iso: props.visible ? props.iso : null,
+      });
+      const xyzLines = [
+        String(props.atoms.length),
+        `${props.title || slug} · WaveCraft molnova.scene.v1 handoff`,
+        ...props.atoms.map(
+          (a) => `${a.symbol} ${a.x.toFixed(6)} ${a.y.toFixed(6)} ${a.z.toFixed(6)}`
+        ),
+      ];
+      const res = await api.launchMolNova({
+        scene_json: JSON.stringify(manifest, null, 2),
+        xyz_content: props.atoms.length > 0 ? xyzLines.join('\n') : undefined,
+        stem: slug,
+      });
+      if (res.launched) {
+        setStatusNote(res.message);
+      } else {
+        setError(res.message);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '唤起 MolNova 失败');
     } finally {
       setBusyMode(null);
     }
@@ -202,6 +240,17 @@ export function InteractiveHtmlButton(props: Props) {
           <span>MolNova 场景</span>
         </button>
       </div>
+      <button
+        type="button"
+        disabled={busyMode !== null}
+        onClick={launchInMolNova}
+        title="通过白名单探测本机 PATH / MOLNOVA_BIN 一键唤起 MolNova 进行 600 DPI 离线 AO 出版渲染"
+        className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/50 text-violet-100 text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+      >
+        <ExternalLink className="w-3.5 h-3.5" />
+        {busyMode === 'molnova-launch' ? '正在唤起 MolNova…' : '一键在 MolNova 中渲染 (600 DPI)'}
+      </button>
+      {statusNote && <span className="text-emerald-300 block text-[11px]">{statusNote}</span>}
       {error && <span role="alert" className="text-rose-300 block text-[11px]">{error}</span>}
     </div>
   );

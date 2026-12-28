@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Live 3D Playground (Zero-Install Browser Demo)
+    url: https://yangdw2024.github.io/WaveCraft/demo.html
+    about: Try WaveCraft's interactive 3D molecular orbitals, ESP BWR surface, and vibrational modes directly in your browser.
+  - name: WaveCraft Documentation & Tutorial
+    url: https://yangdw2024.github.io/WaveCraft/manual.html
+    about: Read the Chinese/English user manual and troubleshooting FAQ before opening a bug report.

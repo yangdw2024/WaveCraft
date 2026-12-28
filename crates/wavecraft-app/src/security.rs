@@ -72,6 +72,31 @@ pub(crate) fn validate_multiwfn_not_in_workdir(
     Ok(())
 }
 
+pub(crate) fn validate_molnova_executable(
+    path_str: &str,
+    work_dir_root: &str,
+) -> Result<PathBuf, String> {
+    if path_str.contains('\0') || path_str.contains('\r') || path_str.contains('\n') {
+        return Err("安全拦截: molnova 路径包含非法控制字符".to_string());
+    }
+    let clean = strip_matching_outer_quotes(path_str);
+    let clean = clean.strip_prefix(r"\\?\").unwrap_or(clean);
+    let path = Path::new(clean);
+    if !path.exists() || !path.is_file() {
+        return Err("指定的 MolNova 可执行文件不存在或不是普通文件".to_string());
+    }
+    let fname = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(fname.as_str(), "molnova" | "molnova.exe") {
+        return Err("安全拦截: 仅允许指向 molnova / molnova.exe 可执行文件".to_string());
+    }
+    validate_multiwfn_not_in_workdir(clean, work_dir_root)?;
+    Ok(fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()))
+}
+
 pub(crate) fn is_allowed_local_host(host_hdr: &str, port: u16) -> bool {
     let h = host_hdr.trim().to_ascii_lowercase();
     let (host_only, port_opt) = if let Some(rest) = h.strip_prefix('[') {

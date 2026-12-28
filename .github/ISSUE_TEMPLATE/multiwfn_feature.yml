@@ -1,0 +1,24 @@
+name: "Multiwfn Workflow / Feature Request (新功能与菜单适配)"
+description: Suggest a Multiwfn function, visualization preset, or workflow improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Target Multiwfn Menu Sequence or Analysis Goal
+      description: Which Multiwfn menu sequence (e.g., `18 -> 1`, `7 -> 25`, `12 -> 0 -> 9`) or post-processing task do you run most often?
+    validations:
+      required: true
+  - type: textarea
+    id: pain_point
+    attributes:
+      label: Current Bottleneck / Desired Output
+      description: What slows down your current workflow (VMD scripting, Origin plotting, batch tables, etc.) and what export format would help most?
+    validations:
+      required: true
+  - type: input
+    id: system_size
+    attributes:
+      label: Typical System Size & QC Engine
+      placeholder: "e.g., 120-atom OPV dimer, ORCA 6.1 / Gaussian 16"

@@ -1,0 +1,51 @@
+name: "Bug / File Compatibility Report (解析与运行报错)"
+description: Report a parsing failure (.fchk/.molden/.wfn/.out), UI glitch, or Multiwfn execution error.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping harden WaveCraft! Please avoid uploading proprietary or unpublished molecular coordinates if confidential—anonymized headers or minimal reproducers are welcome.
+  - type: input
+    id: wavecraft_version
+    attributes:
+      label: WaveCraft Version
+      description: Run `wavecraft --version` or check the top bar.
+      placeholder: "v4.1.5"
+    validations:
+      required: true
+  - type: input
+    id: multiwfn_version
+    attributes:
+      label: Multiwfn Version & OS
+      description: e.g., Windows 11 + Multiwfn 2026.12.26 / Linux Rocky 8 + Multiwfn_noGUI 3.8
+      placeholder: "Windows 11 / Multiwfn 2026.12.26"
+    validations:
+      required: true
+  - type: dropdown
+    id: file_format
+    attributes:
+      label: Input File Format / QC Software
+      options:
+        - Gaussian (.fchk / .fch / .log)
+        - ORCA (.molden.input / .out)
+        - Multiwfn (.wfn / .wfx / .mwfn / .bmwfn)
+        - Cube / Geometry (.cub / .xyz / .pdb / .cif)
+        - Periodic (VASP / CP2K / .mokp)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened & Steps to reproduce
+      description: Describe the exact button/workspace clicked and paste any error banner or console output.
+    validations:
+      required: true
+  - type: textarea
+    id: snippet
+    attributes:
+      label: Optional Redacted File Header / Log Excerpt
+      description: Paste the first ~20 lines of the file or Multiwfn terminal output (remove sensitive paths).
+      render: text

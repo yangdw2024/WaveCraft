@@ -10,7 +10,7 @@ package:
 
 source:
   url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/wavecraft_gui-${{ version }}.tar.gz
-  sha256: "d51bb8e24b88ce7f586202ed033a041547f95b38a796d65d0cd9171dea68c515"
+  sha256: d51bb8e24b88ce7f586202ed033a041547f95b38a796d65d0cd9171dea68c515
 
 build:
   number: 0
@@ -23,22 +23,23 @@ build:
 
 requirements:
   host:
-    - python >=3.9
+    - python ${{ python_min }}.*
     - pip
     - setuptools >=68.0
     - wheel
   run:
-    - python >=3.9
+    - python >=${{ python_min }}
 
 tests:
   - python:
       imports:
         - wavecraft_gui
       pip_check: true
-      python_version:
-        - 3.9.*
-        - 3.12.*
-  - script:
+      python_version: ${{ python_min }}.*
+  - requirements:
+      run:
+        - python ${{ python_min }}.*
+    script:
       - wavecraft --version
       - wavecraft-gui --version
 

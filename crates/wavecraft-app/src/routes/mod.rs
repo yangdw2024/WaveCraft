@@ -13,3 +13,4 @@ pub(crate) mod pbc;
 pub(crate) mod remote;
 pub(crate) mod charges_bonds;
 pub(crate) mod irrep_integrals;
+pub(crate) mod molnova;
