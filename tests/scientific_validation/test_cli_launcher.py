@@ -74,6 +74,46 @@ class CliNativeDownloadTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cli.safe_extract_archive(bad_tar.getvalue(), ".tar.gz", Path(tmp))
 
+    def test_https_get_bytes_falls_back_to_curl_on_ssl_eof(self) -> None:
+        from unittest import mock
+
+        with (
+            mock.patch.object(
+                cli,
+                "_download_with_urllib",
+                side_effect=OSError("[SSL: UNEXPECTED_EOF_WHILE_READING] EOF"),
+            ),
+            mock.patch.object(cli, "_download_with_curl", return_value=b"CURL_OK") as m_curl,
+        ):
+            data = cli._https_get_bytes("https://example.com/test.zip", retries=1)
+        self.assertEqual(data, b"CURL_OK")
+        m_curl.assert_called()
+
+    def test_https_get_bytes_refuses_plain_http(self) -> None:
+        with self.assertRaises(ValueError):
+            cli._https_get_bytes("http://example.com/insecure.zip")
+
+    def test_find_local_binary_prefers_explicit_and_ignores_unrelated_cwd(self) -> None:
+        from unittest import mock
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_exe = Path(tmp) / "custom_wavecraft.exe"
+            fake_exe.write_bytes(b"MZ")
+            with mock.patch.dict(os.environ, {"WAVECRAFT_BIN": str(fake_exe)}):
+                self.assertEqual(cli._find_local_binary(), fake_exe)
+
+            # A stray target/release/wavecraft-app(.exe) without Cargo.toml must NOT hijack
+            stray = Path(tmp) / "target" / "release"
+            stray.mkdir(parents=True)
+            bin_name = "wavecraft-app.exe" if cli.sys.platform == "win32" else "wavecraft-app"
+            (stray / bin_name).write_bytes(b"MZ")
+            with (
+                mock.patch.dict(os.environ, {"WAVECRAFT_BIN": ""}),
+                mock.patch.object(cli.Path, "cwd", return_value=Path(tmp)),
+            ):
+                self.assertIsNone(cli._find_local_binary())
+
 
 if __name__ == "__main__":
     unittest.main()

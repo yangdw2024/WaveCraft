@@ -156,6 +156,53 @@ function parseSha256Sums(text, targetFile) {
   return null;
 }
 
+function downloadWithCurl(url, bypassProxy = false) {
+  const curlBin = process.platform === "win32" ? "curl.exe" : "curl";
+  const args = [
+    "--fail", "--silent", "--show-error", "--location",
+    "--proto", "=https", "--proto-redir", "=https",
+    "--connect-timeout", "15", "--max-time", "120",
+    "--retry", "2", "--retry-delay", "1",
+    "-A", `wavecraft-npm/${pkg.version}`,
+  ];
+  if (bypassProxy) args.push("--noproxy", "*");
+  args.push(url);
+  const res = spawnSync(curlBin, args, { maxBuffer: 64 * 1024 * 1024 });
+  if (res.status !== 0) {
+    throw new Error(`curl exited ${res.status}: ${(res.stderr || "").toString("utf8").trim()}`);
+  }
+  return res.stdout;
+}
+
+async function fetchBufferResilient(url, retries = 3) {
+  const strategies = [];
+  for (let i = 0; i < retries; i++) strategies.push({ mode: "node", bypass: false });
+  strategies.push({ mode: "curl", bypass: false });
+  strategies.push({ mode: "curl", bypass: true });
+  let lastErr;
+  for (let i = 0; i < strategies.length; i++) {
+    const s = strategies[i];
+    try {
+      if (s.mode === "node") return await httpsGetBuffer(url);
+      return downloadWithCurl(url, s.bypass);
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (s.mode === "node" && /SSL|TLS|ECONNRESET|socket hang up|EOF/i.test(msg)) {
+        try {
+          return downloadWithCurl(url, false);
+        } catch (curlErr) {
+          lastErr = curlErr;
+        }
+      }
+      if (i < retries - 1) {
+        await new Promise((r) => setTimeout(r, Math.min(4000, 800 * (2 ** i))));
+      }
+    }
+  }
+  throw lastErr;
+}
+
 async function ensureNativeBinary() {
   const info = platformAssetInfo();
   if (!info) return null;
@@ -173,13 +220,13 @@ async function ensureNativeBinary() {
   const baseUrl = customBase || `https://github.com/${REPO}/releases/download/v${pkg.version}`;
   console.log(`[WaveCraft] Fetching native binary ${assetName}...`);
 
-  const sumsBuf = await httpsGetBuffer(`${baseUrl}/SHA256SUMS.txt`);
+  const sumsBuf = await fetchBufferResilient(`${baseUrl}/SHA256SUMS.txt`);
   const expectedSha = parseSha256Sums(sumsBuf.toString("utf8"), assetName);
   if (!expectedSha) {
     throw new Error(`SHA256SUMS.txt does not contain checksum for ${assetName}`);
   }
 
-  const archiveBuf = await httpsGetBuffer(`${baseUrl}/${assetName}`);
+  const archiveBuf = await fetchBufferResilient(`${baseUrl}/${assetName}`);
   const actualSha = crypto.createHash("sha256").update(archiveBuf).digest("hex");
   if (actualSha !== expectedSha) {
     throw new Error(`SHA-256 mismatch for ${assetName} (expected ${expectedSha}, got ${actualSha})`);

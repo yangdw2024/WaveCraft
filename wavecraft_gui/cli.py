@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CLI entrypoint for WaveCraft with SHA-256-verified 3-OS native binary auto-download."""
+"""CLI entrypoint for WaveCraft with bundled-wheel preference and resilient 3-OS auto-download."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,6 +26,8 @@ from wavecraft_gui import __version__
 
 REPO = "yangdw2024/WaveCraft"
 _SHA_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
+_CHUNK_BYTES = 128 * 1024
+_RETRYABLE_HTTP_CODES = frozenset({408, 429, 500, 502, 503, 504})
 
 
 def platform_asset_info(
@@ -76,15 +79,130 @@ class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, resolved)
 
 
-def _https_get_bytes(url: str, timeout: float = 30.0) -> bytes:
-    if not url.startswith("https://"):
-        raise ValueError(f"Refusing non-HTTPS URL: {url}")
-    opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler())
+def _format_bytes(n: int) -> str:
+    if n >= 1024 * 1024:
+        return f"{n / (1024 * 1024):.1f} MB"
+    if n >= 1024:
+        return f"{n / 1024:.0f} KB"
+    return f"{n} B"
+
+
+def _download_with_urllib(
+    url: str, timeout: float, show_progress: bool, bypass_proxy: bool = False
+) -> bytes:
+    handlers: list[urllib.request.BaseHandler] = [_HttpsOnlyRedirectHandler()]
+    if bypass_proxy:
+        handlers.insert(0, urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(*handlers)
     req = urllib.request.Request(
         url, headers={"User-Agent": f"wavecraft-py/{__version__}"}
     )
     with opener.open(req, timeout=timeout) as resp:
-        return resp.read()
+        total_hdr = resp.headers.get("Content-Length")
+        total = int(total_hdr) if total_hdr and total_hdr.isdigit() else 0
+        buf = bytearray()
+        last_report = 0.0
+        while True:
+            chunk = resp.read(_CHUNK_BYTES)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            now = time.monotonic()
+            if show_progress and total >= 256 * 1024 and (now - last_report >= 0.4 or len(buf) >= total):
+                pct = min(100.0, len(buf) * 100.0 / total)
+                end_ch = "\n" if len(buf) >= total else "\r"
+                print(
+                    f"[WaveCraft] Downloading: {_format_bytes(len(buf))} / {_format_bytes(total)} ({pct:.0f}%)",
+                    end=end_ch,
+                    flush=True,
+                )
+                last_report = now
+        if show_progress and total >= 256 * 1024 and last_report > 0 and len(buf) < total:
+            print("", flush=True)
+        return bytes(buf)
+
+
+def _download_with_curl(url: str, timeout: float, bypass_proxy: bool = False) -> bytes:
+    """Fallback to OS native curl (Schannel on Windows, libcurl TLS on Linux/macOS)."""
+    curl_bin = shutil.which("curl.exe" if sys.platform == "win32" else "curl")
+    if not curl_bin:
+        raise FileNotFoundError("curl executable not found in PATH")
+    cmd = [
+        curl_bin,
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--connect-timeout",
+        "15",
+        "--max-time",
+        str(int(max(20.0, timeout))),
+        "--retry",
+        "2",
+        "--retry-delay",
+        "1",
+        "-A",
+        f"wavecraft-py/{__version__}",
+    ]
+    if bypass_proxy:
+        cmd.extend(["--noproxy", "*"])
+    cmd.append(url)
+    proc = subprocess.run(cmd, capture_output=True, check=False)
+    if proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", errors="replace").strip()
+        raise OSError(f"curl exited with code {proc.returncode}: {detail}")
+    return proc.stdout
+
+
+def _https_get_bytes(
+    url: str, timeout: float = 30.0, retries: int = 3, show_progress: bool = False
+) -> bytes:
+    """HTTPS GET with retries, streaming progress, OS curl TLS fallback, and direct fallback."""
+    if not url.startswith("https://"):
+        raise ValueError(f"Refusing non-HTTPS URL: {url}")
+
+    attempts: list[tuple[str, bool]] = []
+    for _ in range(max(1, retries)):
+        attempts.append(("urllib", False))
+    attempts.append(("curl", False))
+    attempts.append(("urllib", True))
+    attempts.append(("curl", True))
+
+    last_exc: Exception | None = None
+    for idx, (mode, bypass_proxy) in enumerate(attempts):
+        try:
+            if mode == "urllib":
+                return _download_with_urllib(
+                    url, timeout=timeout, show_progress=show_progress, bypass_proxy=bypass_proxy
+                )
+            if show_progress:
+                via = "direct" if bypass_proxy else "native TLS"
+                print(f"[WaveCraft] Retrying download via curl ({via})...", flush=True)
+            return _download_with_curl(url, timeout=timeout, bypass_proxy=bypass_proxy)
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            if exc.code not in _RETRYABLE_HTTP_CODES:
+                raise
+        except (OSError, urllib.error.URLError, TimeoutError) as exc:
+            last_exc = exc
+            err_text = str(exc)
+            # If Python OpenSSL fails TLS handshake on the first try, jump straight to curl fallback
+            if mode == "urllib" and not bypass_proxy and ("SSL" in err_text or "EOF" in err_text):
+                try:
+                    if show_progress:
+                        print("[WaveCraft] Python TLS failed, retrying via system curl...", flush=True)
+                    return _download_with_curl(url, timeout=timeout, bypass_proxy=False)
+                except (OSError, ValueError) as curl_exc:
+                    last_exc = curl_exc
+        if idx < min(retries - 1, len(attempts) - 1):
+            time.sleep(min(4.0, 0.8 * (2 ** idx)))
+
+    assert last_exc is not None
+    raise last_exc
 
 
 def _ensure_within(dest_root: Path, member_path: Path) -> None:
@@ -113,6 +231,18 @@ def safe_extract_archive(archive_bytes: bytes, ext: str, dest_dir: Path) -> None
             tf.extractall(dest_dir)
     else:
         raise ValueError(f"Unsupported archive extension: {ext}")
+
+
+def _replace_with_retry(src: Path, dst: Path, retries: int = 5) -> None:
+    """Move staged directory into place with brief retries for Windows Defender scan locks."""
+    for attempt in range(retries):
+        try:
+            os.replace(src, dst)
+            return
+        except OSError:
+            if attempt == retries - 1:
+                raise
+            time.sleep(0.4 * (attempt + 1))
 
 
 def verify_and_extract_native_binary(
@@ -155,9 +285,8 @@ def verify_and_extract_native_binary(
                 check=False,
             )
         try:
-            os.replace(staged_folder, final_dir)
+            _replace_with_retry(staged_folder, final_dir)
         except OSError:
-            # Concurrent launcher may have populated final_dir already
             if not final_exe.is_file():
                 shutil.copytree(staged_folder, final_dir, dirs_exist_ok=True)
     finally:
@@ -169,15 +298,23 @@ def verify_and_extract_native_binary(
 
 
 def _find_local_binary() -> Path | None:
+    explicit = os.environ.get("WAVECRAFT_BIN", "").strip()
+    if explicit:
+        ep = Path(explicit)
+        if ep.is_file():
+            return ep
+
     pkg_dir = Path(__file__).resolve().parent
     bin_name = "wavecraft-app.exe" if sys.platform == "win32" else "wavecraft-app"
-    candidates = [
-        pkg_dir / "assets" / bin_name,
-        Path.cwd() / "target" / "release" / bin_name,
-    ]
-    for c in candidates:
-        if c.exists() and c.is_file():
-            return c
+    bundled = pkg_dir / "assets" / bin_name
+    if bundled.is_file():
+        return bundled
+
+    # Only use workspace release binary when invoked inside a WaveCraft source checkout
+    if (Path.cwd() / "crates" / "wavecraft-core" / "Cargo.toml").is_file():
+        repo_bin = Path.cwd() / "target" / "release" / bin_name
+        if repo_bin.is_file():
+            return repo_bin
     return None
 
 
@@ -204,9 +341,11 @@ def _ensure_native_binary() -> Path | None:
         base_url = custom_base
     else:
         base_url = f"https://github.com/{REPO}/releases/download/v{__version__}"
-    print(f"[WaveCraft] Fetching native binary {asset_name}...")
-    sums_bytes = _https_get_bytes(f"{base_url}/SHA256SUMS.txt", timeout=25.0)
-    archive_bytes = _https_get_bytes(f"{base_url}/{asset_name}", timeout=120.0)
+    print(f"[WaveCraft] Fetching native binary {asset_name}...", flush=True)
+    sums_bytes = _https_get_bytes(f"{base_url}/SHA256SUMS.txt", timeout=25.0, retries=3)
+    archive_bytes = _https_get_bytes(
+        f"{base_url}/{asset_name}", timeout=120.0, retries=3, show_progress=True
+    )
     exe_path = verify_and_extract_native_binary(
         archive_bytes=archive_bytes,
         sums_text=sums_bytes.decode("utf-8", errors="replace"),
@@ -216,8 +355,23 @@ def _ensure_native_binary() -> Path | None:
         ext=info["ext"],
         cache_dir=cache_dir,
     )
-    print(f"[WaveCraft] Verified SHA-256 and cached native binary at {exe_path}")
+    print(f"[WaveCraft] Verified SHA-256 and cached native binary at {exe_path}", flush=True)
     return exe_path
+
+
+def _pause_if_interactive_windows_error(args: argparse.Namespace) -> None:
+    """Keep Windows console open on failure so double-clicking wavecraft-gui.exe shows errors."""
+    if sys.platform != "win32":
+        return
+    if args.no_open or args.self_test or args.version:
+        return
+    if os.environ.get("WAVECRAFT_NO_PAUSE") == "1":
+        return
+    try:
+        if sys.stdin and sys.stdin.isatty():
+            input("\n[WaveCraft] Press Enter to close this window...")
+    except (EOFError, OSError):
+        pass
 
 
 def main() -> int:
@@ -242,14 +396,14 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.version:
-        print(f"wavecraft-gui {__version__}")
+        print(f"wavecraft-gui {__version__}", flush=True)
         return 0
 
     binary: Path | None = None
     try:
         binary = _ensure_native_binary()
     except (OSError, ValueError, urllib.error.URLError, tarfile.TarError, zipfile.BadZipFile) as exc:
-        print(f"[WaveCraft] Prebuilt binary auto-download failed: {exc}", file=sys.stderr)
+        print(f"[WaveCraft] Prebuilt binary auto-download failed: {exc}", file=sys.stderr, flush=True)
 
     if binary is None:
         if shutil.which("cargo") and (Path.cwd() / "crates" / "wavecraft-core" / "Cargo.toml").exists():
@@ -264,10 +418,14 @@ def main() -> int:
                     cmd.append("--no-open")
             return subprocess.call(cmd)
         print(
-            "Error: wavecraft-app binary not found and could not be downloaded from GitHub Releases.\n"
-            f"Download manually from https://github.com/{REPO}/releases or build from source with `cargo build --release`.",
+            "\nError: wavecraft-app binary not found and could not be downloaded from GitHub Releases.\n"
+            f"  1. Re-run `pip install -U wavecraft-gui` (v{__version__}+ ships bundled Windows/Linux/macOS wheels),\n"
+            f"  2. Or download manually from https://github.com/{REPO}/releases/tag/v{__version__},\n"
+            "  3. Or set HTTPS_PROXY if your network cannot reach github.com directly.\n",
             file=sys.stderr,
+            flush=True,
         )
+        _pause_if_interactive_windows_error(args)
         return 1
 
     cmd = [str(binary)]
@@ -281,9 +439,12 @@ def main() -> int:
             cmd.append("--no-open")
 
     try:
-        return subprocess.call(cmd)
+        rc = subprocess.call(cmd)
     except KeyboardInterrupt:
         return 0
+    if rc != 0:
+        _pause_if_interactive_windows_error(args)
+    return rc
 
 
 if __name__ == "__main__":

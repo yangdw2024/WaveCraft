@@ -2,6 +2,16 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.1.7] - 2026-12-29
+
+### Fixed
+- **Offline-Ready Platform PyPI Wheels & Resilient Launcher Download (`wavecraft_gui/cli.py`, `scripts/build_pypi_bundles.py`, `npm/bin/wavecraft.js`)**:
+  - Added PEP 427 platform-bundled PyPI wheels (`win_amd64`, `manylinux_2_17_x86_64`, `macosx_11_0_arm64`, `macosx_10_12_x86_64`) bundling `wavecraft-app(.exe)`, `frontend/dist/`, and `scripts/` so `pip install -U wavecraft-gui` works directly offline via PyPI / regional mirrors without runtime GitHub downloads (while retaining `sdist` and `py3-none-any.whl` for `conda-forge` and universal fallback).
+  - Hardened the fallback runtime downloader in both Python (`wavecraft_gui/cli.py`) and npm (`npm/bin/wavecraft.js`) with 3× retries + exponential backoff, flushed streaming progress, OS-native `curl`/`curl.exe` TLS fallback (mitigating Python `urllib` `SSLEOFError` through local proxies), proxy-bypass fallback, and Windows Defender file-lock replacement retries.
+  - Restricted `_find_local_binary()` so `cwd/target/release/wavecraft-app(.exe)` is only used inside a genuine WaveCraft source checkout (preventing accidental bypass of packaged assets), and kept interactive Windows `wavecraft-gui.exe` console windows open on startup errors so diagnostics remain readable.
+- **CLI Launcher Regression Tests (`tests/scientific_validation/test_cli_launcher.py`)**:
+  - Added unit tests covering `curl` fallback on SSL EOF, strict HTTPS-only rejection, and `_find_local_binary()` precedence rules.
+
 ## [v4.1.6] - 2026-12-28
 
 ### Fixed
