@@ -2,7 +2,7 @@ schema_version: 1
 
 context:
   name: wavecraft-gui
-  version: "4.1.7"
+  version: "4.1.8"
 
 package:
   name: ${{ name|lower }}

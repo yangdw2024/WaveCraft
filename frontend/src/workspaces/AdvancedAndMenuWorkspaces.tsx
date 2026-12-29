@@ -62,8 +62,8 @@ export const AdvancedToolsWorkspace: React.FC<{
         storageKey="adv_coupling_panel"
         defaultHeight={560}
         minHeight={320}
-        className="glass-panel rounded-2xl p-4"
-        bodyClassName="overflow-y-auto pr-1"
+        header={<span className="text-xs font-bold text-slate-200">片段电荷转移积分 / 电子耦合 (Menu 300-12)</span>}
+        bodyClassName="p-4 overflow-y-auto"
       >
         <ElectronicCouplingPanel inspection={inspection} onStdout={(s) => ctrl.setStdout(s)} />
       </ResizablePanel>
@@ -72,8 +72,8 @@ export const AdvancedToolsWorkspace: React.FC<{
         storageKey="adv_energy_profile_panel"
         defaultHeight={680}
         minHeight={360}
-        className="glass-panel rounded-2xl p-4"
-        bodyClassName="overflow-y-auto pr-1"
+        header={<span className="text-xs font-bold text-slate-200">反应能面 / 能量分布图</span>}
+        bodyClassName="p-4 overflow-y-auto"
       >
         <EnergyProfilePanel />
       </ResizablePanel>

@@ -256,7 +256,7 @@ export const ChargeAnalysisWorkspace: React.FC<{
                     片段净电荷与电荷转移 (Δq)
                   </h3>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    用于给体 D / 受体 A 净电荷求和（如 <code className="text-sky-300">1-6; 7-8</code> 或 <code className="text-sky-300">1-4; c</code>）
+                    支持任意多片段求和，用分号 <code className="text-sky-300">;</code> 分隔（如 <code className="text-sky-300">1-30; 31-60; 61-90</code> 或 <code className="text-sky-300">1-4; c</code>）
                   </p>
                 </div>
                 {inspection && inspection.atoms.length >= 2 && (

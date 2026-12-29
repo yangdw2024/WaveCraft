@@ -38,7 +38,8 @@ export const OrbitalLadderChart: React.FC<{
   }, [isMaximized]);
 
   const homoIdx = orbitals.reduce((acc, o) => (o.occupancy > 0.01 ? Math.max(acc, o.index) : acc), 0);
-  const windowCount = isMaximized ? 12 : 7;
+  const [customSpan, setCustomSpan] = useState<number | null>(null);
+  const windowCount = customSpan ?? (isMaximized ? 12 : 7);
   const windowOrbs = orbitals
     .filter((o) => Math.abs(o.index - homoIdx) <= windowCount && o.energy_ev > -45 && o.energy_ev < 45)
     .sort((a, b) => b.energy_ev - a.energy_ev || b.index - a.index);
@@ -50,22 +51,33 @@ export const OrbitalLadderChart: React.FC<{
   const rowStep = isMaximized ? 30 : 24;
   const h = Math.max(340, padT + padB + windowOrbs.length * rowStep);
 
-  return (
+  const content = (
     <div
       className={`glass-panel rounded-2xl p-4 transition-all duration-300 ${
         isMaximized
-          ? 'fixed inset-4 z-50 bg-[#070b12] flex flex-col justify-between shadow-2xl border border-sky-500/40 overflow-y-auto'
-          : 'space-y-3'
+          ? 'fixed inset-4 z-[90] bg-[#070b12] flex flex-col gap-3 shadow-2xl border border-sky-500/40 overflow-y-auto'
+          : 'space-y-3 h-full flex flex-col min-h-0'
       }`}
     >
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="flex items-center gap-2">
+      <div className="shrink-0 flex items-center justify-between flex-wrap gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-bold text-slate-200">
             前线分子轨道能级阶梯 (点击任意轨道剖析成分)
           </span>
           <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
             HOMO: #{homoIdx}
           </span>
+          <select
+            value={windowCount}
+            onChange={(e) => setCustomSpan(Number(e.target.value))}
+            title="调整显示的 HOMO/LUMO 上下轨道数量"
+            className="text-[10px] font-mono bg-slate-900 border border-slate-700 rounded-md px-1.5 py-0.5 text-slate-200 cursor-pointer"
+          >
+            <option value={5}>±5 条</option>
+            <option value={7}>±7 条</option>
+            <option value={12}>±12 条</option>
+            <option value={20}>±20 条</option>
+          </select>
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -77,26 +89,28 @@ export const OrbitalLadderChart: React.FC<{
           />
           <Tooltip content={isMaximized ? '退出全屏 (Esc)' : '全屏放大图表'}>
             <button
+              type="button"
               onClick={() => setIsMaximized(!isMaximized)}
-              className={`p-1 rounded-lg border transition cursor-pointer ${
+              className={`p-1 rounded-lg border transition cursor-pointer flex items-center gap-1 ${
                 isMaximized
-                  ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                  ? 'bg-amber-500/20 border-amber-400/40 text-amber-200 px-2'
                   : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-sky-300'
               }`}
             >
               {isMaximized ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              {isMaximized && <span className="text-[11px] font-semibold">退出全屏</span>}
             </button>
           </Tooltip>
         </div>
       </div>
 
-      <div className="relative w-full flex items-center justify-center overflow-hidden">
+      <div className={`relative w-full flex items-start justify-center overflow-auto ${isMaximized ? 'flex-1 min-h-0' : 'flex-1 min-h-[240px]'}`}>
         <svg
           id="wc-svg-mo-ladder"
           ref={svgRef}
           viewBox={`0 0 ${w} ${h}`}
           style={chartContainerCss(style)}
-          className="w-full h-auto rounded-xl border border-slate-300/60"
+          className="w-full h-auto max-w-full rounded-xl border border-slate-300/60"
         >
           <SvgThemeScope style={style} scopeId="wc-svg-mo-ladder" />
           {windowOrbs.map((orb, rowIdx) => {
@@ -143,6 +157,8 @@ export const OrbitalLadderChart: React.FC<{
       </div>
     </div>
   );
+
+  return isMaximized ? createPortal(content, document.body) : content;
 };
 
 // 4. DosChart: Total Density of States (TDOS) with Frontier Window, Clear HOMO/LUMO Callouts, and Box/L-Axes Toggle

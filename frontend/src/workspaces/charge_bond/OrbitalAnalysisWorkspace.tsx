@@ -159,32 +159,48 @@ export const OrbitalAnalysisWorkspace: React.FC<{
         storageKey="orbital_composition"
         defaultSplit={50}
         left={
-          <div className="glass-panel rounded-2xl p-4 space-y-3">
+          <ResizablePanel
+            storageKey="orbital_ladder_panel"
+            defaultHeight={460}
+            minHeight={260}
+            bodyClassName="p-3"
+            header={
+              <span className="text-xs font-bold text-slate-200">
+                前线轨道能级阶梯（可拖拽缩放）
+              </span>
+            }
+          >
             <OrbitalLadderChart
               orbitals={inspection?.orbitals || []}
               selectedOrbital={orbitalIdx}
               onSelectOrbital={(idx) => runComp(idx)}
             />
-          </div>
+          </ResizablePanel>
         }
         right={
-          <div className="glass-panel rounded-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
-                原子轨道成分贡献 (MO #{orbitalIdx} · {method})
-              </h3>
-              <ExportToolbar
-                title={`${inspection?.file_name || 'mol'}_MO${orbitalIdx}_${method}`}
-                rows={comps.map((c) => ({
-                  原子序号: c.atom_index,
-                  元素: c.element,
-                  贡献百分比: Number(c.percentage.toFixed(3)),
-                }))}
-              />
-            </div>
-
+          <ResizablePanel
+            storageKey="orbital_composition_panel"
+            defaultHeight={460}
+            minHeight={260}
+            bodyClassName="p-4 space-y-3"
+            header={
+              <div className="flex items-center justify-between gap-2 flex-wrap w-full">
+                <h3 className="text-xs font-bold text-slate-200 tracking-wider">
+                  原子轨道成分贡献 (MO #{orbitalIdx} · {method})
+                </h3>
+                <ExportToolbar
+                  title={`${inspection?.file_name || 'mol'}_MO${orbitalIdx}_${method}`}
+                  rows={comps.map((c) => ({
+                    原子序号: c.atom_index,
+                    元素: c.element,
+                    贡献百分比: Number(c.percentage.toFixed(3)),
+                  }))}
+                />
+              </div>
+            }
+          >
             {comps.length > 0 ? (
-              <div className="space-y-2 min-h-[180px] max-h-[70vh] resize-y overflow-y-auto pr-1">
+              <div className="space-y-2 pr-1">
                 {comps.map((c) => (
                   <div key={c.atom_index} className="space-y-1">
                     <div className="flex justify-between text-xs font-mono">
@@ -205,11 +221,11 @@ export const OrbitalAnalysisWorkspace: React.FC<{
                 ))}
               </div>
             ) : (
-              <pre className="h-[300px] overflow-auto rounded-xl bg-slate-950 border border-slate-800 p-3 text-[11px] font-mono text-slate-300 whitespace-pre-wrap">
+              <pre className="h-full min-h-[180px] overflow-auto rounded-xl bg-slate-950 border border-slate-800 p-3 text-[11px] font-mono text-slate-300 whitespace-pre-wrap">
                 {stdout || '在左侧点击任意能级条或点击「剖析成分」查看轨道原子贡献详情'}
               </pre>
             )}
-          </div>
+          </ResizablePanel>
         }
       />
       </>

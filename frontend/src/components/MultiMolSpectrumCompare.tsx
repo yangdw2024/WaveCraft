@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Download,
   Eye,
@@ -12,7 +13,15 @@ import {
 import { api } from '../api/client';
 import type { MoleculeInspection, SpectrumCurve } from '../types/quantum';
 import { FloatingPlotCard } from './FloatingPlotCard';
-import { niceStep, normalizeCurveValues } from '../utils/plotMath';
+import { SpectrumPlotControls } from './SpectrumPlotControls';
+import { normalizeCurveValues } from '../utils/plotMath';
+import {
+  buildLinearTicks,
+  effectiveReverseX,
+  formatAxisTick,
+  resolveLinearRange,
+  useSpectrumPlotSettings,
+} from '../utils/spectrumPlotSettings';
 
 export interface SpectrumSeriesItem {
   id: string;
@@ -51,18 +60,11 @@ export const MultiMolSpectrumCompare: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // Floating plot customization state
-  const [xAuto, setXAuto] = useState(true);
-  const [xMinManual, setXMinManual] = useState(300);
-  const [xMaxManual, setXMaxManual] = useState(1100);
-  const [yAuto, setYAuto] = useState(true);
-  const [yMinManual, setYMinManual] = useState(0);
-  const [yMaxManual, setYMaxManual] = useState(1.05);
-  const [reverseX, setReverseX] = useState(defaultSpecType === 'IR' || defaultSpecType === 'VCD');
-  const [reverseY, setReverseY] = useState(defaultSpecType === 'IR');
-  const [showLegend, setShowLegend] = useState(true);
-  const [showGrid, setShowGrid] = useState(false);
-  const [globalLineWidth, setGlobalLineWidth] = useState(2.2);
+  // Unified single-source spectrum plotting settings (shared with single-molecule SpectrumChart)
+  const specTypeKey = specType.toUpperCase();
+  const isIrLike = specTypeKey === 'IR' || specTypeKey === 'VCD';
+  const isUvVis = specTypeKey === 'UV-VIS';
+  const { settings, update, reset } = useSpectrumPlotSettings(specTypeKey);
   const [fontSize, setFontSize] = useState(13);
   const [exportBg, setExportBg] = useState<'#ffffff' | 'transparent'>('#ffffff');
 
@@ -93,7 +95,7 @@ export const MultiMolSpectrumCompare: React.FC<{
           label: cleanName,
           color: SERIES_PALETTE[prev.length % SERIES_PALETTE.length],
           visible: true,
-          lineWidth: globalLineWidth,
+          lineWidth: settings.curveWidth,
           curve: res.curve,
         },
       ]);
@@ -121,13 +123,14 @@ export const MultiMolSpectrumCompare: React.FC<{
   const svgH = 420;
   const padL = 78;
   const padR = 28;
+  const showLegend = settings.showLegend || visibleSeries.length > 1;
   const legendRows = showLegend && visibleSeries.length > 0 ? Math.ceil(visibleSeries.length / 3) : 0;
   const padT = legendRows > 0 ? 26 + legendRows * 18 : 24;
   const padB = 56;
   const plotW = svgW - padL - padR;
   const plotH = svgH - padT - padB;
 
-  const { xMin, xMax, yMin, yMax, xTicks, yTicks } = useMemo(() => {
+  const { rawLoX, rawHiX, rawLoY, rawHiY } = useMemo(() => {
     let loX = Infinity;
     let hiX = -Infinity;
     let loY = Infinity;
@@ -150,45 +153,47 @@ export const MultiMolSpectrumCompare: React.FC<{
     }
 
     if (!Number.isFinite(loX)) {
-      loX = 300;
-      hiX = 1100;
-      loY = 0;
-      hiY = 1;
+      return { rawLoX: 300, rawHiX: 1100, rawLoY: 0, rawHiY: 1 };
     }
+    return {
+      rawLoX: loX,
+      rawHiX: hiX,
+      rawLoY: normalize ? Math.min(0, loY) : loY,
+      rawHiY: hiY * 1.06,
+    };
+  }, [visibleSeries, normalize]);
 
-    const effXMin = !xAuto && xMaxManual > xMinManual ? xMinManual : loX;
-    const effXMax = !xAuto && xMaxManual > xMinManual ? xMaxManual : hiX;
-    const effYMin = !yAuto && yMaxManual > yMinManual ? yMinManual : normalize ? Math.min(0, loY) : loY;
-    const effYMax = !yAuto && yMaxManual > yMinManual ? yMaxManual : hiY * 1.06;
-
-    const sx = niceStep(Math.max(1e-6, effXMax - effXMin), 7);
-    const sy = niceStep(Math.max(1e-6, effYMax - effYMin), 5);
-    const xt: number[] = [];
-    for (let v = Math.ceil(effXMin / sx) * sx; v <= effXMax + sx * 0.001; v += sx) xt.push(Number(v.toFixed(6)));
-    const yt: number[] = [];
-    for (let v = Math.ceil(effYMin / sy) * sy; v <= effYMax + sy * 0.001; v += sy) yt.push(Number(v.toFixed(6)));
-
-    return { xMin: effXMin, xMax: effXMax, yMin: effYMin, yMax: effYMax, xTicks: xt, yTicks: yt };
-  }, [visibleSeries, normalize, xAuto, xMinManual, xMaxManual, yAuto, yMinManual, yMaxManual]);
+  const xRange = resolveLinearRange(settings.xAuto, settings.xMin, settings.xMax, rawLoX, rawHiX);
+  const yRange = resolveLinearRange(settings.yAuto, settings.yMin, settings.yMax, rawLoY, rawHiY);
+  const xMin = xRange.min;
+  const xMax = xRange.max;
+  const yMin = yRange.min;
+  const yMax = yRange.max;
+  const revX = effectiveReverseX(settings, specTypeKey);
+  const revY = settings.reverseY;
+  const xTicks = useMemo(() => buildLinearTicks(xMin, xMax, settings.xTicks), [xMin, xMax, settings.xTicks]);
+  const yTicks = useMemo(() => buildLinearTicks(yMin, yMax, settings.yTicks), [yMin, yMax, settings.yTicks]);
 
   const mapX = (x: number) => {
     const t = (x - xMin) / Math.max(1e-9, xMax - xMin);
-    return padL + (reverseX ? 1 - t : t) * plotW;
+    return padL + (revX ? 1 - t : t) * plotW;
   };
   const mapY = (y: number) => {
     const t = (y - yMin) / Math.max(1e-9, yMax - yMin);
-    return padT + (reverseY ? t : 1 - t) * plotH;
+    return padT + (revY ? t : 1 - t) * plotH;
   };
 
-  const xLabel =
+  const defaultXLabel =
     specType === 'UV-Vis' || specType === 'ECD'
       ? 'Wavelength (nm)'
       : specType === 'IR' || specType === 'Raman' || specType === 'VCD'
         ? 'Wavenumber (cm⁻¹)'
         : visibleSeries[0]?.curve.x_label || 'X';
-  const yLabel = normalize
+  const defaultYLabel = normalize
     ? 'Normalized Absorption'
     : visibleSeries[0]?.curve.y_label || 'Intensity';
+  const xLabel = settings.xLabel || defaultXLabel;
+  const yLabel = settings.yLabel || defaultYLabel;
 
   const downloadSvg = () => {
     if (!svgRef.current) return;
@@ -235,10 +240,7 @@ export const MultiMolSpectrumCompare: React.FC<{
           <select
             value={specType}
             onChange={(e) => {
-              const t = e.target.value;
-              setSpecType(t);
-              setReverseX(t === 'IR' || t === 'VCD');
-              setReverseY(t === 'IR');
+              setSpecType(e.target.value);
             }}
             className="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1.5 text-xs text-slate-100"
           >
@@ -330,80 +332,58 @@ export const MultiMolSpectrumCompare: React.FC<{
         </div>
       )}
 
-      <FloatingPlotCard
-        open={settingsOpen}
-        title={`多分子光谱叠加对比 · ${specType} 绘图参数`}
-        subtitle="拖动移动与右下角缩放 · 实时生效"
-        storageKey="multimol_spectrum_plot_card"
-        onClose={() => setSettingsOpen(false)}
-        onReset={() => {
-          setXAuto(true);
-          setYAuto(true);
-          setReverseX(specType === 'IR' || specType === 'VCD');
-          setReverseY(specType === 'IR');
-          setShowLegend(true);
-          setShowGrid(false);
-          setGlobalLineWidth(2.2);
-          setFontSize(13);
-          setExportBg('#ffffff');
-        }}
-      >
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(175px,1fr))] gap-3 text-xs">
-          <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 space-y-2">
-            <div className="font-semibold text-sky-300">X 轴范围与方向</div>
-            <label className="flex items-center gap-1.5 cursor-pointer text-slate-200">
-              <input type="checkbox" checked={xAuto} onChange={(e) => setXAuto(e.target.checked)} className="accent-sky-400" />
-              <span>自动 X 范围</span>
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              <input type="number" disabled={xAuto} value={xAuto ? Math.round(xMin) : xMinManual} onChange={(e) => setXMinManual(Number(e.target.value))} className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 font-mono disabled:opacity-40" />
-              <input type="number" disabled={xAuto} value={xAuto ? Math.round(xMax) : xMaxManual} onChange={(e) => setXMaxManual(Number(e.target.value))} className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 font-mono disabled:opacity-40" />
+      {createPortal(
+        <FloatingPlotCard
+          open={settingsOpen}
+          title={`光谱绘图参数 · ${specTypeKey}（与单分子共享）`}
+          subtitle="与单分子光谱共用一套配置 · 拖动标题栏移动"
+          storageKey={`spectrum_plot_${specTypeKey}`}
+          onClose={() => setSettingsOpen(false)}
+          onReset={reset}
+        >
+          <div className="space-y-3">
+            <SpectrumPlotControls
+              embedded={true}
+              settings={settings}
+              onChange={update}
+              onReset={reset}
+              isUvVis={isUvVis}
+              isIrLike={isIrLike}
+              xDataRange={[rawLoX, rawHiX]}
+              yDataRange={[rawLoY, rawHiY]}
+              rightDataRange={[0, 1]}
+              xInvalid={xRange.invalid}
+              yInvalid={yRange.invalid}
+            />
+            <div className="pt-2 border-t border-slate-800 grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2 text-xs">
+              <label className="space-y-0.5">
+                <span className="text-[10px] text-slate-400">叠加字号 ({fontSize} px)</span>
+                <input
+                  type="range"
+                  min={10}
+                  max={18}
+                  step={1}
+                  value={fontSize}
+                  onChange={(e) => setFontSize(Number(e.target.value))}
+                  className="w-full accent-emerald-400"
+                />
+              </label>
+              <label className="space-y-0.5">
+                <span className="text-[10px] text-slate-400">导出背景</span>
+                <select
+                  value={exportBg}
+                  onChange={(e) => setExportBg(e.target.value as '#ffffff' | 'transparent')}
+                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200"
+                >
+                  <option value="#ffffff">纯白底导出</option>
+                  <option value="transparent">透明底导出</option>
+                </select>
+              </label>
             </div>
-            <label className="flex items-center gap-1.5 cursor-pointer text-slate-200">
-              <input type="checkbox" checked={reverseX} onChange={(e) => setReverseX(e.target.checked)} className="accent-sky-400" />
-              <span>反向 X 轴</span>
-            </label>
           </div>
-          <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 space-y-2">
-            <div className="font-semibold text-violet-300">Y 轴范围与方向</div>
-            <label className="flex items-center gap-1.5 cursor-pointer text-slate-200">
-              <input type="checkbox" checked={yAuto} onChange={(e) => setYAuto(e.target.checked)} className="accent-violet-400" />
-              <span>自动 Y 范围</span>
-            </label>
-            <div className="grid grid-cols-2 gap-1.5">
-              <input type="number" step={0.1} disabled={yAuto} value={yAuto ? Number(yMin.toFixed(2)) : yMinManual} onChange={(e) => setYMinManual(Number(e.target.value))} className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 font-mono disabled:opacity-40" />
-              <input type="number" step={0.1} disabled={yAuto} value={yAuto ? Number(yMax.toFixed(2)) : yMaxManual} onChange={(e) => setYMaxManual(Number(e.target.value))} className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 font-mono disabled:opacity-40" />
-            </div>
-            <label className="flex items-center gap-1.5 cursor-pointer text-slate-200">
-              <input type="checkbox" checked={reverseY} onChange={(e) => setReverseY(e.target.checked)} className="accent-violet-400" />
-              <span>反向 Y 轴</span>
-            </label>
-          </div>
-          <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 space-y-2">
-            <div className="font-semibold text-emerald-300">曲线与图例</div>
-            <label className="block space-y-0.5">
-              <span className="text-[10px] text-slate-400">全局线宽 ({globalLineWidth.toFixed(1)} px)</span>
-              <input type="range" min={1.0} max={5.0} step={0.2} value={globalLineWidth} onChange={(e) => setGlobalLineWidth(Number(e.target.value))} className="w-full accent-emerald-400" />
-            </label>
-            <label className="block space-y-0.5">
-              <span className="text-[10px] text-slate-400">字号 ({fontSize} px)</span>
-              <input type="range" min={10} max={18} step={1} value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} className="w-full accent-emerald-400" />
-            </label>
-            <label className="flex items-center gap-1.5 cursor-pointer text-slate-200">
-              <input type="checkbox" checked={showLegend} onChange={(e) => setShowLegend(e.target.checked)} className="accent-emerald-400" />
-              <span>显示图例</span>
-            </label>
-            <label className="flex items-center gap-1.5 cursor-pointer text-slate-200">
-              <input type="checkbox" checked={showGrid} onChange={(e) => setShowGrid(e.target.checked)} className="accent-emerald-400" />
-              <span>显示网格线</span>
-            </label>
-            <select value={exportBg} onChange={(e) => setExportBg(e.target.value as '#ffffff' | 'transparent')} className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200">
-              <option value="#ffffff">纯白底导出</option>
-              <option value="transparent">透明底导出</option>
-            </select>
-          </div>
-        </div>
-      </FloatingPlotCard>
+        </FloatingPlotCard>,
+        document.body
+      )}
 
       {/* Publication Overlay SVG */}
       <div
@@ -428,11 +408,11 @@ export const MultiMolSpectrumCompare: React.FC<{
               </defs>
               {exportBg !== 'transparent' && <rect x={0} y={0} width={svgW} height={svgH} fill={exportBg} />}
 
-              {showGrid &&
+              {settings.showGrid &&
                 yTicks.map((t) => (
                   <line key={`gy-${t}`} x1={padL} y1={mapY(t)} x2={padL + plotW} y2={mapY(t)} stroke="#e2e8f0" strokeWidth={1} />
                 ))}
-              {showGrid &&
+              {settings.showGrid &&
                 xTicks.map((t) => (
                   <line key={`gx-${t}`} x1={mapX(t)} y1={padT} x2={mapX(t)} y2={padT + plotH} stroke="#e2e8f0" strokeWidth={1} />
                 ))}
@@ -456,7 +436,8 @@ export const MultiMolSpectrumCompare: React.FC<{
                       key={s.id}
                       fill="none"
                       stroke={s.color}
-                      strokeWidth={s.lineWidth || globalLineWidth}
+                      strokeWidth={settings.curveWidth}
+                      strokeOpacity={settings.curveOpacity}
                       strokeLinejoin="round"
                       strokeLinecap="round"
                       points={pts.join(' ')}
@@ -475,7 +456,7 @@ export const MultiMolSpectrumCompare: React.FC<{
                   <g key={`xt-${t}`}>
                     <line x1={x} y1={padT + plotH} x2={x} y2={padT + plotH + 6} stroke="#0f172a" strokeWidth={1.6} />
                     <text x={x} y={padT + plotH + 22} textAnchor="middle" fontSize={fontSize} fontWeight="bold" fill="#0f172a">
-                      {Math.abs(t) >= 10 ? Math.round(t) : t.toFixed(1)}
+                      {formatAxisTick(t, settings.xPrecision)}
                     </text>
                   </g>
                 );
@@ -488,7 +469,7 @@ export const MultiMolSpectrumCompare: React.FC<{
                   <g key={`yt-${t}`}>
                     <line x1={padL - 6} y1={y} x2={padL} y2={y} stroke="#0f172a" strokeWidth={1.6} />
                     <text x={padL - 10} y={y + 4.5} textAnchor="end" fontSize={fontSize} fontWeight="bold" fill="#0f172a">
-                      {normalize ? t.toFixed(1) : Math.abs(t) >= 100 ? Math.round(t) : t.toFixed(1)}
+                      {formatAxisTick(t, settings.yPrecision >= 0 ? settings.yPrecision : normalize ? 1 : -1)}
                     </text>
                   </g>
                 );

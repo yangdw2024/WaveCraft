@@ -280,7 +280,8 @@ export const ElectronicCouplingPanel: React.FC<{
             片段电荷转移积分 / 电子耦合 (Menu 300-12 · Multiwfn 2026.12.21+)
           </h4>
           <p className="text-[11px] text-slate-400">
-            POD2L 仅需单份含基组信息的波函数（.fchk/.fch/.molden/.mwfn）；DIPRO 需额外指定片段 1/2 波函数。
+            电子耦合积分 V₁₂ 按物理定义在任意<strong>成对片段</strong>间计算（POD2L 仅需单份波函数；DIPRO 需片段 1/2 波函数）。
+            对于 3 个及以上多片段体系，可对不同片段对两两计算组装 N×N 耦合矩阵，或使用激发态 <strong>IFCT (Menu 18→8)</strong> 直接获取多片段转移矩阵。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">

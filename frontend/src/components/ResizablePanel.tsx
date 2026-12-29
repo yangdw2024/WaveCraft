@@ -54,6 +54,15 @@ export const ResizablePanel: React.FC<ResizablePanelProps> = ({
   const dragStartY = useRef(0);
   const dragStartH = useRef(0);
 
+  React.useEffect(() => {
+    if (!isMaximized) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMaximized(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isMaximized]);
+
   const onDragStart = (e: React.MouseEvent) => {
     e.preventDefault();
     setIsDragging(true);
@@ -84,7 +93,7 @@ export const ResizablePanel: React.FC<ResizablePanelProps> = ({
     <div
       className={
         isMaximized
-          ? 'fixed inset-3 z-50 glass-panel rounded-2xl border border-sky-500/40 shadow-2xl flex flex-col overflow-hidden bg-[#0a101e]'
+          ? 'fixed inset-3 z-[90] glass-panel rounded-2xl border border-sky-500/40 shadow-2xl flex flex-col overflow-hidden bg-[#0a101e]'
           : `glass-panel rounded-2xl flex flex-col overflow-hidden min-w-0 ${className}`
       }
       style={isMaximized ? undefined : { height: `${height}px` }}

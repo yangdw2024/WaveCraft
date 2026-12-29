@@ -2,6 +2,20 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.1.8] - 2026-12-29
+
+### Fixed
+- **Fullscreen Overlay Z-Index Hierarchy & Exit Button Accessibility**:
+  - Raised all fullscreen/maximized overlays (`Molecule3DCanvas`, `ResizablePanel`, `OrbitalLadderChart`, `SpectrumChart`, `NciScatterChart`, `BondOrderBarChart`, `LineProfileChart`, `MenuExplorerWorkspace` terminal) to `z-[90]`, `FloatingPlotCard` to `z-[110]`, and `CommandPalette` / save dialogs to `z-[120]` so they stay strictly above `TopBar` (`z-[60]`) and never hide the exit-fullscreen button.
+  - Portaled `OrbitalLadderChart` fullscreen state to `document.body` with an explicit `退出全屏` label button, and added `Escape`-to-exit support to `ResizablePanel`.
+- **Resizable Panel Consistency (`OrbitalAnalysisWorkspace`, `AdvancedAndMenuWorkspaces`)**:
+  - Wrapped both orbital-ladder and orbital-composition panes in `ResizablePanel` with persistent heights, bottom drag handles, and maximize buttons; added `±5 / ±7 / ±12 / ±20` orbital window selector to `OrbitalLadderChart`.
+  - Added consistent maximize/restore header bars to `ElectronicCouplingPanel` and `EnergyProfilePanel`.
+- **Unified Multi-Molecule Spectrum Plot Controls (`MultiMolSpectrumCompare.tsx`)**:
+  - Replaced the stripped-down duplicate settings form with the shared `useSpectrumPlotSettings` + `SpectrumPlotControls` card (portaled to `document.body`), preserving overlay-specific font size and export background options.
+- **Multi-Fragment Charge & Coupling Clarity**:
+  - Clarified `;`-separated arbitrary multi-fragment support for ground-state `Δq` (`ChargeAnalysisWorkspace`) and pairwise vs `N×N` matrix / IFCT (`Menu 18→8`) guidance for electronic coupling (`ElectronicCouplingPanel`).
+
 ## [v4.1.7] - 2026-12-29
 
 ### Fixed

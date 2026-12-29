@@ -198,7 +198,7 @@ export const SpectrumChart: React.FC<{ curve: SpectrumCurve }> = ({ curve }) => 
     <div
       className={`glass-panel rounded-2xl p-4 transition-all duration-300 ${
         isMaximized
-          ? 'fixed inset-4 z-50 bg-[#070b12] flex flex-col justify-between gap-3 shadow-2xl border border-sky-500/40 overflow-y-auto'
+          ? 'fixed inset-4 z-[90] bg-[#070b12] flex flex-col justify-between gap-3 shadow-2xl border border-sky-500/40 overflow-y-auto'
           : 'space-y-3'
       }`}
     >

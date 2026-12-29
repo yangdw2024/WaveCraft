@@ -40,7 +40,7 @@ const Molecule3DCanvasInner: React.FC<Molecule3DCanvasProps> = (props) => {
     <div
       className={
         ctrl.isMaximized
-          ? 'fixed inset-0 z-50 bg-[#070b12] p-4 flex flex-col'
+          ? 'fixed inset-0 z-[90] bg-[#070b12] p-4 flex flex-col'
           : 'glass-panel rounded-2xl overflow-hidden flex flex-col'
       }
     >

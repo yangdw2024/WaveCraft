@@ -979,7 +979,7 @@ export const FunctionMenuWorkspace: React.FC<{
 
           {/* Fullscreen Terminal Modal */}
           {isTerminalMaximized && (
-            <div className="fixed inset-0 z-50 bg-[#070b12] p-6 flex flex-col">
+            <div className="fixed inset-0 z-[90] bg-[#070b12] p-6 flex flex-col">
               <div className="flex items-center justify-between pb-3 border-b border-slate-800">
                 <div className="flex items-center gap-2">
                   <Terminal className="w-4 h-4 text-sky-400" />
@@ -1072,7 +1072,7 @@ export const FunctionMenuWorkspace: React.FC<{
 
       {/* Save Custom Template Modal Dialog */}
       {saveModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
+        <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
           <div className="bg-slate-900 border border-amber-500/40 rounded-2xl p-5 max-w-md w-full space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-100 flex items-center gap-1.5">

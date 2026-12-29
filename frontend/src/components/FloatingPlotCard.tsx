@@ -199,7 +199,7 @@ export const FloatingPlotCard: React.FC<FloatingPlotCardProps> = ({
           ? { left: pos.x, top: pos.y, width: size.w, height: size.h }
           : { left: pos.x, top: pos.y }
       }
-      className={`fixed z-50 ${size ? 'max-w-[96vw] max-h-[92vh]' : `${widthClass} max-h-[82vh]`} flex flex-col rounded-2xl border border-sky-500/40 bg-[#080f1d]/95 backdrop-blur-md shadow-2xl shadow-black/60`}
+      className={`fixed z-[110] ${size ? 'max-w-[96vw] max-h-[92vh]' : `${widthClass} max-h-[82vh]`} flex flex-col rounded-2xl border border-sky-500/40 bg-[#080f1d]/95 backdrop-blur-md shadow-2xl shadow-black/60`}
     >
       <div
         onPointerDown={(e) => {
