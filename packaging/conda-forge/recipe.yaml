@@ -10,7 +10,7 @@ package:
 
 source:
   url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/wavecraft_gui-${{ version }}.tar.gz
-  sha256: 23994d6afb36dfec7a970599165206670e9019fdd579e3a2d020cec4a6fe1ef1
+  sha256: 3b65ff2b8796558dba679ef9752dcfbb41287b4b2429cefcfb3c67ce8d3d5fb0
 
 build:
   number: 0
