@@ -527,7 +527,7 @@ export const Heatmap2DCanvas: React.FC<Heatmap2DCanvasProps> = ({
     <div
       className={
         isMaximized
-          ? 'fixed inset-0 z-[9999] bg-[#06090f] p-6 flex flex-col gap-3 overflow-auto'
+          ? 'fixed inset-0 z-[90] bg-[#06090f] p-6 flex flex-col gap-3 overflow-auto'
           : 'relative w-full space-y-2'
       }
     >

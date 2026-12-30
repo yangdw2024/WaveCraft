@@ -685,3 +685,94 @@ C1 C 0.25 0.25 0.25
         assert!((g_ir[1].x_value - (-234.5678)).abs() < 1e-4);
         assert!((g_ir[2].x_value - 1500.0).abs() < 1e-4);
     }
+
+    #[test]
+    fn test_gaussian_log_leading_space_glued_and_placeholder_eigenvalues() {
+        // Exact NH3BF3_freq.out 51-char leading-space layout (WC-01 regression):
+        // Previously off-by-1 slicing extracted trailing digit "5" / "9" as +5/+9 Ha (+244.90 eV).
+        let nh3bf3_style = "\
+ Standard orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          7           0        0.000000    0.000000    0.000000
+      2          5           0        0.000000    0.000000    1.600000
+ ---------------------------------------------------------------------
+ Alpha  occ. eigenvalues --  -24.64251 -24.64251 -24.64251 -14.42195  -6.84131
+ Alpha  occ. eigenvalues --   -0.33645
+ Alpha virt. eigenvalues --    0.02381   0.09614   0.09614   0.23035   0.26583
+";
+        let (_, sum, orbs) = parse_gaussian_log_stream(std::io::Cursor::new(nh3bf3_style.as_bytes()));
+        assert_eq!(orbs.len(), 11);
+        assert!((orbs[0].energy_hartree - (-24.64251)).abs() < 1e-5);
+        assert!((orbs[5].energy_hartree - (-0.33645)).abs() < 1e-5);
+        assert!((orbs[6].energy_hartree - 0.02381).abs() < 1e-5);
+        let gap = sum.homo_lumo_gap_ev.expect("gap must be Some");
+        assert!(gap > 9.0 && gap < 10.5, "expected ~9.80 eV gap, got {gap}");
+
+        // Glued negative deep-core Fortran 5F10.5 values
+        let glued = "\
+ Standard orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1         79           0        0.000000    0.000000    0.000000
+ ---------------------------------------------------------------------
+ Alpha  occ. eigenvalues -- -1000.12345-1000.54321 -123.45678  -10.00000   -0.30000
+ Alpha virt. eigenvalues --    0.10000    0.20000
+";
+        let (_, _, gorbs) = parse_gaussian_log_stream(std::io::Cursor::new(glued.as_bytes()));
+        assert_eq!(gorbs.len(), 7);
+        assert!((gorbs[0].energy_hartree - (-1000.12345)).abs() < 1e-5);
+        assert!((gorbs[1].energy_hartree - (-1000.54321)).abs() < 1e-5);
+        assert!((gorbs[4].energy_hartree - (-0.30000)).abs() < 1e-5);
+
+        // Multi-step opt where Step 1 omits virtual eigenvalues + trailing all-zero Pop=Regular block
+        let multi_and_zero = "\
+ Standard orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        0.000000    0.000000    0.740000
+ ---------------------------------------------------------------------
+ Alpha  occ. eigenvalues --  -0.50000  -0.40000
+ Standard orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          1           0        0.000000    0.000000    0.000000
+      2          1           0        0.000000    0.000000    0.740000
+ ---------------------------------------------------------------------
+ Alpha  occ. eigenvalues --  -0.58000
+ Alpha virt. eigenvalues --   0.15000   0.60000
+ Orbital energies and kinetic energies (alpha):
+ ------------------------------------
+ Alpha  occ. eigenvalues --    0.00000    0.00000
+ Alpha virt. eigenvalues --   -4.11900    0.00000
+";
+        let (_, msum, morbs) = parse_gaussian_log_stream(std::io::Cursor::new(multi_and_zero.as_bytes()));
+        assert_eq!(morbs.len(), 3, "must discard Step 1 occ-only and trailing all-zero block");
+        assert!((morbs[0].energy_hartree - (-0.58)).abs() < 1e-5);
+        assert!(msum.homo_lumo_gap_ev.unwrap() > 19.0);
+    }
+
+    #[test]
+    fn test_open_shell_cross_spin_gap_avoids_negative_global_gap() {
+        // Alpha HOMO (-0.2759 eV) > Beta LUMO (-5.9762 eV) like ethanol_triplet.fch
+        let orbs = vec![
+            OrbitalInfo { index: 1, energy_hartree: -0.01014, energy_ev: -0.2759, occupancy: 1.0, spin_type: "Alpha".into(), label: None },
+            OrbitalInfo { index: 2, energy_hartree: 0.08719, energy_ev: 2.3725, occupancy: 0.0, spin_type: "Alpha".into(), label: None },
+            OrbitalInfo { index: 3, energy_hartree: -0.37301, energy_ev: -10.1501, occupancy: 1.0, spin_type: "Beta".into(), label: None },
+            OrbitalInfo { index: 4, energy_hartree: -0.21962, energy_ev: -5.9762, occupancy: 0.0, spin_type: "Beta".into(), label: None },
+        ];
+        let mut s = WavefunctionSummary::default();
+        enrich_homo_lumo(&mut s, &orbs);
+        assert!((s.alpha_gap_ev.unwrap() - 2.6484).abs() < 1e-3);
+        assert!((s.beta_gap_ev.unwrap() - 4.1739).abs() < 1e-3);
+        assert!(s.homo_lumo_gap_ev.is_none(), "cross-spin negative gap must be None");
+    }

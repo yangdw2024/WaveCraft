@@ -24,8 +24,8 @@ export const OrbitalLadderChart: React.FC<{
   selectedOrbital?: number;
   onSelectOrbital?: (idx: number) => void;
 }> = ({ orbitals, selectedOrbital, onSelectOrbital }) => {
-  if (orbitals.length === 0) return null;
   const [isMaximized, setIsMaximized] = useState(false);
+  const [customSpan, setCustomSpan] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const { style, updateStyle, applyToAll } = useChartStyle();
 
@@ -38,12 +38,11 @@ export const OrbitalLadderChart: React.FC<{
   }, [isMaximized]);
 
   const homoIdx = orbitals.reduce((acc, o) => (o.occupancy > 0.01 ? Math.max(acc, o.index) : acc), 0);
-  const [customSpan, setCustomSpan] = useState<number | null>(null);
   const windowCount = customSpan ?? (isMaximized ? 12 : 7);
   const windowOrbs = orbitals
     .filter((o) => Math.abs(o.index - homoIdx) <= windowCount && o.energy_ev > -45 && o.energy_ev < 45)
     .sort((a, b) => b.energy_ev - a.energy_ev || b.index - a.index);
-  if (windowOrbs.length === 0) return null;
+  if (orbitals.length === 0 || windowOrbs.length === 0) return null;
 
   const w = isMaximized ? 900 : 540;
   const padT = 36;

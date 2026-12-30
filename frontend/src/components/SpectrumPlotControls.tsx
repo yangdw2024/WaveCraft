@@ -16,6 +16,8 @@ interface SpectrumPlotControlsProps {
   rightInvalid?: boolean;
   /** When true, renders expanded without outer card/header (e.g. inside FloatingPlotCard). */
   embedded?: boolean;
+  /** When true, disables single-molecule-only controls (sticks, fill, annotations, right axis, global curve color). */
+  compareMode?: boolean;
 }
 
 const inputCls =
@@ -109,6 +111,7 @@ export const SpectrumPlotControls: React.FC<SpectrumPlotControlsProps> = ({
   yInvalid,
   rightInvalid,
   embedded = false,
+  compareMode = false,
 }) => {
   const [open, setOpen] = useState(true);
   const effectiveOpen = embedded ? true : open;
@@ -323,7 +326,7 @@ export const SpectrumPlotControls: React.FC<SpectrumPlotControlsProps> = ({
             {/* Right Axis (UV-Vis oscillator strength f) */}
             <div
               className={`rounded-lg border border-slate-800 bg-slate-950/50 p-2 space-y-2 ${
-                isUvVis ? '' : 'opacity-50'
+                isUvVis && !compareMode ? '' : 'opacity-45 pointer-events-none'
               }`}
             >
               <div className="text-[11px] font-semibold text-rose-300">
@@ -414,26 +417,30 @@ export const SpectrumPlotControls: React.FC<SpectrumPlotControlsProps> = ({
             <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-2 space-y-2">
               <div className="text-[11px] font-semibold text-emerald-300">图层显示开关</div>
               <div className="flex flex-wrap gap-1.5">
-                <Toggle
-                  checked={settings.showCurve}
-                  onChange={(v) => onChange({ showCurve: v })}
-                  label="展宽包络曲线"
-                />
-                <Toggle
-                  checked={settings.showFill}
-                  onChange={(v) => onChange({ showFill: v })}
-                  label="曲线下面积填充"
-                />
-                <Toggle
-                  checked={settings.showSticks}
-                  onChange={(v) => onChange({ showSticks: v })}
-                  label="棒状跃迁 / 振动峰"
-                />
-                <Toggle
-                  checked={settings.showAnnotations}
-                  onChange={(v) => onChange({ showAnnotations: v })}
-                  label="峰位数值标注"
-                />
+                {!compareMode && (
+                  <>
+                    <Toggle
+                      checked={settings.showCurve}
+                      onChange={(v) => onChange({ showCurve: v })}
+                      label="展宽包络曲线"
+                    />
+                    <Toggle
+                      checked={settings.showFill}
+                      onChange={(v) => onChange({ showFill: v })}
+                      label="曲线下面积填充"
+                    />
+                    <Toggle
+                      checked={settings.showSticks}
+                      onChange={(v) => onChange({ showSticks: v })}
+                      label="棒状跃迁 / 振动峰"
+                    />
+                    <Toggle
+                      checked={settings.showAnnotations}
+                      onChange={(v) => onChange({ showAnnotations: v })}
+                      label="峰位数值标注"
+                    />
+                  </>
+                )}
                 <Toggle
                   checked={settings.showLegend}
                   onChange={(v) => onChange({ showLegend: v })}
@@ -454,13 +461,15 @@ export const SpectrumPlotControls: React.FC<SpectrumPlotControlsProps> = ({
           <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
             {/* Curve Style */}
             <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-2 space-y-2">
-              <div className="text-[11px] font-semibold text-sky-300">包络曲线与填充样式</div>
-              <ColorField
-                label="曲线颜色"
-                value={settings.curveColor}
-                paletteColor="#0284c7"
-                onChange={(v) => onChange({ curveColor: v })}
-              />
+              <div className="text-[11px] font-semibold text-sky-300">{compareMode ? '叠加曲线线宽与透明度' : '包络曲线与填充样式'}</div>
+              {!compareMode && (
+                <ColorField
+                  label="曲线颜色"
+                  value={settings.curveColor}
+                  paletteColor="#0284c7"
+                  onChange={(v) => onChange({ curveColor: v })}
+                />
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-[10px] text-slate-400 block mb-0.5">
@@ -491,6 +500,7 @@ export const SpectrumPlotControls: React.FC<SpectrumPlotControlsProps> = ({
                   />
                 </div>
               </div>
+              {!compareMode && (
               <div>
                 <label className="text-[10px] text-slate-400 block mb-0.5">
                   面积填充不透明度 {Math.round(settings.fillOpacity * 100)}%
@@ -505,9 +515,12 @@ export const SpectrumPlotControls: React.FC<SpectrumPlotControlsProps> = ({
                   className="w-full accent-sky-500 cursor-pointer"
                 />
               </div>
+              )}
             </div>
 
             {/* Stick Style */}
+            {!compareMode && (
+            <>
             <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-2 space-y-2">
               <div className="text-[11px] font-semibold text-rose-300">棒状峰样式</div>
               <ColorField
@@ -617,6 +630,8 @@ export const SpectrumPlotControls: React.FC<SpectrumPlotControlsProps> = ({
                 label={isIrLike ? '标注附带 cm⁻¹ 单位' : '标注附带 nm 单位'}
               />
             </div>
+            </>
+            )}
           </div>
         </div>
       )}

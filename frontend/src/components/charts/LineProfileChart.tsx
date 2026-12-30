@@ -23,7 +23,6 @@ export const LineProfileChart: React.FC<{
   points: LinePoint[];
   title: string;
 }> = ({ points, title }) => {
-  if (points.length === 0) return null;
   const [isMaximized, setIsMaximized] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const { style, updateStyle, applyToAll } = useChartStyle();
@@ -35,6 +34,8 @@ export const LineProfileChart: React.FC<{
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isMaximized]);
+
+  if (points.length === 0) return null;
 
   const w = isMaximized ? 1100 : 720;
   const h = isMaximized ? 560 : 250;

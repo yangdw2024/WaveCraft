@@ -57,17 +57,38 @@ fn detect_molnova_binary(work_dir_root: &str) -> Option<(PathBuf, String)> {
 }
 
 fn probe_molnova_version(bin_path: &Path) -> Option<String> {
-    let out = Command::new(bin_path)
+    let mut child = Command::new(bin_path)
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .ok()?;
-    if !out.status.success() {
+    let stdout = child.stdout.take()?;
+    let reader_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut BufReader::new(stdout), &mut buf);
+        buf
+    });
+    let deadline = Instant::now() + std::time::Duration::from_secs(5);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    if !status.success() {
         return None;
     }
-    let text = String::from_utf8_lossy(&out.stdout);
+    let out_bytes = reader_handle.join().ok()?;
+    let text = String::from_utf8_lossy(&out_bytes);
     let first = text.lines().next()?.trim();
     let ver = first
         .strip_prefix("molnova")
@@ -443,36 +464,95 @@ fn invoke_molnova_mcp_render(
         .stdout
         .take()
         .ok_or_else(|| "无法打开 molnova mcp stdout 管道".to_string())?;
-    let mut init_resp: Option<Value> = None;
-    let mut call_resp: Option<Value> = None;
-    for line_res in BufReader::new(stdout).lines() {
-        let line = line_res.map_err(|e| format!("读取 molnova mcp stdout 失败: {e}"))?;
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
-            match val.get("id").and_then(Value::as_i64) {
-                Some(1) => init_resp = Some(val),
-                Some(2) => call_resp = Some(val),
-                _ => {}
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "无法打开 molnova mcp stderr 管道".to_string())?;
+
+    // Drain stderr concurrently on a background thread so a chatty MolNova MCP process
+    // can never deadlock the parent on a full OS stderr pipe buffer.
+    let stderr_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut BufReader::new(stderr), &mut buf);
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(Option<Value>, Option<Value>), String>>();
+    let stdout_handle = std::thread::spawn(move || {
+        let mut init_resp: Option<Value> = None;
+        let mut call_resp: Option<Value> = None;
+        for line_res in BufReader::new(stdout).lines() {
+            let line = match line_res {
+                Ok(l) => l,
+                Err(e) => {
+                    let _ = tx.send(Err(format!("读取 molnova mcp stdout 失败: {e}")));
+                    return;
+                }
+            };
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                match val.get("id").and_then(Value::as_i64) {
+                    Some(1) => init_resp = Some(val),
+                    Some(2) => {
+                        call_resp = Some(val);
+                        break;
+                    }
+                    _ => {}
+                }
             }
         }
-    }
+        let _ = tx.send(Ok((init_resp, call_resp)));
+    });
 
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("等待 molnova mcp 退出失败: {e}"))?;
+    let timeout_secs: u64 = env::var("MOLNOVA_MCP_TIMEOUT_SECS")
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .filter(|&v| v > 0)
+        .unwrap_or(180)
+        .clamp(5, 900);
+    let recv_res = rx.recv_timeout(std::time::Duration::from_secs(timeout_secs));
+    let (init_resp, call_resp) = match recv_res {
+        Ok(Ok(pair)) => pair,
+        Ok(Err(e)) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e);
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "molnova mcp 渲染超时（超过 {timeout_secs}s），已强制终止子进程"
+            ));
+        }
+    };
+
+    let wait_deadline = Instant::now() + std::time::Duration::from_secs(5);
+    let exit_status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) if Instant::now() < wait_deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            _ => {
+                let _ = child.kill();
+                break child.wait().ok();
+            }
+        }
+    };
+    let _ = stdout_handle.join();
+    let stderr_snippet = stderr_handle.join().unwrap_or_default();
 
     if let Some(resp) = call_resp {
         return parse_mcp_tool_response(init_resp.as_ref(), &resp);
     }
 
-    let stderr_snippet = String::from_utf8_lossy(&output.stderr);
     let trimmed_err = stderr_snippet.trim();
     Err(format!(
         "molnova mcp 未返回 render_scene_v1 响应 (exit={:?}){}",
-        output.status.code(),
+        exit_status.and_then(|s| s.code()),
         if trimmed_err.is_empty() {
             String::new()
         } else {

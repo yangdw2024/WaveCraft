@@ -807,4 +807,101 @@ mod tests {
         assert!(build_supercell(&[atom], &valid_cell, 0, 1, 1).is_err());
         assert!(parse_cif_symop("x, y").is_err());
     }
+
+    #[test]
+    fn test_pbc_diamond_si_reference_density_and_supercell() {
+        // External solid-state benchmark: Diamond Silicon (Fd-3m, a = 5.43095 A, Z = 8)
+        // Reference mass density rho = 8 * 28.0855 / (N_A * a^3) = 2.3291 g/cm^3
+        let a = 5.43095;
+        let vectors = unit_cell_vectors(a, a, a, 90.0, 90.0, 90.0);
+        let cell = UnitCell {
+            a,
+            b: a,
+            c: a,
+            alpha: 90.0,
+            beta: 90.0,
+            gamma: 90.0,
+            vectors,
+            space_group: Some("Fd-3m".to_string()),
+            source: "reference_diamond_si".to_string(),
+        };
+        let sym_exprs = [
+            "x, y, z",
+            "x, y+1/2, z+1/2",
+            "x+1/2, y, z+1/2",
+            "x+1/2, y+1/2, z",
+            "-x+1/4, -y+1/4, -z+1/4",
+            "-x+1/4, -y+3/4, -z+3/4",
+            "-x+3/4, -y+1/4, -z+3/4",
+            "-x+3/4, -y+3/4, -z+1/4",
+        ];
+        let ops: Vec<_> = sym_exprs.iter().map(|s| parse_cif_symop(s).unwrap()).collect();
+        let atoms = expand_cif_symmetry(&[("Si".to_string(), [0.0, 0.0, 0.0])], &cell, &ops, 1e-3);
+        assert_eq!(atoms.len(), 8, "Diamond Si conventional cell must contain 8 atoms");
+
+        let vol_a3 = cell.a * cell.b * cell.c;
+        let density_g_cm3 = (atoms.len() as f64 * 28.0855) / (6.022_140_76e23 * vol_a3 * 1e-24);
+        assert!(
+            (density_g_cm3 - 2.3291).abs() < 0.005,
+            "Diamond Si density mismatch: {density_g_cm3:.4} g/cm^3"
+        );
+
+        let sc = build_supercell(&atoms, &cell, 2, 2, 2).unwrap();
+        assert_eq!(sc.atoms.len(), 64);
+        assert!((sc.unit_cell.a - 2.0 * a).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_pbc_hexagonal_cell_and_cp2k_2026_pdos_total_col() {
+        // Non-orthogonal hexagonal graphite/graphene cell (a=b=2.46 A, c=6.71 A, gamma=120 deg)
+        let a = 2.46;
+        let c = 6.71;
+        let vectors = unit_cell_vectors(a, a, c, 90.0, 90.0, 120.0);
+        let det = vectors[0][0] * (vectors[1][1] * vectors[2][2] - vectors[1][2] * vectors[2][1])
+            - vectors[0][1] * (vectors[1][0] * vectors[2][2] - vectors[1][2] * vectors[2][0])
+            + vectors[0][2] * (vectors[1][0] * vectors[2][1] - vectors[1][1] * vectors[2][0]);
+        let expected_vol = a * a * (120.0_f64.to_radians().sin()) * c;
+        assert!(
+            (det.abs() - expected_vol).abs() < 1e-6,
+            "Hexagonal cell volume mismatch: det={det}, expected={expected_vol}"
+        );
+
+        // Real CP2K 2026.2 .pdos header with explicit Total column (must NOT double-sum Total+s+p+d)
+        let pdos = "\
+# Projected DOS for atomic kind C at iteration step i = 0, E(Fermi) = 0.050000 a.u.
+#     MO Energy[a.u.] Occupation Total s p d
+       1      -0.100000    2.000000    1.0000    0.2500    0.7000    0.0500
+       2       0.150000    0.000000    0.8500    0.1000    0.6500    0.1000
+";
+        let cpdos = parse_cp2k_pdos(pdos).expect("CP2K 2026.2 .pdos must parse");
+        assert!((cpdos.dos_up[0] - 1.0).abs() < 1e-6, "Total must be read directly, not summed");
+        assert!((cpdos.dos_up[1] - 0.85).abs() < 1e-6);
+        assert_eq!(cpdos.orbital_labels, vec!["s", "p", "d"]);
+    }
+
+    #[test]
+    fn test_pbc_vasp_ispin2_eigenval_reference_gaps() {
+        // Real 5-column VASP ISPIN=2 EIGENVAL row format: idx E_up E_down occ_up occ_down
+        let eigenval = "\
+  2  2  1  2
+ 0.0 0.0 0.0 0.0
+ 1.0
+ CAR
+ Half-metallic benchmark
+  4  2  2
+ 
+  0.0000000E+00  0.0000000E+00  0.0000000E+00  0.5000000E+00
+    1     -2.000000     -1.200000   1.000000   1.000000
+    2      1.500000      0.400000   0.000000   0.000000
+ 
+  0.5000000E+00  0.0000000E+00  0.0000000E+00  0.5000000E+00
+    1     -1.500000     -0.900000   1.000000   1.000000
+    2      1.100000      0.600000   0.000000   0.000000
+";
+        let band = parse_vasp_eigenval(eigenval, Some(0.0)).expect("ISPIN=2 EIGENVAL must parse");
+        assert!(band.spin_polarized);
+        assert_eq!(band.bands_down.len(), 2, "beta bands_down must be preserved");
+        // VBM = max(-1.5 up, -0.9 down) = -0.9 eV; CBM = min(1.1 up, 0.4 down) = 0.4 eV -> gap = 1.3 eV
+        assert!((band.band_gap_ev.unwrap() - 1.3).abs() < 1e-6);
+    }
 }

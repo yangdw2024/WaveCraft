@@ -20,7 +20,6 @@ import { chartContainerCss, SvgAxisFrame, SvgThemeScope } from './chartPrimitive
 import type { DosCurve } from '../../types/quantum';
 
 export const DosChart: React.FC<{ curve: DosCurve }> = ({ curve }) => {
-  if (!curve.points.length) return null;
   const [isMaximized, setIsMaximized] = useState(false);
   const [energyWindow, setEnergyWindow] = useState<'frontier' | 'valence' | 'full'>('frontier');
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -66,6 +65,7 @@ export const DosChart: React.FC<{ curve: DosCurve }> = ({ curve }) => {
   const plotW = w - padL - padR;
   const plotH = h - padT - padB;
 
+  if (!visiblePoints.length) return null;
   const minE = visiblePoints[0].energy_ev;
   const maxE = visiblePoints[visiblePoints.length - 1].energy_ev;
   const maxD = Math.max(0.1, ...visiblePoints.map((p) => p.tdos)) * 1.12;
@@ -95,7 +95,7 @@ export const DosChart: React.FC<{ curve: DosCurve }> = ({ curve }) => {
     <div
       className={`glass-panel rounded-2xl p-4 transition-all duration-300 ${
         isMaximized
-          ? 'fixed inset-0 z-[9999] bg-[#06090f] p-6 flex flex-col justify-between overflow-auto'
+          ? 'fixed inset-0 z-[90] bg-[#06090f] p-6 flex flex-col justify-between overflow-auto'
           : 'space-y-2.5'
       }`}
     >

@@ -358,7 +358,14 @@ pub fn enrich_homo_lumo(summary: &mut WavefunctionSummary, orbitals: &[OrbitalIn
             summary.lumo_energy_ev = Some(round4(l.energy_ev));
         }
         if let (Some(he), Some(le)) = (summary.homo_energy_ev, summary.lumo_energy_ev) {
-            summary.homo_lumo_gap_ev = Some(round4(le - he));
+            // For open-shell systems with cross-spin frontier inversion (e.g. alpha SOMO
+            // lying above beta LUMO in a triplet), avoid presenting a misleading negative
+            // global gap; alpha_gap_ev and beta_gap_ev remain populated per spin channel.
+            summary.homo_lumo_gap_ev = if le >= he {
+                Some(round4(le - he))
+            } else {
+                None
+            };
         }
         return;
     }

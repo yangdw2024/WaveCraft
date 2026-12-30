@@ -25,7 +25,6 @@ export const ChargeBarChart: React.FC<{ charges: ChargeEntry[]; method: string }
   charges,
   method,
 }) => {
-  if (charges.length === 0) return null;
   const [isMaximized, setIsMaximized] = useState(false);
   const [filterMode, setFilterMode] = useState<ChargeFilterMode>(
     charges.length > 36 ? 'top-extrema' : 'all'
@@ -88,6 +87,7 @@ export const ChargeBarChart: React.FC<{ charges: ChargeEntry[]; method: string }
   }, [charges, filterMode]);
 
   const maxAbs = Math.max(0.15, ...displayedItems.map((c) => Math.abs(c.charge))) * 1.12;
+  if (charges.length === 0 || displayedItems.length === 0) return null;
   const w = isMaximized ? 1160 : 720;
   const h = isMaximized ? 560 : 330;
   const padL = 58;
@@ -107,7 +107,7 @@ export const ChargeBarChart: React.FC<{ charges: ChargeEntry[]; method: string }
     <div
       className={`glass-panel rounded-2xl p-4 transition-all duration-300 ${
         isMaximized
-          ? 'fixed inset-0 z-[9999] bg-[#06090f] p-6 flex flex-col justify-between overflow-auto'
+          ? 'fixed inset-0 z-[90] bg-[#06090f] p-6 flex flex-col justify-between overflow-auto'
           : 'space-y-2.5'
       }`}
     >

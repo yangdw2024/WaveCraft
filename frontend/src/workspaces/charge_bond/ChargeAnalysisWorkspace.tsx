@@ -99,17 +99,30 @@ export const ChargeAnalysisWorkspace: React.FC<{
     const parts = fragExpr.split(/[;|\n]+/).map((s) => s.trim()).filter(Boolean);
     const used = new Set<number>();
     const out: { label: string; expr: string; count: number; sum: number }[] = [];
+    const overlaps = new Set<number>();
     parts.forEach((p, i) => {
       if (p.toLowerCase() === 'c') return;
       const ids = expand(p);
-      ids.forEach((id) => used.add(id));
+      ids.forEach((id) => {
+        if (used.has(id)) overlaps.add(id);
+        used.add(id);
+      });
       const sum = ids.reduce((acc, id) => acc + (qMap.get(id) ?? 0), 0);
-      if (ids.length) out.push({ label: `片段 ${i + 1}`, expr: p, count: ids.length, sum });
+      if (ids.length) {
+        const dupMark = ids.some((id) => overlaps.has(id)) ? '（含重叠）' : '';
+        out.push({ label: `片段 ${i + 1}${dupMark}`, expr: p, count: ids.length, sum });
+      }
     });
     const compIds = Array.from({ length: total }, (_, i) => i + 1).filter((id) => !used.has(id));
-    if (used.size > 0 && compIds.length > 0 && (parts.length === 1 || parts.some((p) => p.toLowerCase() === 'c'))) {
+    if (used.size > 0 && compIds.length > 0) {
       const sum = compIds.reduce((acc, id) => acc + (qMap.get(id) ?? 0), 0);
-      out.push({ label: '互补集 c', expr: `${compIds.length} 原子`, count: compIds.length, sum });
+      const explicitComp = parts.length === 1 || parts.some((p) => p.toLowerCase() === 'c');
+      out.push({
+        label: explicitComp ? '互补集 c' : '未分配原子（不守恒提示）',
+        expr: `${compIds.length} 原子`,
+        count: compIds.length,
+        sum,
+      });
     }
     return out;
   }, [charges, fragExpr, inspection]);

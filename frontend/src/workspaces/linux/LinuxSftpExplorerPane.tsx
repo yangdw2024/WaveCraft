@@ -97,7 +97,7 @@ export const LinuxSftpExplorerPane: React.FC<{ ctrl: LinuxServerController }> = 
           <div
             className={`${
               sftpMaximized
-                ? 'fixed inset-4 z-[9999] rounded-2xl bg-[#070b12] border border-cyan-500/50 shadow-2xl p-6 flex flex-col gap-3'
+                ? 'fixed inset-4 z-[90] rounded-2xl bg-[#070b12] border border-cyan-500/50 shadow-2xl p-6 flex flex-col gap-3'
                 : 'glass-panel rounded-2xl p-4 gap-3 flex flex-col h-full min-h-[460px]'
             }`}
           >

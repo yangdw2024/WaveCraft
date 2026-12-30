@@ -287,8 +287,8 @@ export const SpectrumChart: React.FC<{ curve: SpectrumCurve }> = ({ curve }) => 
             </clipPath>
           </defs>
 
-          {/* Optional Grid: honors BOTH global ChartStyleToolbar showGrid and spectrum showGrid */}
-          {style.showGrid && settings.showGrid && (
+          {/* Optional Grid: single source of truth driven by SpectrumPlotControls showGrid */}
+          {settings.showGrid && (
             <g>
               {xTicks.map((xv, i) => (
                 <line

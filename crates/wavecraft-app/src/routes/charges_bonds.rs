@@ -23,14 +23,34 @@ fn require_charge_input_file(
     method: &str,
 ) -> Result<(), (StatusCode, Json<ApiError>)> {
     if CommandGenerator::charge_requires_wavefunction(method) {
-        return require_wavefunction_file(file_path, &format!("原子电荷分析 ({method})"));
+        require_wavefunction_file(file_path, &format!("原子电荷分析 ({method})"))?;
     }
     let clean = strip_matching_outer_quotes(file_path);
     let clean = clean.strip_prefix(r"\\?\").unwrap_or(clean);
-    if !Path::new(clean).is_file() {
-        return Err(err_resp(
+    let p = Path::new(clean);
+    let meta = fs::metadata(p).map_err(|_| {
+        err_resp(
             StatusCode::BAD_REQUEST,
             format!("输入文件不存在或不可读: {clean}"),
+        )
+    })?;
+    if !meta.is_file() {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            format!("输入路径不是普通文件: {clean}"),
+        ));
+    }
+    if meta.len() == 0 {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            format!("输入文件为空 (0 字节)，无法执行原子电荷分析 ({method})"),
+        ));
+    }
+    let (atoms, _summary, _orbs) = wavecraft_core::parser::quick_inspect_file(p);
+    if atoms.is_empty() {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            format!("未能从输入文件解析出有效原子结构，文件可能已截断或损坏: {clean}"),
         ));
     }
     Ok(())

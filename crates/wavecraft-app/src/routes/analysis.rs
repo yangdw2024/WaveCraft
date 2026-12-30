@@ -30,6 +30,37 @@ pub(crate) async fn realspace_handler(
     require_wavefunction_file(&req.file_path, &format!("实空间函数计算 ({})", req.func_id))?;
     let grid = req.grid_quality.unwrap_or_else(|| "Coarse".to_string());
     let iso = req.isovalue.unwrap_or(0.05);
+    if !iso.is_finite() || iso.abs() > 1e6 {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "isovalue 参数无效：必须为有限数值且绝对值不超过 1e6",
+        ));
+    }
+    let strictly_positive_fn = matches!(
+        req.func_id.to_ascii_lowercase().as_str(),
+        "density"
+            | "gradient_norm"
+            | "elf"
+            | "lol"
+            | "rdg"
+            | "ked_k"
+            | "ked_g"
+            | "alie"
+            | "iri"
+            | "info_entropy"
+            | "1"
+            | "2"
+            | "4"
+            | "9"
+            | "10"
+            | "12"
+    );
+    if strictly_positive_fn && iso <= 0.0 {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            format!("实空间函数 {} 要求 isovalue > 0（当前收到 {iso}）", req.func_id),
+        ));
+    }
     let plane = req.plane.unwrap_or_else(|| "xy".to_string());
     let cmds = CommandGenerator::realspace_cube_commands(&req.func_id, &grid)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;

@@ -74,9 +74,11 @@ function createHttpsViaProxy(targetUrl, proxyUrl, headers) {
       ).toString("base64");
       proxyHeaders["Proxy-Authorization"] = `Basic ${auth}`;
     }
-    const connectReq = http.request({
+    const proxyMod = proxyUrl.protocol === "https:" ? https : http;
+    const defaultProxyPort = proxyUrl.protocol === "https:" ? 443 : 8080;
+    const connectReq = proxyMod.request({
       host: proxyUrl.hostname,
-      port: Number(proxyUrl.port) || 8080,
+      port: Number(proxyUrl.port) || defaultProxyPort,
       method: "CONNECT",
       path: `${targetUrl.hostname}:${port}`,
       headers: proxyHeaders,
@@ -110,7 +112,7 @@ function createHttpsViaProxy(targetUrl, proxyUrl, headers) {
   });
 }
 
-function httpsGetBuffer(url, redirectsLeft = 5) {
+function httpsGetBuffer(url, redirectsLeft = 5, bypassProxy = false) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
     if (parsed.protocol !== "https:") {
@@ -123,7 +125,7 @@ function httpsGetBuffer(url, redirectsLeft = 5) {
         if (redirectsLeft <= 0) return reject(new Error("Too many redirects"));
         const next = new URL(res.headers.location, url).toString();
         if (!next.startsWith("https://")) return reject(new Error("Refusing non-HTTPS redirect"));
-        return resolve(httpsGetBuffer(next, redirectsLeft - 1));
+        return resolve(httpsGetBuffer(next, redirectsLeft - 1, bypassProxy));
       }
       if (res.statusCode !== 200) {
         res.resume();
@@ -134,7 +136,7 @@ function httpsGetBuffer(url, redirectsLeft = 5) {
       res.on("end", () => resolve(Buffer.concat(chunks)));
     };
 
-    const proxyUrl = getProxyForHost(parsed.hostname);
+    const proxyUrl = bypassProxy ? null : getProxyForHost(parsed.hostname);
     if (proxyUrl && (proxyUrl.protocol === "http:" || proxyUrl.protocol === "https:")) {
       createHttpsViaProxy(parsed, proxyUrl, headers).then(handleResponse).catch(reject);
       return;
@@ -178,12 +180,13 @@ async function fetchBufferResilient(url, retries = 3) {
   const strategies = [];
   for (let i = 0; i < retries; i++) strategies.push({ mode: "node", bypass: false });
   strategies.push({ mode: "curl", bypass: false });
+  strategies.push({ mode: "node", bypass: true });
   strategies.push({ mode: "curl", bypass: true });
   let lastErr;
   for (let i = 0; i < strategies.length; i++) {
     const s = strategies[i];
     try {
-      if (s.mode === "node") return await httpsGetBuffer(url);
+      if (s.mode === "node") return await httpsGetBuffer(url, 5, s.bypass);
       return downloadWithCurl(url, s.bypass);
     } catch (err) {
       lastErr = err;
@@ -364,6 +367,10 @@ function runPythonFallback() {
 }
 
 async function main() {
+  if (process.argv.length === 3 && (process.argv[2] === "--version" || process.argv[2] === "-V")) {
+    console.log(`wavecraft-npm ${pkg.version}`);
+    process.exit(0);
+  }
   // 1. Check local Rust release binary if invoked inside WaveCraft repository workspace
   const binName = process.platform === "win32" ? "wavecraft-app.exe" : "wavecraft-app";
   const localExe = path.resolve(__dirname, "..", "..", "target", "release", binName);
@@ -381,9 +388,12 @@ async function main() {
         process.exit(r.status ?? 0);
       }
     } catch (err) {
-      console.warn(
-        `[WaveCraft] Native binary unavailable (${err instanceof Error ? err.message : String(err)}); falling back to Python launcher...`
-      );
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/must use https|SHA-256 mismatch|Refusing non-HTTPS|does not contain checksum/i.test(msg)) {
+        console.error(`[WaveCraft] Security validation failed: ${msg}`);
+        process.exit(1);
+      }
+      console.warn(`[WaveCraft] Native binary unavailable (${msg}); falling back to Python launcher...`);
     }
   }
 

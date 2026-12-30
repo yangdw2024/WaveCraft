@@ -21,8 +21,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [query, setQuery] = useState('');
 
   useEffect(() => {
-    if (open) setQuery('');
-  }, [open]);
+    if (!open) return;
+    setQuery('');
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, onClose]);
 
   const flatFunctions = useMemo(() => {
     const items: { cat: MenuCategory; fn: MenuFunctionTemplate }[] = [];
@@ -122,7 +131,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           {matchedFunctions.length > 0 && (
             <div>
               <div className="px-2 pb-1.5 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                Multiwfn 3.8 命令菜单 ({matchedFunctions.length}/{flatFunctions.length})
+                Multiwfn 命令菜单 ({matchedFunctions.length}/{flatFunctions.length})
               </div>
               <div className="space-y-1">
                 {matchedFunctions.map(({ cat, fn }) => (

@@ -602,13 +602,13 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
     <div
       className={`transition-all duration-300 flex flex-col ${
         isMaximized
-          ? 'fixed inset-0 z-[9999] p-6 bg-[#070b12]'
+          ? 'fixed inset-0 z-[90] p-6 bg-[#070b12]'
           : 'space-y-3'
       }`}
     >
       {/* Action Toast Alert */}
       {actionToast && (
-        <div className="fixed top-16 right-6 z-[99999] px-4 py-2 rounded-xl bg-cyan-500/20 border border-cyan-400/60 shadow-xl text-cyan-200 text-xs font-semibold flex items-center gap-2 animate-in fade-in slide-in-from-top-4 duration-200">
+        <div className="fixed top-16 right-6 z-[130] px-4 py-2 rounded-xl bg-cyan-500/20 border border-cyan-400/60 shadow-xl text-cyan-200 text-xs font-semibold flex items-center gap-2 animate-in fade-in slide-in-from-top-4 duration-200">
           <Zap className="w-4 h-4 text-cyan-400" />
           <span>{actionToast}</span>
         </div>

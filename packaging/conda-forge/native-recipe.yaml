@@ -2,7 +2,7 @@ schema_version: 1
 
 context:
   name: wavecraft
-  version: "4.1.8"
+  version: "4.1.9"
 
 package:
   name: ${{ name|lower }}
@@ -10,7 +10,7 @@ package:
 
 source:
   url: https://github.com/yangdw2024/WaveCraft/archive/refs/tags/v${{ version }}.tar.gz
-  sha256: 1ea438e28c96ea4ef984babdb114e0c2962d80c228b8ed567ba0e35ad8589645
+  sha256: d692887b7ddcdd766792004bd87933573b3c0cc033f93022ddd6052fd8f6fc51
 
 build:
   number: 0

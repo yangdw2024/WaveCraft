@@ -205,18 +205,19 @@ export function sanitizeSettings(s: SpectrumPlotSettings): SpectrumPlotSettings 
   };
 }
 
-export function useSpectrumPlotSettings(specUpper: string) {
+export function useSpectrumPlotSettings(specUpper: string, scopePrefix = '') {
   const typeKey = normalizeKey(specUpper);
+  const storageId = scopePrefix ? `${scopePrefix}_${typeKey}` : typeKey;
   const [settings, setSettings] = useState<SpectrumPlotSettings>(() =>
-    loadSpectrumPlotSettings(specUpper)
+    loadSpectrumPlotSettings(storageId)
   );
-  const keyRef = useRef(typeKey);
-  keyRef.current = typeKey;
+  const keyRef = useRef(storageId);
+  keyRef.current = storageId;
 
   useEffect(() => {
-    setSettings(loadSpectrumPlotSettings(specUpper));
+    setSettings(loadSpectrumPlotSettings(storageId));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typeKey]);
+  }, [storageId]);
 
   const update = (patch: Partial<SpectrumPlotSettings>) => {
     setSettings((prev) => {

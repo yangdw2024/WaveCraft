@@ -24,7 +24,6 @@ export const BondOrderBarChart: React.FC<{ bonds: BondOrderEntry[]; method: stri
   method,
 }) => {
   const top = bonds.slice(0, 16);
-  if (top.length === 0) return null;
   const [isMaximized, setIsMaximized] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const { style, updateStyle, applyToAll } = useChartStyle();
@@ -36,6 +35,8 @@ export const BondOrderBarChart: React.FC<{ bonds: BondOrderEntry[]; method: stri
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isMaximized]);
+
+  if (top.length === 0) return null;
 
   const maxBo = Math.max(1.2, ...top.map((b) => Math.abs(b.bond_order)));
   const w = isMaximized ? 1100 : 680;

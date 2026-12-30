@@ -151,7 +151,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 WaveCraft
               </span>
               <span className="hidden lg:inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-400/25">
-                v4.0 Rust
+                v4.1.9 Rust
               </span>
             </div>
             <p className="text-[11px] text-slate-400 leading-none mt-0.5">

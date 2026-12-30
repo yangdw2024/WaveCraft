@@ -60,16 +60,20 @@ export const MultiMolSpectrumCompare: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
-  // Unified single-source spectrum plotting settings (shared with single-molecule SpectrumChart)
+  // Isolated storage scope so multi-molecule compare settings never pollute single-molecule charts
   const specTypeKey = specType.toUpperCase();
   const isIrLike = specTypeKey === 'IR' || specTypeKey === 'VCD';
   const isUvVis = specTypeKey === 'UV-VIS';
-  const { settings, update, reset } = useSpectrumPlotSettings(specTypeKey);
+  const { settings, update, reset } = useSpectrumPlotSettings(specTypeKey, 'compare');
   const [fontSize, setFontSize] = useState(13);
   const [exportBg, setExportBg] = useState<'#ffffff' | 'transparent'>('#ffffff');
 
   const addFile = async (filePath: string, fileName: string) => {
     setError(null);
+    if (series.length > 0 && series[0].curve.spectrum_type.toUpperCase() !== specType.toUpperCase()) {
+      setError(`当前已叠加 ${series[0].curve.spectrum_type} 光谱，不能混叠单位不同的 ${specType} 光谱；请先清空或切回 ${series[0].curve.spectrum_type}。`);
+      return;
+    }
     if (series.some((s) => s.filePath === filePath && s.curve.spectrum_type === specType)) {
       setError(`已添加过 ${fileName} 的 ${specType} 光谱（已自动去重）。`);
       return;
@@ -123,7 +127,7 @@ export const MultiMolSpectrumCompare: React.FC<{
   const svgH = 420;
   const padL = 78;
   const padR = 28;
-  const showLegend = settings.showLegend || visibleSeries.length > 1;
+  const showLegend = visibleSeries.length > 0 && settings.showLegend;
   const legendRows = showLegend && visibleSeries.length > 0 ? Math.ceil(visibleSeries.length / 3) : 0;
   const padT = legendRows > 0 ? 26 + legendRows * 18 : 24;
   const padB = 56;
@@ -335,15 +339,16 @@ export const MultiMolSpectrumCompare: React.FC<{
       {createPortal(
         <FloatingPlotCard
           open={settingsOpen}
-          title={`光谱绘图参数 · ${specTypeKey}（与单分子共享）`}
-          subtitle="与单分子光谱共用一套配置 · 拖动标题栏移动"
-          storageKey={`spectrum_plot_${specTypeKey}`}
+          title={`多分子光谱绘图参数 · ${specTypeKey}`}
+          subtitle="独立记忆配置（不污染单分子模式）· 拖动标题栏移动"
+          storageKey={`multi_spectrum_plot_${specTypeKey}`}
           onClose={() => setSettingsOpen(false)}
           onReset={reset}
         >
           <div className="space-y-3">
             <SpectrumPlotControls
               embedded={true}
+              compareMode={true}
               settings={settings}
               onChange={update}
               onReset={reset}

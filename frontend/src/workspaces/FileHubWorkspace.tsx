@@ -322,7 +322,7 @@ export const FileHubWorkspace: React.FC<FileHubWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowOpvDrawer((v) => !v)}
-                    className="text-[11px] text-violet-300 hover:text-violet-200 font-mono cursor-pointer"
+                    className="text-[11px] text-violet-300 hover:text-violet-200 font-mono cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {showOpvDrawer ? '收起' : '展开粘贴'}
                   </button>

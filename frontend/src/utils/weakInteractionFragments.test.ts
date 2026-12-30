@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import weakSrc from '../workspaces/DosSpectrumWeakWorkspaces.tsx?raw';
+import weakSrc from '../workspaces/dos_spectrum_weak/WeakInteractionWorkspace.tsx?raw';
 import lifecycleSrc from '../components/canvas/useWebglSceneLifecycle.ts?raw';
 import {
   DEFAULT_FRAG_COLORS,

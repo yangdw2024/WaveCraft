@@ -350,64 +350,92 @@ pub(super) fn parse_gaussian_log_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, 
     let mut beta_occ: Vec<f64> = Vec::new();
     let mut beta_virt: Vec<f64> = Vec::new();
 
+    let re_eig_num = cached_re!(r"[-+]?\d+\.\d+");
+    let mut saw_virt_or_beta = false;
+    let mut prev_block_valid = false;
+    let mut in_pop_energies_header = false;
+    let mut ignore_spurious_block = false;
+
     for line in LossyLines::new(reader) {
-        // Gaussian prints orbital eigenvalues in Fortran 5F10.5 format:
-        // "Alpha  occ. eigenvalues -- -1000.12345-1000.12345  -19.23456 ..."
-        // Slice fixed 10-character columns first so merged deep-core numbers never glue together.
+        // Gaussian prints orbital eigenvalues in Fortran 5F10.5 format with 1 leading space:
+        // "Alpha  occ. eigenvalues --  -24.64251 -24.64251 -24.64251 -14.42195  -6.84131"
+        // Deep-core values may touch without spaces:
+        // "Alpha  occ. eigenvalues -- -1000.12345-1000.54321 -123.45678  -10.00000   -0.30000"
+        // Extract signed decimals directly so leading-space offsets never slice off trailing digits
+        // into bogus positive orbitals (e.g. "5" -> +5.0 Ha = +136 eV).
         let parse_5f10_5 = |after: &str, out: &mut Vec<f64>| {
-            let mut parsed_any = false;
-            if after.is_ascii() && after.len() >= 10 {
-                let mut pos = 0;
-                while pos < after.len() {
-                    let end = (pos + 10).min(after.len());
-                    let chunk = after[pos..end].trim();
-                    if let Ok(v) = chunk.parse::<f64>() {
-                        if v.is_finite() {
-                            out.push(v);
-                            parsed_any = true;
-                        }
-                    }
-                    pos += 10;
-                }
-            }
-            if !parsed_any {
-                for tok in after.split_whitespace() {
-                    if let Ok(v) = tok.parse::<f64>() {
-                        if v.is_finite() {
-                            out.push(v);
-                        }
+            for m in re_eig_num.find_iter(after) {
+                if let Ok(v) = m.as_str().parse::<f64>() {
+                    if v.is_finite() {
+                        out.push(v);
                     }
                 }
             }
         };
+
+        if line.contains("Orbital energies and kinetic energies") {
+            in_pop_energies_header = true;
+            ignore_spurious_block = false;
+            continue;
+        }
 
         if let Some(after) = line
             .split_once("Alpha  occ. eigenvalues --")
             .or_else(|| line.split_once("Alpha occ. eigenvalues --"))
             .map(|(_, r)| r)
         {
-            if !alpha_virt.is_empty() || !beta_occ.is_empty() || !beta_virt.is_empty() {
+            if saw_virt_or_beta || in_pop_energies_header {
+                let mut probe: Vec<f64> = Vec::new();
+                parse_5f10_5(after, &mut probe);
+                let is_all_zero_placeholder = !probe.is_empty()
+                    && probe.iter().all(|v| v.abs() < 1e-9)
+                    && prev_block_valid;
+                if is_all_zero_placeholder {
+                    in_pop_energies_header = false;
+                    ignore_spurious_block = true;
+                    continue;
+                }
                 alpha_occ.clear();
                 alpha_virt.clear();
                 beta_occ.clear();
                 beta_virt.clear();
+                saw_virt_or_beta = false;
+                in_pop_energies_header = false;
+                ignore_spurious_block = false;
+                alpha_occ.extend(probe);
+            } else {
+                parse_5f10_5(after, &mut alpha_occ);
             }
-            parse_5f10_5(after, &mut alpha_occ);
+            if alpha_occ.iter().any(|v| v.abs() > 1e-9) {
+                prev_block_valid = true;
+            }
         } else if let Some(after) = line
             .split_once("Alpha virt. eigenvalues --")
             .map(|(_, r)| r)
         {
+            if ignore_spurious_block {
+                continue;
+            }
+            saw_virt_or_beta = true;
             parse_5f10_5(after, &mut alpha_virt);
         } else if let Some(after) = line
             .split_once("Beta  occ. eigenvalues --")
             .or_else(|| line.split_once("Beta occ. eigenvalues --"))
             .map(|(_, r)| r)
         {
+            if ignore_spurious_block {
+                continue;
+            }
+            saw_virt_or_beta = true;
             parse_5f10_5(after, &mut beta_occ);
         } else if let Some(after) = line
             .split_once("Beta virt. eigenvalues --")
             .map(|(_, r)| r)
         {
+            if ignore_spurious_block {
+                continue;
+            }
+            saw_virt_or_beta = true;
             parse_5f10_5(after, &mut beta_virt);
         }
         if line.contains("Standard orientation:") || line.contains("Input orientation:") {
@@ -415,6 +443,10 @@ pub(super) fn parse_gaussian_log_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, 
             in_orca_coords = false;
             dash_count = 0;
             current_frame.clear();
+            ignore_spurious_block = false;
+            if !alpha_occ.is_empty() || !alpha_virt.is_empty() || !beta_occ.is_empty() || !beta_virt.is_empty() {
+                saw_virt_or_beta = true;
+            }
             continue;
         }
         if line.trim() == "CARTESIAN COORDINATES (ANGSTROEM)" {

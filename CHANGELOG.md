@@ -2,6 +2,26 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.1.9] - 2026-12-29
+
+### Fixed
+- **Gaussian `.out`/`.log` Orbital Eigenvalue Parser & Open-Shell Frontier Gap (`fchk.rs`, `mod.rs`)**:
+  - Switched Fortran `5F10.5` parsing to signed-decimal extraction (`[-+]?\d+\.\d+`), eliminating 1-byte leading-space slicing drift, merged deep-core energy loss, cross-step state leakage in geometry optimizations, and `Pop=Regular` all-zero placeholder overwrites (verified across all 7 official Gaussian `.out` fixtures).
+  - Suppressed misleading negative global HOMO-LUMO gaps for open-shell cross-spin inversion (e.g., `ethanol_triplet.fch`) while preserving `alpha_gap_ev` and `beta_gap_ev`.
+- **MolNova MCP Reliability & Input Validation (`molnova.rs`, `charges_bonds.rs`, `analysis.rs`)**:
+  - Added concurrent `stderr` draining and hard timeouts with child kill cleanup (`5s` version probe, configurable `180s` MCP render).
+  - Added fail-closed pre-validation returning `HTTP 400` for empty/corrupt/unparseable wavefunction files and invalid/non-finite/non-positive real-space `isovalue` parameters.
+- **Frontend Hooks, ErrorBoundary, Z-Index Consistency & Spectrum Scope Isolation**:
+  - Fixed 5 conditional React hook calls after early returns (`OrbitalLadderChart`, `LineProfileChart`, `DosChart`, `ChargeBarChart`, `BondOrderBarChart`) and wrapped `main.tsx` with a global `ErrorBoundary`.
+  - Standardized all remaining maximized fullscreen layers (`AiAgentWorkspace`, `ExpandableConsole`, `Heatmap2DCanvas`, `ChargeBarChart`, `DosChart`, `LinuxSftpExplorerPane`) to `z-[90]` so they stay below `FloatingPlotCard` (`z-[110]`) and `CommandPalette`/dialogs (`z-[120]`); added `Escape` dismissal to `CommandPalette`.
+  - Isolated `MultiMolSpectrumCompare` settings under the `'compare'` storage prefix, blocked mixing different-unit spectrum types, hid single-molecule-only controls in compare mode, and unified `SpectrumChart` grid toggles onto `settings.showGrid`.
+  - Added overlap and unassigned-atom diagnostics for fragment net charges (`ChargeAnalysisWorkspace`), updated header/title/badge versions (`v4.1.9 Rust`), and split `DosSpectrumWeakWorkspaces.tsx` into modular files.
+- **npm Launcher Fail-Closed Hardening (`npm/bin/wavecraft.js`)**:
+  - Added zero-network `--version`/`-V` fast path, strict `exit 1` on non-HTTPS or SHA-256 verification failures (no silent `pip install` fallback), `https://` proxy protocol support, and Node direct-connect fallback.
+
+### Added
+- **PBC Solid-State Reference Benchmarks (`pbc.rs`)**: Added diamond Si (`Fd-3m`, density check & `2×2×2` supercell), hexagonal graphene/graphite (`γ = 120°`) + CP2K `.pdos`, and VASP `ISPIN=2` `EIGENVAL` tests.
+
 ## [v4.1.8] - 2026-12-29
 
 ### Fixed
