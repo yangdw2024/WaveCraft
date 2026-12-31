@@ -10,7 +10,7 @@ package:
 
 source:
   url: https://github.com/yangdw2024/WaveCraft/archive/refs/tags/v${{ version }}.tar.gz
-  sha256: 71422b2eb0ca5692c3ab5224b17fdb09bdb7d42bb7e0b2319e269bea0b056809
+  sha256: d21172e9661e2613184e5d49df63c43c6c6935462a1d68430915d0cb9119b8fc
 
 build:
   number: 0
