@@ -1,15 +1,27 @@
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::OnceLock;
 use std::time::Duration;
+use regex::Regex;
 use tokio::process::Command;
 use super::converters::decode_process_bytes;
 use super::MultiwfnVersionInfo;
+
+fn strip_ansi_sgr(input: &str) -> std::borrow::Cow<'_, str> {
+    static SGR_RE: OnceLock<Option<Regex>> = OnceLock::new();
+    let re = SGR_RE.get_or_init(|| Regex::new(r"\x1b\[[0-9;]*m").ok());
+    match re {
+        Some(r) => r.replace_all(input, ""),
+        None => std::borrow::Cow::Borrowed(input),
+    }
+}
 
 /// Parse Multiwfn's startup banner:
 /// - legacy: `Version 3.8, update date: 2026-Jan-7`
 /// - 2026.12+: `Version 2026.12.11 (release date is the same as version name)`
 pub fn parse_multiwfn_banner(output: &str) -> MultiwfnVersionInfo {
-    for line in output.lines() {
+    let plain = strip_ansi_sgr(output);
+    for line in plain.lines() {
         let trimmed = line.trim();
         let lower = trimmed.to_ascii_lowercase();
         if lower.starts_with("version ") {
@@ -93,4 +105,27 @@ pub(crate) async fn probe_multiwfn_banner_exe(mwfn_exe: &Path) -> MultiwfnVersio
     };
     let text = decode_process_bytes(&out.stdout);
     parse_multiwfn_banner(&text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_linux_ansi_colored_2026_12_28_banner() {
+        let raw = "\x1b[1;32m Version 2026.12.28 (release date is the same as version name)\x1b[0m\n";
+        let info = parse_multiwfn_banner(raw);
+        assert_eq!(info.version.as_deref(), Some("2026.12.28"));
+        assert_eq!(info.release_date.as_deref(), Some("2026.12.28"));
+        assert!(info.supports_2026_12_24_features());
+    }
+
+    #[test]
+    fn parses_legacy_ansi_banner() {
+        let raw = "\x1b[36mVersion 3.8, update date: 2026-Jan-7\x1b[0m\n";
+        let info = parse_multiwfn_banner(raw);
+        assert_eq!(info.version.as_deref(), Some("3.8"));
+        assert_eq!(info.release_date.as_deref(), Some("2026-Jan-7"));
+        assert!(!info.supports_2026_12_24_features());
+    }
 }

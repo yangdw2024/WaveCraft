@@ -21,6 +21,7 @@ import argparse
 import http.client
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -80,6 +81,8 @@ def find_examples(mwfn: Path, explicit: str | None) -> Path | None:
 
 def api(port: int, method: str, path: str, token: str | None = None, payload: dict | None = None, timeout: int = 90) -> tuple[int, dict | bytes | str, float]:
     hdr = {"Origin": f"http://127.0.0.1:{port}"}
+    if path == "/api/session" and os.environ.get("WAVECRAFT_AUTH_TOKEN"):
+        hdr["X-WaveCraft-Boot"] = os.environ["WAVECRAFT_AUTH_TOKEN"]
     body = None
     if token:
         hdr["X-WaveCraft-Token"] = token
@@ -125,6 +128,7 @@ def main() -> int:
         print(f"examples/ directory not found near {mwfn}")
         return 2
 
+    os.environ["WAVECRAFT_AUTH_TOKEN"] = secrets.token_hex(24)
     srv = subprocess.Popen(
         [args.exe, "--port", str(args.port), "--no-open"],
         stdout=subprocess.DEVNULL,

@@ -160,8 +160,9 @@ impl CommandGenerator {
             fmt_num.into(),
             filename.clone(),
         ];
-        if ext == "bmwfn" {
-            // Multiwfn 2026.12.24+ asks: 0=wavefunction only, 1=+density matrix, 2=+overlap matrix
+        if matches!(ext, "bmwfn" | "mwfn" | "47") {
+            // .47 asks whether to write Fock matrix (0=do not write).
+            // .mwfn/.bmwfn ask export content (0=wavefunction only, 1=+density, 2=+overlap).
             cmds.push("0".into());
         }
         cmds.push("0".into());

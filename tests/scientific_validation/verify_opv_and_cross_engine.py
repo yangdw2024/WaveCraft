@@ -13,6 +13,7 @@ import http.client
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,8 @@ from pathlib import Path
 
 def call_api(port: int, method: str, path: str, token: str | None = None, payload: dict | None = None, timeout: int = 180) -> tuple[int, dict | str, float]:
     hdr = {"Origin": f"http://127.0.0.1:{port}"}
+    if path == "/api/session" and os.environ.get("WAVECRAFT_AUTH_TOKEN"):
+        hdr["X-WaveCraft-Boot"] = os.environ["WAVECRAFT_AUTH_TOKEN"]
     body = None
     if token:
         hdr["X-WaveCraft-Token"] = token
@@ -98,6 +101,7 @@ def main() -> int:
     mwfn = Path(args.multiwfn) if args.multiwfn else None
     exe = Path(args.exe)
 
+    os.environ["WAVECRAFT_AUTH_TOKEN"] = secrets.token_hex(24)
     srv = subprocess.Popen(
         [str(exe), "--port", str(args.port), "--no-open"],
         stdout=subprocess.DEVNULL,

@@ -23,10 +23,22 @@ async fn test_multiwfn_2026_12_24_plus_live_irrep_eeqbc_2e_and_bmwfn() {
     let engine = MultiwfnEngine::new(cfg);
     let ver = engine.probe_multiwfn_version().await;
     if !ver.supports_2026_12_24_features() {
+        let explicit_mwfn = std::env::var("MULTIWFN_EXE")
+            .ok()
+            .or_else(|| std::env::var("WAVECRAFT_MULTIWFN_PATH").ok())
+            .is_some_and(|v| !v.trim().is_empty());
+        assert!(
+            !(explicit_mwfn && ver.version.is_none()),
+            "Explicit Multiwfn executable was configured, but banner parsed as unknown: {ver:?}"
+        );
         // CI runners without Multiwfn 2026.12.24+ still verify deterministic parser & command contracts.
         assert!(!CommandGenerator::charge_requires_wavefunction("EEQBC"));
         assert!(!CommandGenerator::charge_requires_wavefunction("QEq"));
         assert!(CommandGenerator::charge_requires_wavefunction("ADCH"));
+        for (fmt, code) in [("47", "8"), ("mwfn", "32"), ("bmwfn", "40")] {
+            let (cmds, _) = CommandGenerator::export_commands(fmt).expect("export command");
+            assert_eq!(cmds, vec!["100", "2", code, &format!("wavecraft_export.{fmt}"), "0", "0", "q"]);
+        }
         let _ = fs::remove_dir_all(&tmp_work);
         return;
     }

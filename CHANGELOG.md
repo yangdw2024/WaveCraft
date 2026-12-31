@@ -2,6 +2,13 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.1.10] - 2026-12-31
+
+### Fixed
+- Strip ANSI colors before detecting Multiwfn versions on Linux. Keep legacy version checks in place.
+- Answer the additional Multiwfn prompts for .47 and .mwfn exports to prevent Fortran error 59.
+- Bootstrap validation sessions with a fresh token. Fail the live Rust check on unknown banners for explicitly configured engines.
+
 ## [v4.1.9] - 2026-12-29
 
 ### Fixed
