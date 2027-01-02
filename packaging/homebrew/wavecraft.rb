@@ -7,17 +7,17 @@ class Wavecraft < Formula
   on_macos do
     if Hardware::CPU.arm?
       url "https://github.com/yangdw2024/WaveCraft/releases/download/v4.1.11/wavecraft-v4.1.11-macos-arm64.tar.gz"
-      sha256 "d58e8353970573e69dae4a1facefa501cbe84fe16ddb78b54e89c3848cd561af"
+      sha256 "ade0397cc1a5cfeedddda18a7a56ae3c4b7567d3190afe649b605f6b1e585331"
     else
       url "https://github.com/yangdw2024/WaveCraft/releases/download/v4.1.11/wavecraft-v4.1.11-macos-x86_64.tar.gz"
-      sha256 "22be7dc72c57cbfeeb65752401e8852295621cb0f638e04ab25a24cb72913cc7"
+      sha256 "430f98f050058c6214c0ca713c7fc53264bf192c5828db50e41adefca611a512"
     end
   end
 
   on_linux do
     if Hardware::CPU.intel?
       url "https://github.com/yangdw2024/WaveCraft/releases/download/v4.1.11/wavecraft-v4.1.11-linux-x86_64.tar.gz"
-      sha256 "aa033ef82597d17298bc65c7ffb9cb7aeeffb7165da969206ec8ad0cf7f6d4e8"
+      sha256 "f82629d9d820393146e7eb0fe169ec0bbe18373bd7e2dd13baf39def738b97be"
     end
   end
 
