@@ -328,15 +328,44 @@ html[data-theme='light-pure'] {
   --color-cyan-500: #06b6d4;
   --color-cyan-600: #0e7490;
   --color-cyan-950: #ecfeff;
+  --color-emerald-50: #022c22;
+  --color-emerald-100: #064e3b;
   --color-emerald-200: #065f46;
   --color-emerald-300: #047857;
   --color-emerald-400: #059669;
+  --color-emerald-950: #ecfdf5;
+  --color-amber-50: #451a03;
+  --color-amber-100: #78350f;
   --color-amber-200: #92400e;
   --color-amber-300: #b45309;
+  --color-amber-950: #fffbeb;
+  --color-violet-50: #2e1065;
+  --color-violet-100: #4c1d95;
   --color-violet-200: #5b21b6;
   --color-violet-300: #6d28d9;
+  --color-violet-950: #f5f3ff;
+  --color-rose-50: #4c0519;
+  --color-rose-100: #881337;
   --color-rose-200: #9f1239;
   --color-rose-300: #be123c;
+  --color-rose-950: #fff1f2;
+  --color-indigo-50: #1e1b4b;
+  --color-indigo-100: #312e81;
+  --color-indigo-200: #3730a3;
+  --color-indigo-300: #4338ca;
+  --color-indigo-950: #eef2ff;
+  --color-teal-50: #042f2e;
+  --color-teal-100: #134e4a;
+  --color-teal-200: #115e59;
+  --color-teal-300: #0f766e;
+  --color-teal-950: #f0fdfa;
+  --color-fuchsia-50: #4a044e;
+  --color-fuchsia-100: #701a75;
+  --color-fuchsia-200: #86198f;
+  --color-fuchsia-300: #a21caf;
+  --color-fuchsia-950: #fdf4ff;
+  --color-sky-50: #0c4a6e;
+  --color-cyan-50: #164e63;
 }
 
 html[data-theme='light-paper'] {
@@ -373,15 +402,44 @@ html[data-theme='light-paper'] {
   --color-cyan-500: #f59e0b;
   --color-cyan-600: #b45309;
   --color-cyan-950: #fef3c7;
+  --color-emerald-50: #022c22;
+  --color-emerald-100: #064e3b;
   --color-emerald-200: #065f46;
   --color-emerald-300: #047857;
   --color-emerald-400: #059669;
+  --color-emerald-950: #ecfdf5;
+  --color-amber-50: #451a03;
+  --color-amber-100: #78350f;
   --color-amber-200: #92400e;
   --color-amber-300: #b45309;
+  --color-amber-950: #fffbeb;
+  --color-violet-50: #2e1065;
+  --color-violet-100: #4c1d95;
   --color-violet-200: #5b21b6;
   --color-violet-300: #6d28d9;
+  --color-violet-950: #f5f3ff;
+  --color-rose-50: #4c0519;
+  --color-rose-100: #881337;
   --color-rose-200: #9f1239;
   --color-rose-300: #be123c;
+  --color-rose-950: #fff1f2;
+  --color-indigo-50: #1e1b4b;
+  --color-indigo-100: #312e81;
+  --color-indigo-200: #3730a3;
+  --color-indigo-300: #4338ca;
+  --color-indigo-950: #eef2ff;
+  --color-teal-50: #042f2e;
+  --color-teal-100: #134e4a;
+  --color-teal-200: #115e59;
+  --color-teal-300: #0f766e;
+  --color-teal-950: #f0fdfa;
+  --color-fuchsia-50: #4a044e;
+  --color-fuchsia-100: #701a75;
+  --color-fuchsia-200: #86198f;
+  --color-fuchsia-300: #a21caf;
+  --color-fuchsia-950: #fdf4ff;
+  --color-sky-50: #7c2d12;
+  --color-cyan-50: #78350f;
 }
 
 html[data-theme='light-mint'] {
@@ -418,15 +476,91 @@ html[data-theme='light-mint'] {
   --color-cyan-500: #14b8a6;
   --color-cyan-600: #0f766e;
   --color-cyan-950: #ccfbf1;
+  --color-emerald-50: #022c22;
+  --color-emerald-100: #064e3b;
   --color-emerald-200: #065f46;
   --color-emerald-300: #047857;
   --color-emerald-400: #059669;
+  --color-emerald-950: #ecfdf5;
+  --color-amber-50: #451a03;
+  --color-amber-100: #78350f;
   --color-amber-200: #92400e;
   --color-amber-300: #b45309;
+  --color-amber-950: #fffbeb;
+  --color-violet-50: #2e1065;
+  --color-violet-100: #4c1d95;
   --color-violet-200: #5b21b6;
   --color-violet-300: #6d28d9;
+  --color-violet-950: #f5f3ff;
+  --color-rose-50: #4c0519;
+  --color-rose-100: #881337;
   --color-rose-200: #9f1239;
   --color-rose-300: #be123c;
+  --color-rose-950: #fff1f2;
+  --color-indigo-50: #1e1b4b;
+  --color-indigo-100: #312e81;
+  --color-indigo-200: #3730a3;
+  --color-indigo-300: #4338ca;
+  --color-indigo-950: #eef2ff;
+  --color-teal-50: #042f2e;
+  --color-teal-100: #134e4a;
+  --color-teal-200: #115e59;
+  --color-teal-300: #0f766e;
+  --color-teal-950: #f0fdfa;
+  --color-fuchsia-50: #4a044e;
+  --color-fuchsia-100: #701a75;
+  --color-fuchsia-200: #86198f;
+  --color-fuchsia-300: #a21caf;
+  --color-fuchsia-950: #fdf4ff;
+  --color-sky-50: #064e3b;
+  --color-cyan-50: #134e4a;
+}
+
+/* Light-mode WCAG contrast fix for solid accent buttons using text-slate-950 (inverted to white) */
+html[data-color-scheme='light'] .bg-sky-500.text-slate-950,
+html[data-color-scheme='light'] .bg-sky-400.text-slate-950 {
+  background-color: var(--color-sky-600);
+  color: #ffffff;
+}
+html[data-color-scheme='light'] .bg-sky-500.text-slate-950:hover,
+html[data-color-scheme='light'] .bg-sky-400.text-slate-950:hover {
+  background-color: var(--color-sky-100);
+}
+html[data-color-scheme='light'] .bg-emerald-500.text-slate-950,
+html[data-color-scheme='light'] .bg-emerald-400.text-slate-950 {
+  background-color: #047857;
+  color: #ffffff;
+}
+html[data-color-scheme='light'] .bg-emerald-500.text-slate-950:hover,
+html[data-color-scheme='light'] .bg-emerald-400.text-slate-950:hover {
+  background-color: #065f46;
+}
+html[data-color-scheme='light'] .bg-violet-500.text-slate-950,
+html[data-color-scheme='light'] .bg-violet-400.text-slate-950 {
+  background-color: #6d28d9;
+  color: #ffffff;
+}
+html[data-color-scheme='light'] .bg-violet-500.text-slate-950:hover,
+html[data-color-scheme='light'] .bg-violet-400.text-slate-950:hover {
+  background-color: #5b21b6;
+}
+html[data-color-scheme='light'] .bg-amber-500.text-slate-950,
+html[data-color-scheme='light'] .bg-amber-400.text-slate-950 {
+  background-color: #b45309;
+  color: #ffffff;
+}
+html[data-color-scheme='light'] .bg-amber-500.text-slate-950:hover,
+html[data-color-scheme='light'] .bg-amber-400.text-slate-950:hover {
+  background-color: #92400e;
+}
+html[data-color-scheme='light'] .bg-cyan-500.text-slate-950,
+html[data-color-scheme='light'] .bg-cyan-400.text-slate-950 {
+  background-color: var(--color-cyan-600);
+  color: #ffffff;
+}
+html[data-color-scheme='light'] .bg-cyan-500.text-slate-950:hover,
+html[data-color-scheme='light'] .bg-cyan-400.text-slate-950:hover {
+  background-color: var(--color-cyan-100);
 }
 
 .bg-\[\#06090f\],

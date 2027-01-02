@@ -303,7 +303,7 @@ export const FileHubWorkspace: React.FC<FileHubWorkspaceProps> = ({
                     const p = manualPath.trim().replace(/^["']|["']$/g, '');
                     if (p) onSelectFile(p);
                   }}
-                  className="shrink-0 px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  className="shrink-0 px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-65 whitespace-nowrap"
                 >
                   载入/解析
                 </button>
@@ -322,7 +322,7 @@ export const FileHubWorkspace: React.FC<FileHubWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowOpvDrawer((v) => !v)}
-                    className="text-[11px] text-violet-300 hover:text-violet-200 font-mono cursor-pointer whitespace-nowrap shrink-0"
+                    className="text-[11px] px-2 py-0.5 rounded-md border border-violet-500/35 bg-violet-500/10 text-violet-200 hover:text-violet-100 hover:bg-violet-500/20 font-semibold cursor-pointer whitespace-nowrap shrink-0 transition"
                   >
                     {showOpvDrawer ? '收起' : '展开粘贴'}
                   </button>

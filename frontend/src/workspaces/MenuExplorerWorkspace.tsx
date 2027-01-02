@@ -822,7 +822,7 @@ export const FunctionMenuWorkspace: React.FC<{
               {/* Live Multiwfn Terminal Screen */}
               <pre
                 ref={intPreRef}
-                className="min-h-[180px] h-[340px] max-h-[75vh] resize-y overflow-auto rounded-xl bg-[#05080f] border border-slate-800 p-3.5 text-xs font-mono text-emerald-100/90 whitespace-pre-wrap leading-relaxed"
+                className="min-h-[180px] h-[340px] max-h-[75vh] resize-y overflow-auto rounded-xl bg-[#05080f] border border-slate-700 p-3.5 text-xs font-mono text-emerald-100 whitespace-pre-wrap leading-relaxed"
               >
                 {intOutput ||
                   '点击上方「以当前模板进入交互窗口」或「打开空白主菜单」，即可在 WaveCraft 内实时操作原版 Multiwfn 命令行窗口。\n\n• 可先选左侧任意模板自动进入对应子菜单，再自由键入任意后续指令（如修改参数、导出 Cube/TXT/XYZ/WFN）；\n• Multiwfn 运行期间生成的所有文件将自动出现在下方「实时产出文件区」，支持一键下载或保存到本地目录！'}
@@ -846,12 +846,12 @@ export const FunctionMenuWorkspace: React.FC<{
                         ? '输入 Multiwfn 菜单数字/指令后按 Enter 发送（留空直接按 Enter 表示回车默认）...'
                         : '请先点击上方按钮启动 Multiwfn 交互会话...'
                     }
-                    className="flex-1 bg-slate-950 border border-slate-700 focus:border-emerald-400 rounded-xl px-3 py-2 text-xs font-mono text-emerald-200 disabled:opacity-50"
+                    className="flex-1 bg-slate-950 border border-slate-700 focus:border-emerald-400 rounded-xl px-3 py-2 text-xs font-mono text-emerald-200 placeholder:text-slate-400 disabled:opacity-70"
                   />
                   <button
                     type="submit"
                     disabled={!intAlive}
-                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-65"
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>发送</span>

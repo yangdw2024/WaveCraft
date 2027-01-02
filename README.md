@@ -2,15 +2,15 @@
 
 <svg width="78" height="78" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="WaveCraft Logo">
   <rect width="64" height="64" rx="16" fill="#0B1324"/>
-  <rect x="1" y="1" width="62" height="62" rx="15" stroke="#38BDF8" stroke-opacity="0.35" stroke-width="2"/>
-  <path d="M18 32L29 21L46 38L35 49L18 32Z" fill="#38BDF8" fill-opacity="0.9"/>
-  <path d="M29 21L35 15L49 29L43 35L29 21Z" fill="#2DD4BF" fill-opacity="0.78"/>
-  <circle cx="46" cy="18" r="5" fill="#818CF8"/>
+  <rect x="1" y="1" width="62" height="62" rx="15" stroke="#38BDF8" stroke-opacity="0.38" stroke-width="2"/>
+  <ellipse cx="32" cy="32" rx="20" ry="8.5" transform="rotate(-45 32 32)" stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round"/>
+  <ellipse cx="32" cy="32" rx="20" ry="8.5" transform="rotate(45 32 32)" stroke="#2DD4BF" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="32" cy="32" r="3.6" fill="#818CF8"/>
 </svg>
 
 # WaveCraft
 
-**Zero-disk WebGPU &amp; Rust quantum chemistry wavefunction workbench for Multiwfn 3.8 / 2026.12 — offline platform wheels, `< 10⁻⁸ a.u.` GTO parity, publication-ready 2D &amp; 3D exports.**
+**WebGL + WebGPU &amp; Rust zero-disk quantum chemistry wavefunction workbench for Multiwfn 3.8 / 2026.12 — Three.js WebGL2 3D rendering, optional WebGPU WGSL zero-disk MO compute (auto CPU fallback), offline platform wheels, and `< 10⁻⁸ a.u.` GTO parity.**
 
 [![CI](https://github.com/yangdw2024/WaveCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/yangdw2024/WaveCraft/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/yangdw2024/WaveCraft?color=0ea5e9&label=Release)](https://github.com/yangdw2024/WaveCraft/releases)
@@ -105,21 +105,21 @@ Full error matrices and reproduction scripts: [`docs/VALIDATION.md`](./docs/VALI
 | :---: | :---: |
 | ![WaveCraft Dark File Hub](docs/assets/wavecraft_home_dark.png) | ![WaveCraft Light File Hub](docs/assets/wavecraft_home_light.png) |
 
-| 3D Frontier Orbital (`benzene.fch` HOMO · 36k Triangles) | ESP Mapped Surface (`H2O.fch` · Dual-Unit BWR Colorbar) |
+| 3D Frontier Orbital (`benzene.fch` HOMO #21 · Zero-Disk WGSL) | ESP Mapped Surface (`H2O.fch` · Dual-Unit BWR Colorbar) |
 | :---: | :---: |
 | ![HOMO Orbital Isosurface](docs/assets/wavecraft_orbital_homo.png) | ![ESP Mapped Surface BWR](docs/assets/wavecraft_esp_bwr.png) |
 
-| Weak Interaction (`C2H4_HF.wfn` IGMH · 79k Scatter) | ORCA IR & 3D Normal-Mode Vectors (`CH4.out`) |
+| Weak Interaction (`C2H4_HF.wfn` IGMH · 79k Scatter) | Gaussian IR & Mode 11 Linkage (`NH3BF3_freq.out` · `1303 cm⁻¹`) |
 | :---: | :---: |
-| ![Weak Interaction IGMH](docs/assets/wavecraft_nci_rdg.png) | ![ORCA IR 3D Vibration Vectors](docs/assets/wavecraft_orca_vibration.png) |
+| ![Weak Interaction IGMH](docs/assets/wavecraft_nci_rdg.png) | ![Gaussian IR and 3D Mode Linkage](docs/assets/wavecraft_orca_vibration.png) |
 
-| Multi-Molecule HOMO/LUMO Energy Diagram | Multi-Molecule UV-Vis Overlay (0–1 Normalized) |
+| Multi-Molecule HOMO/LUMO Diagram (`H2O` · `CH3Cl` · `benzene`) | Multi-Molecule UV-Vis Overlay (`acetic_acid` · `Asn` · `indigo`) |
 | :---: | :---: |
 | ![Multi-Molecule HOMO LUMO](docs/assets/wavecraft_multimol_homo_lumo.png) | ![Multi-Molecule UV-Vis](docs/assets/wavecraft_multimol_uvvis.png) |
 
-| ESP Suite · Multi-Mol Comparison & 25 Descriptors | ESP Suite · Universal Menu `12→9` (`Viridis` Palette) |
+| ESP Suite · Multi-Mol Comparison (`H2O` vs `CH3Cl`) | ESP Suite · Universal Menu `12→9` (`H2O` BWR Area Histogram) |
 | :---: | :---: |
-| ![ESP Suite Multi-Mol Compare](docs/assets/wavecraft_esp_suite_compare.png) | ![ESP Suite Viridis Histogram](docs/assets/wavecraft_esp_suite_viridis.png) |
+| ![ESP Suite Multi-Mol Compare](docs/assets/wavecraft_esp_suite_compare.png) | ![ESP Suite BWR Histogram](docs/assets/wavecraft_esp_suite_viridis.png) |
 
 ---
 
@@ -128,7 +128,7 @@ Full error matrices and reproduction scripts: [`docs/VALIDATION.md`](./docs/VALI
 | Capability | Status | Key Features |
 | :--- | :---: | :--- |
 | **File Hub & Zero-Copy Inspect** | `Production` | 128 KB streaming early-exit for multi-GB `.fchk`/`.molden`/`.wfn`/`.bmwfn`, native OS picker, Multiwfn example library |
-| **3D Structure & Zero-Disk MO** | `Production` | WebGPU WGSL `4×4×4` tiled MO compute + Multiwfn Cube dual engine, IRREP (`6→39`), 2e integrals (`200→17`), `.glb` & 2×–4× PNG |
+| **3D Structure & Zero-Disk MO** | `Production` | Three.js WebGL2 3D viewport + optional WebGPU WGSL `4×4×4` tiled MO compute (auto Web Worker CPU fallback) + Multiwfn Cube, IRREP (`6→39`), 2e integrals (`200→17`), `.glb` & 2×–4× PNG |
 | **Real-Space & Universal ESP Suite** | `Production` | 14 fields, dual-unit BWR colorbars, Menu `12→0→9` streaming `vtx.pdb` re-binning, 10 colormaps, 25-descriptor 3-line tables |
 | **Atomic Charges (`23` schemes)** | `Production` | Includes `EEQBC`, `QEq`, `EQEq`, `HLY`, `MMFF94`, `AM1-BCC`, `ABCG2` (ANSI-safe version guard), multi-fragment `;`-separated `Δq` |
 | **Bond Orders & Orbital Composition** | `Production` | Mayer / Wiberg / FBO / LBO / Mulliken / IBSI; resizable MO ladder (`±5..±20`) + multi-mol HOMO/LUMO diagram |
@@ -146,7 +146,7 @@ Full error matrices and reproduction scripts: [`docs/VALIDATION.md`](./docs/VALI
 | :--- | :--- |
 | **[`CalChem`](https://github.com/yangdw2024/CalChem)** | Pure-Rust + dynamic-CUDA SCF / TD-DFT / gradient engine producing `.fchk` & `QCSchema` |
 | **[`MolForge`](https://github.com/yangdw2024/MolForge)** | 2D/3D molecular builder, conformer prep & multi-engine scheduler (`opv.molecule.v1`) |
-| **`WaveCraft` *(this repo)*** | Multiwfn wavefunction analysis, zero-disk WebGPU MO & `ecofig.style.v1` 2D figure master |
+| **`WaveCraft` *(this repo)*** | Multiwfn wavefunction analysis, WebGL2 + WebGPU zero-disk MO & `ecofig.style.v1` 2D figure master |
 | **[`MolNova`](https://github.com/yangdw2024/MolNova)** | Native Rust `wgpu` 600 DPI path-traced 3D renderer & large-scale trajectory viewer (`molnova.scene.v1`) |
 
 ---
@@ -156,6 +156,7 @@ Full error matrices and reproduction scripts: [`docs/VALIDATION.md`](./docs/VALI
 - **No bundled Multiwfn**: Install [Multiwfn](http://sobereva.com/multiwfn/) separately and place it on `PATH` or set `Multiwfnpath` / `WAVECRAFT_MULTIWFN_PATH`.
 - **Wavefunction-only `HTTP 400`**: `.log`/`.out`/`.xyz`/`.pdb` files cannot run ESP/AIM/IGMH/Charges; convert via `formchk` or `orca_2mkl job -molden`.
 - **Legacy `3.8` vs `2026.12+`**: `HLY`, `MMFF94`, `AM1-BCC`, and `ABCG2` fail closed on legacy Multiwfn `3.8` (which silently falls through to Hirshfeld).
+- **WebGL vs WebGPU**: Three.js **WebGL2** renders all 3D molecules, isosurfaces, ESP maps, and vibration vectors. **WebGPU** is used solely as an optional WGSL compute accelerator for zero-disk MO evaluation (with automatic **Web Worker CPU fallback** on browsers/GPUs without WebGPU).
 - **Large grids (`max dim > 160`)**: Real-time WebGL Marching Cubes strides by 2; use Multiwfn Menu 12 outputs for exact quantitative surface descriptors.
 - **Unverified edges**: Hardware discrete-GPU WebGPU stress tests, FOX7/large-scale OPV original pairs, and third-party read-back of exported `.47`/`.mwfn` remain outside our automated claim scope.
 

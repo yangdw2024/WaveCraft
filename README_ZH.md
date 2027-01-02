@@ -2,15 +2,15 @@
 
 <svg width="78" height="78" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="WaveCraft Logo">
   <rect width="64" height="64" rx="16" fill="#0B1324"/>
-  <rect x="1" y="1" width="62" height="62" rx="15" stroke="#38BDF8" stroke-opacity="0.35" stroke-width="2"/>
-  <path d="M18 32L29 21L46 38L35 49L18 32Z" fill="#38BDF8" fill-opacity="0.9"/>
-  <path d="M29 21L35 15L49 29L43 35L29 21Z" fill="#2DD4BF" fill-opacity="0.78"/>
-  <circle cx="46" cy="18" r="5" fill="#818CF8"/>
+  <rect x="1" y="1" width="62" height="62" rx="15" stroke="#38BDF8" stroke-opacity="0.38" stroke-width="2"/>
+  <ellipse cx="32" cy="32" rx="20" ry="8.5" transform="rotate(-45 32 32)" stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round"/>
+  <ellipse cx="32" cy="32" rx="20" ry="8.5" transform="rotate(45 32 32)" stroke="#2DD4BF" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="32" cy="32" r="3.6" fill="#818CF8"/>
 </svg>
 
 # WaveCraft
 
-**基于 WebGPU 与原生 Rust 的零落盘 Multiwfn 3.8 / 2026.12 量子化学波函数工作台 — 4 平台离线内置轮子、`< 10⁻⁸ a.u.` GTO 精度、顶刊级 2D/3D 出图。**
+**基于 WebGL + WebGPU 与原生 Rust 的零落盘 Multiwfn 3.8 / 2026.12 量子化学波函数工作台 — Three.js WebGL2 3D 渲染、可选 WebGPU WGSL 零落盘轨道加速（自动回退 Web Worker CPU）、4 平台离线轮子、`< 10⁻⁸ a.u.` GTO 精度。**
 
 [![CI](https://github.com/yangdw2024/WaveCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/yangdw2024/WaveCraft/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/yangdw2024/WaveCraft?color=0ea5e9&label=Release)](https://github.com/yangdw2024/WaveCraft/releases)
@@ -105,21 +105,21 @@ brew install --formula https://github.com/yangdw2024/WaveCraft/releases/latest/d
 | :---: | :---: |
 | ![WaveCraft 暗色首页](docs/assets/wavecraft_home_dark.png) | ![WaveCraft 科研纯白首页](docs/assets/wavecraft_home_light.png) |
 
-| 3D 前线分子轨道（`benzene.fch` HOMO · 36k 三角面） | ESP 静电势映射表面（`H2O.fch` · 双单位 BWR 色标） |
+| 3D 前线分子轨道（`benzene.fch` HOMO #21 · 零落盘 WGSL） | ESP 静电势映射表面（`H2O.fch` · 双单位 BWR 色标） |
 | :---: | :---: |
 | ![HOMO 轨道等值面](docs/assets/wavecraft_orbital_homo.png) | ![ESP 双单位 BWR 映射表面](docs/assets/wavecraft_esp_bwr.png) |
 
-| 弱相互作用分析（`C2H4_HF.wfn` IGMH · 79k 散点） | ORCA 红外光谱与 3D 振动位移矢量（`CH4.out`） |
+| 弱相互作用分析（`C2H4_HF.wfn` IGMH · 79k 散点） | Gaussian 红外光谱与 Mode 11 联动（`NH3BF3_freq.out` · `1303 cm⁻¹`） |
 | :---: | :---: |
-| ![IGMH 弱相互作用](docs/assets/wavecraft_nci_rdg.png) | ![ORCA 3D 振动矢量](docs/assets/wavecraft_orca_vibration.png) |
+| ![IGMH 弱相互作用](docs/assets/wavecraft_nci_rdg.png) | ![Gaussian IR 与 3D 振动联动](docs/assets/wavecraft_orca_vibration.png) |
 
-| 多分子 HOMO/LUMO 能级对比图 | 多分子 UV-Vis 光谱叠加（0–1 归一化） |
+| 多分子 HOMO/LUMO 对比图（`H2O` · `CH3Cl` · `benzene`） | 多分子 UV-Vis 叠加（`acetic_acid` · `Asn` · `indigo`） |
 | :---: | :---: |
 | ![多分子 HOMO LUMO 对比](docs/assets/wavecraft_multimol_homo_lumo.png) | ![多分子 UV-Vis 叠加](docs/assets/wavecraft_multimol_uvvis.png) |
 
-| ESP 出版级套件 · 多分子并列对比与 25 项描述符 | ESP 通用工作流 · Multiwfn `12→9`（`Viridis` 调色板） |
+| ESP 出版级套件 · 多分子并列对比（`H2O` vs `CH3Cl`） | ESP 通用工作流 · Multiwfn `12→9`（`H2O` BWR 面积直方图） |
 | :---: | :---: |
-| ![ESP 多分子并列对比](docs/assets/wavecraft_esp_suite_compare.png) | ![ESP Viridis 调色板直方图](docs/assets/wavecraft_esp_suite_viridis.png) |
+| ![ESP 多分子并列对比](docs/assets/wavecraft_esp_suite_compare.png) | ![ESP BWR 面积直方图](docs/assets/wavecraft_esp_suite_viridis.png) |
 
 ---
 
@@ -128,7 +128,7 @@ brew install --formula https://github.com/yangdw2024/WaveCraft/releases/latest/d
 | 能力模块 | 状态 | 关键亮点 |
 | :--- | :---: | :--- |
 | **波函数中心与零拷贝读取** | `Production` | 128 KB 流式早停直读数 GB `.fchk`/`.molden`/`.wfn`/`.bmwfn`、原生文件弹窗、内置 Multiwfn 示例库 |
-| **3D 结构与零落盘轨道** | `Production` | WebGPU WGSL `4×4×4` 分块实时 MO + Multiwfn Cube 双引擎、IRREP（`6→39`）、双电子积分（`200→17`）、`.glb` 与 2×–4× PNG |
+| **3D 结构与零落盘轨道** | `Production` | Three.js WebGL2 3D 视口 + 可选 WebGPU WGSL `4×4×4` 零落盘轨道计算（自动回退 Web Worker CPU）+ Multiwfn Cube、IRREP（`6→39`）、双电子积分（`200→17`）、`.glb` 与 2×–4× PNG |
 | **实空间与通用 ESP 套件** | `Production` | 14 种场函数、双单位 BWR 色标、`12→0→9` 流式 `vtx.pdb` 重分箱、10 套调色板、25 项描述符三线表 |
 | **原子电荷（23 种模型）** | `Production` | 含 `EEQBC`/`QEq`/`EQEq`/`HLY`/`MMFF94`/`AM1-BCC`/`ABCG2`（ANSI 兼容版本护栏），支持 `;` 多片段 `Δq` |
 | **键级与轨道成分** | `Production` | Mayer / Wiberg / FBO / LBO / Mulliken / IBSI；可拖拽全屏能级阶梯（`±5..±20`）与多分子 HOMO/LUMO 图 |
@@ -146,7 +146,7 @@ brew install --formula https://github.com/yangdw2024/WaveCraft/releases/latest/d
 | :--- | :--- |
 | **[`CalChem`](https://github.com/yangdw2024/CalChem)** | 纯 Rust + 动态 CUDA 量化计算核（SCF / TD-DFT / 梯度，输出 `.fchk` 与 `QCSchema`） |
 | **[`MolForge`](https://github.com/yangdw2024/MolForge)** | 2D/3D 分子建模、构型前处理与多引擎调度中枢（`opv.molecule.v1`） |
-| **`WaveCraft`（本仓库）** | Multiwfn 波函数分析、零落盘 WebGPU 轨道与 `ecofig.style.v1` 2D 出版图母版 |
+| **`WaveCraft`（本仓库）** | Multiwfn 波函数分析、WebGL2 + WebGPU 零落盘轨道与 `ecofig.style.v1` 2D 出版图母版 |
 | **[`MolNova`](https://github.com/yangdw2024/MolNova)** | 原生 Rust `wgpu` 600 DPI 光追 3D 渲染与大体系轨迹回放（`molnova.scene.v1`） |
 
 ---
@@ -156,6 +156,7 @@ brew install --formula https://github.com/yangdw2024/WaveCraft/releases/latest/d
 - **不内置 Multiwfn**：请从 [Multiwfn 官网](http://sobereva.com/multiwfn/) 单独下载并加入 `PATH` 或设置 `Multiwfnpath` / `WAVECRAFT_MULTIWFN_PATH`。
 - **缺波函数报 `HTTP 400`**：`.log`/`.out`/`.xyz`/`.pdb` 不含波函数系数，请先通过 `formchk` 或 `orca_2mkl job -molden` 转换。
 - **旧版 `3.8` 拦截**：`HLY`/`MMFF94`/`AM1-BCC`/`ABCG2` 在旧版 `3.8` 下会静默退化到 Hirshfeld，因此主动 Fail-Closed 拦截。
+- **WebGL 与 WebGPU 区别**：3D 分子结构、轨道等值面、ESP 表面与振动矢量统一由 **Three.js WebGL2** 渲染；**WebGPU** 仅作为零落盘 MO 格点求值的可选 WGSL 计算加速器（不支持 WebGPU 的浏览器/显卡自动无感回退至 **Web Worker CPU**）。
 - **大网格抽稀**：`max dim > 160` 时 WebGL 实时等值面按步长 2 抽稀；定量指标请以 Multiwfn Menu 12 为准。
 - **未验证边界**：独显 WebGPU 压测、FOX7/大型 OPV 原始文件对及导出 `.47`/`.mwfn` 的第三方回读仍未宣称全过。
 

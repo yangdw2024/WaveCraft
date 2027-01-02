@@ -14,7 +14,7 @@
   <rect x="0" y="0" width="920" height="260" rx="18" fill="url(#bgL)" stroke="#cbd5e1" stroke-width="1.5"/>
   <rect x="24" y="18" width="872" height="2.5" rx="1.25" fill="url(#accentL)" opacity="0.9"/>
 
-  <text x="460" y="47" text-anchor="middle" fill="#0f172a" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="0.4">WaveCraft v4.1.11 · Zero-Disk WebGPU &amp; Rust Wavefunction Workbench</text>
+  <text x="460" y="47" text-anchor="middle" fill="#0f172a" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="0.4">WaveCraft v4.1.11 · WebGL2 + WebGPU &amp; Rust Wavefunction Workbench</text>
 
   <!-- Column 1: Inputs -->
   <rect x="34" y="72" width="210" height="148" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
@@ -35,7 +35,7 @@
   <rect x="332" y="103" width="256" height="33" rx="8" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
   <text x="460" y="124" text-anchor="middle" fill="#0c4a6e" font-family="JetBrains Mono,Consolas,monospace" font-size="11">Rust f64 GTO + Cube + Marching Cubes</text>
   <rect x="332" y="143" width="256" height="33" rx="8" fill="#ccfbf1" stroke="#5eead4" stroke-width="1"/>
-  <text x="460" y="164" text-anchor="middle" fill="#134e4a" font-family="JetBrains Mono,Consolas,monospace" font-size="11">WebGPU WGSL Zero-Disk MO (4×4×4)</text>
+  <text x="460" y="164" text-anchor="middle" fill="#134e4a" font-family="JetBrains Mono,Consolas,monospace" font-size="10.5">WebGL2 Render · WebGPU WGSL MO (CPU fallback)</text>
   <rect x="332" y="183" width="256" height="33" rx="8" fill="#e0e7ff" stroke="#a5b4fc" stroke-width="1"/>
   <text x="460" y="204" text-anchor="middle" fill="#312e81" font-family="JetBrains Mono,Consolas,monospace" font-size="11">Multiwfn 3.8 / 2026.12 Async Pool</text>
 
