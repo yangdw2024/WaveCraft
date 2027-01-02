@@ -1,25 +1,103 @@
 <div align="center">
 
+<svg width="78" height="78" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="WaveCraft Logo">
+  <rect width="64" height="64" rx="16" fill="#0B1324"/>
+  <rect x="1" y="1" width="62" height="62" rx="15" stroke="#38BDF8" stroke-opacity="0.35" stroke-width="2"/>
+  <path d="M18 32L29 21L46 38L35 49L18 32Z" fill="#38BDF8" fill-opacity="0.9"/>
+  <path d="M29 21L35 15L49 29L43 35L29 21Z" fill="#2DD4BF" fill-opacity="0.78"/>
+  <circle cx="46" cy="18" r="5" fill="#818CF8"/>
+</svg>
+
 # WaveCraft
 
-**High-Performance Rust + WebGL Quantum Chemistry Wavefunction Workbench for Multiwfn 3.8 / 2026.12**
+**Zero-disk WebGPU &amp; Rust quantum chemistry wavefunction workbench for Multiwfn 3.8 / 2026.12 — offline platform wheels, `< 10⁻⁸ a.u.` GTO parity, publication-ready 2D &amp; 3D exports.**
 
 [![CI](https://github.com/yangdw2024/WaveCraft/actions/workflows/ci.yml/badge.svg)](https://github.com/yangdw2024/WaveCraft/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/wavecraft-gui.svg)](https://pypi.org/project/wavecraft-gui/)
-[![npm](https://img.shields.io/npm/v/@yangdw2024/wavecraft.svg)](https://www.npmjs.com/package/@yangdw2024/wavecraft)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/yangdw2024/WaveCraft?color=0ea5e9&label=Release)](https://github.com/yangdw2024/WaveCraft/releases)
+[![PyPI](https://img.shields.io/pypi/v/wavecraft-gui?color=2563eb&label=PyPI)](https://pypi.org/project/wavecraft-gui/)
+[![npm](https://img.shields.io/npm/v/@yangdw2024/wavecraft?color=dc2626&label=npm)](https://www.npmjs.com/package/@yangdw2024/wavecraft)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24931956.svg)](https://doi.org/10.5281/zenodo.24931956)
-[![Release](https://img.shields.io/github/v/release/yangdw2024/WaveCraft?style=flat-square&color=2563eb&label=Release)](https://github.com/yangdw2024/WaveCraft/releases) [![Website](https://img.shields.io/badge/Website-Live_Portal-2563eb?style=flat-square&logo=githubpages&logoColor=white)](https://yangdw2024.github.io/WaveCraft/) [![Platform](https://img.shields.io/badge/platform-Windows_%7C_macOS_%7C_Linux-475569?style=flat-square)](https://github.com/yangdw2024/WaveCraft/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
 
-English | [简体中文](README_ZH.md) | [**Live 3D Playground (No Install)**](https://yangdw2024.github.io/WaveCraft/demo.html) | [Complete Tutorial (中文教程)](docs/TUTORIAL.md) | [Scientific Validation Report](docs/VALIDATION.md)
+<p>
+  <a href="https://yangdw2024.github.io/WaveCraft/">Website</a> ·
+  <a href="https://yangdw2024.github.io/WaveCraft/demo.html">Live 3D Playground</a> ·
+  <a href="https://yangdw2024.github.io/WaveCraft/manual.html">Interactive Manual</a> ·
+  <a href="./docs/TUTORIAL.md">中文教程</a> ·
+  <a href="./docs/VALIDATION.md">Validation Report</a> ·
+  <a href="./docs/OPV_ECOSYSTEM_BLUEPRINT.md">Ecosystem</a>
+</p>
 
-> **`v4.1.x LTS` Stability Line**: WaveCraft `v4.1.6` completes the v4.1 architecture, Multiwfn `2026.12.26` feature closure, and end-to-end 3D UI regression hardening. Maintenance releases follow a calm biweekly/monthly cadence focused on real user issues, Multiwfn contract stability, and cross-platform packaging.
+<p><strong>English</strong> · <a href="./README_ZH.md">简体中文</a></p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/hero-light.svg" />
+  <img src="./docs/assets/hero-light.svg" width="900" alt="WaveCraft v4.1.11 Dual-Engine Architecture" />
+</picture>
 
 </div>
 
+> **Scientific honesty notice (`v4.1.11`)**: WaveCraft wraps and visualizes **Multiwfn** (`3.8` / `2026.12.28`) alongside a native Rust `f64` GTO/Cube/Marching Cubes core. It does **not** bundle Multiwfn binaries. Periodic parsing (`.cif` / VASP / CP2K), `AI Quantum Agent`, and `Linux HPC Center` are **Experimental / Optional**; HTTP `200` never replaces convergence checks or reference validation. See [`docs/VALIDATION.md`](./docs/VALIDATION.md).
+
 ---
 
-WaveCraft pairs a native **Rust** computational core (Tokio async Multiwfn process isolation, 128 KB early-exit zero-copy streaming parsers, full-precision `f64` Gaussian Cube & Marching Cubes engine) with a **React 19 + TypeScript + Three.js (WebGL)** desktop workbench — featuring **6 refined dark themes + 3 crisp light/white themes**, **custom global font selection** (System, KaiTi, SimSun, Microsoft YaHei, `Times New Roman`, `Georgia`, `Arial`, monospace, or custom font name, `12–26 px`), and a **4-group collapsible sidebar**.
+## Install in 30 Seconds
+
+### Python (`pip` · Offline Platform Wheels) · Node.js (`npx`) · Source
+
+```bash
+# Recommended: self-contained platform wheels (zero runtime GitHub download)
+pip install -U --no-cache-dir wavecraft-gui
+wavecraft
+
+# Instant CLI run via Node.js (SHA-256 verified, fail-closed HTTPS)
+npx @yangdw2024/wavecraft
+
+# Homebrew (macOS arm64/Intel & Linux)
+brew install --formula https://github.com/yangdw2024/WaveCraft/releases/latest/download/wavecraft.rb
+```
+
+> **PEP 668 note (Debian 12 / Ubuntu 24.04 / Homebrew Python)**: Use `pipx install wavecraft-gui`, `uv tool install wavecraft-gui`, or `npx @yangdw2024/wavecraft`.
+>
+> **Ask your AI Agent to install it**:
+> ```text
+> Install WaveCraft (pip install -U --no-cache-dir wavecraft-gui), run `wavecraft-gui --version`, confirm Multiwfn is detected via PATH or Multiwfnpath, and verify `/api/health` responds cleanly.
+> ```
+
+### Direct GitHub Release Portable Bundles (`v4.1.11`)
+
+| Platform | Archive | Launch Command |
+| :--- | :--- | :--- |
+| **Windows (x64)** | [`wavecraft-v4.1.11-windows-x86_64.zip`](https://github.com/yangdw2024/WaveCraft/releases/latest) | Double-click **`WaveCraft.bat`** (or `wavecraft-app.exe`) |
+| **Linux (x64, glibc ≤ 2.17)** | [`wavecraft-v4.1.11-linux-x86_64.tar.gz`](https://github.com/yangdw2024/WaveCraft/releases/latest) | `./start_wavecraft.sh` |
+| **macOS (Apple Silicon)** | [`wavecraft-v4.1.11-macos-arm64.tar.gz`](https://github.com/yangdw2024/WaveCraft/releases/latest) | `./start_wavecraft.sh` *(auto-clears quarantine)* |
+| **macOS (Intel)** | [`wavecraft-v4.1.11-macos-x86_64.tar.gz`](https://github.com/yangdw2024/WaveCraft/releases/latest) | `./start_wavecraft.sh` |
+| **Checksums** | [`SHA256SUMS.txt`](https://github.com/yangdw2024/WaveCraft/releases/latest/download/SHA256SUMS.txt) | Byte-for-byte release integrity manifest |
+
+Default URL: `http://127.0.0.1:18420` (`--port <PORT>`, `--no-open`, `--self-test`, `--version`).
+
+---
+
+## Verified Benchmarks & Parity
+
+<p align="center">
+  <img src="./docs/assets/bench_overview.svg" width="900" alt="WaveCraft v4.1.11 Verified Benchmarks Summary" />
+</p>
+
+| Verification Domain | Reference Ground Truth | Measured Result |
+| :--- | :--- | :--- |
+| **Cube Voxel Parsing** | Independent `f64` / NumPy (`4` Cubes, `1,325,699` voxels) | Max diff **`0.00e+00`** |
+| **Marching Cubes Area (`ρ=0.001`)** | Multiwfn Menu 12 (`H2O` `43.15` / `CH3Cl` `80.87 Å²`) | **`43.29`** (**0.31%**) / **`81.06 Å²`** (**0.24%**) |
+| **Marching Cubes Volume (`ρ=0.001`)** | Multiwfn Menu 12 (`H2O` `26.24` / `CH3Cl` `63.16 Å³`) | **`26.40`** (**0.60%**) / **`63.49 Å³`** (**0.52%**) |
+| **GTO Zero-Disk Parity** | Multiwfn `2026.12.26` (`8` systems, `5D/7F/9G` shells) | **`< 10⁻⁸ a.u.`** RMSE |
+| **Header Streaming Scan** | `p4-PM6` (`5.63 GB`, `626` atoms, 128 KB chunk scan) | **`41.3 ms`** (**901×** vs full parse) |
+| **Linux Functional Matrix** | Independent Multiwfn `2026.12.28 noGUI` (after ANSI + export fixes) | **`96 / 96`** matrix · **`78 / 78`** API calls |
+| **Gaussian `.out`/`.log` Parser** | `7` official `.out` fixtures + `ethanol_triplet.fch` | Exact Fortran `5F10.5` parsing; no negative open-shell global gaps |
+
+Full error matrices and reproduction scripts: [`docs/VALIDATION.md`](./docs/VALIDATION.md) & [`tests/scientific_validation/`](./tests/scientific_validation/).
+
+---
 
 ## Visual Showcase
 
@@ -45,154 +123,52 @@ WaveCraft pairs a native **Rust** computational core (Tokio async Multiwfn proce
 
 ---
 
-## Module Guide (4 Collapsible Sidebar Groups · 14 Workspaces)
+## Capability Matrix (4 Groups · 14 Workspaces)
 
-### 1. Data & 3D Viewport
-- **File Hub (`波函数中心`)**: Native OS file picker for zero-copy multi-GB inspection (189.4 MB OPV dimer parsed in **20.5 ms**), built-in Multiwfn example library browser, recent files, and engine/thread configuration.
-- **3D Structure & Orbitals (`3D 结构与轨道`)**: Dual-engine molecular orbital rendering — **WebGPU WGSL Zero-Disk Real-Time MO Preview** (`4×4×4` tiled compute shader evaluating `.fchk`/`.molden`/`.wfn`/`.wfx` plus bridged `.bmwfn`/`.mwfn` GTO shells in memory with `< 1e-8 a.u.` parity vs. Multiwfn `2026.12.26`, zero `.cub` disk writes, zero subprocess overhead, and live zero-latency Isovalue scrubbing, with automatic Web Worker CPU fallback) alongside **Multiwfn Cube (`Menu 5 → 4`)**; built-in **Orbital & Electronic-State IRREP + Purity Decomposition (`Menu 6 → 39`, `orbsym.txt`)** and **OpenMP 2e Coulomb `(ii|jj)` / Exchange `(ij|ij)` Integrals (`Menu 200 → 17`, `ΔE_ST ≈ 2K`)**; Ball-stick / CPK Spacefill / Wireframe / Licorice styles, atom distance/angle/dihedral picking, box/lasso selection with undo/redo, binary `.glb` 3D export, and **2×–4× transparent/white PNG export** (always decoupled from UI theme).
-- **Real-Space Analysis (`实空间分析`)**: 14 real-space fields with 2D slice heatmaps and 3D isosurfaces, **ESP-mapped surfaces** ($\rho = 0.001\text{ a.u.}$) with VMD-standard dual-unit BWR colorbars (`kcal/mol` + `a.u.`/`eV`), bounded `float32`-LE cube streaming (`/api/cube/{id}/stream`), OS RAM headroom guards, and the built-in **Universal ESP Publication Suite** (one-click Multiwfn Menu `12→0→9` with custom interval count & optional cube export, zero-recompute folder import, pasted-text parsing, streaming `vtx.pdb` re-binning, 10 scientific colormaps + 4 journal palettes, 25-descriptor multi-molecule comparison table with CSV/Word/LaTeX export, and configurable relative-path VMD `.tcl` generator).
-
-### 2. Electronic Structure & Spectra
-- **Atomic Charges (`原子电荷`)**: **23 schemes** (including Multiwfn `2026.12.24+` `EEQBC`, `QEq`, `EQEq`, `HLY`, `MMFF94`, `AM1-BCC`, `ABCG2` with fail-closed version guard on legacy `3.8`, plus geometry-only fast charge evaluation directly on `.xyz` / `.pdb` / `.cif` / `.mol2` structures), 3D charge coloring, and multi-model comparison tables.
-- **Bond Orders (`键级分析`)**: Mayer, Wiberg, Fuzzy (FBO), Laplacian (LBO), Mulliken, and IBSI with interactive charts and CSV / Word / LaTeX export.
-- **Orbital Composition (`轨道成分`)**: Single-molecule MO breakdown **plus Multi-Molecule HOMO/LUMO Energy Level Diagrams** (hollow bars, filled bars, level lines, adaptive spacing, optional transparent MO thumbnails, reference level line, draggable `FloatingPlotCard`). State persists across TopBar molecule switching.
-- **DOS (`DOS 态密度`)**: Gaussian/Lorentzian broadened TDOS with HOMO/LUMO markers, band gap callout, journal presets, and 7 export formats.
-- **Spectra (`光谱分析`)**: **ORCA 4–7 & Gaussian** IR / Raman / UV-Vis / ECD / VCD / NMR parsing (auto UTF-16LE/UTF-8/GBK decoding), IR default double-reversed axes, **GaussView-style click-to-animate 3D normal modes & displacement vectors**, and **Multi-Molecule Spectrum Overlays** (normalized 0–1).
-- **Weak Interactions (`弱相互作用`)**: NCI(RDG) / IGM / IGMH / mIGM / IRI / DORI with BFS covalent-bond fragment auto-detection, properly cased `sign(λ₂)ρ` labels, synchronized BGR colorbars, and full-precision raw binary scatter export.
-
-### 3. Advanced & Export Tools
-- **Advanced Quantum Tools (`高级量子工具`)**: QTAIM critical points, aromaticity (HOMA/Bird/PDI/FLU/MCI/Shannon), Fuzzy LI/DI, Conceptual DFT (OW-Fukui), **fragment dipole moments** (BFS auto-split + per-fragment styles/visibility), MPP/SDP planarity with 3D $d_s$ BWR coloring, ESP surface descriptors, and **async batch queue** (up to 500 molecules with resume).
-- **Function Menu (`全功能菜单 CLI`)**: 30 categories / 120+ Multiwfn menu templates, embedded interactive console, raw-command escape hatch, custom JSON templates, and `.sh` / `.bat` script export.
-- **Export Hub (`导出与归档`)**: Custom output directory, automatic pre-overwrite backups, one-click archive rollback, existing-artifact reuse scanning, and **RFC 5987 UTF-8 safe download headers** (zero CJK filename mojibake).
-
-### 4. AI Agent & HPC
-- **AI Quantum Agent (`AI 量子智能体`)**: Default zero-key **Prompt Relay**, local **Ollama**, allowlisted official CLI bridges (`codex` / `gemini`), and custom OpenAI-compatible endpoints with strict SSRF & server-key isolation; `DOMPurify`-sanitized Markdown/KaTeX rendering.
-- **Linux HPC Center (`Linux 智算中心`)**: Auto-discovers `~/.ssh/config` and WSL2 distros, SFTP file manager, remote terminal, remote Multiwfn offload, read-only Slurm/SGE/PBS cluster probe, and safe job script generator (passwords/keys stripped before disk write).
+| Capability | Status | Key Features |
+| :--- | :---: | :--- |
+| **File Hub & Zero-Copy Inspect** | `Production` | 128 KB streaming early-exit for multi-GB `.fchk`/`.molden`/`.wfn`/`.bmwfn`, native OS picker, Multiwfn example library |
+| **3D Structure & Zero-Disk MO** | `Production` | WebGPU WGSL `4×4×4` tiled MO compute + Multiwfn Cube dual engine, IRREP (`6→39`), 2e integrals (`200→17`), `.glb` & 2×–4× PNG |
+| **Real-Space & Universal ESP Suite** | `Production` | 14 fields, dual-unit BWR colorbars, Menu `12→0→9` streaming `vtx.pdb` re-binning, 10 colormaps, 25-descriptor 3-line tables |
+| **Atomic Charges (`23` schemes)** | `Production` | Includes `EEQBC`, `QEq`, `EQEq`, `HLY`, `MMFF94`, `AM1-BCC`, `ABCG2` (ANSI-safe version guard), multi-fragment `;`-separated `Δq` |
+| **Bond Orders & Orbital Composition** | `Production` | Mayer / Wiberg / FBO / LBO / Mulliken / IBSI; resizable MO ladder (`±5..±20`) + multi-mol HOMO/LUMO diagram |
+| **DOS, Spectra & 3D Vibrations** | `Production` | ORCA 4–7 & Gaussian IR/Raman/UV-Vis/ECD/VCD/NMR, 3D normal-mode vectors, isolated `compare` multi-mol overlay controls |
+| **Weak Interactions & Exports** | `Production` | NCI / IGM / IGMH / mIGM / IRI / DORI, synchronized 4-layout fragment tinting, `.47`/`.mwfn`/`.bmwfn` exports, offline 3D HTML |
+| **Advanced Tools & CLI Menu** | `Production` | QTAIM, aromaticity, Fuzzy LI/DI, CDFT, fragment dipoles, MPP/SDP planarity, `POD2L`/`DIPRO`, 120+ menu templates, batch queue |
+| **AI Quantum Agent & Linux HPC** | `Extended` | Prompt relay / Ollama / official CLI bridges (SSRF guarded), SSH/WSL2 SFTP, read-only Slurm/SGE/PBS probe, remote Cube stream |
+| **Periodic Systems (`.cif`/VASP/CP2K)** | `Preview` | Supercell expansion & `ISPIN=2` / `.pdos` parsing with `|det| > 1e-8` guards; external solid-state parity pending |
 
 ---
 
-## Scientific Validation Summary
+## Ecosystem Integration
 
-WaveCraft maintains a public, reproducible [**Scientific Validation Suite**](tests/scientific_validation/) (`16` self-contained fixtures + `15` live Multiwfn benchmarks). Full error matrices and reproduction commands are in [**`docs/VALIDATION.md`**](docs/VALIDATION.md).
-
-| Verification Domain | Reference Ground Truth | Measured Result |
-| :--- | :--- | :--- |
-| Gaussian Cube scalar parsing (`531k` voxels) | Independent `f64` reference parser | Max pointwise diff **`0.000e+00`** (`< 1e-6` gate) |
-| Marching Cubes surface area (`H2O` / `CH3Cl`, $\rho=0.001$) | Multiwfn Menu 12 (`43.15` / `80.87 Å²`) | **`43.29`** (**0.31%**) / **`81.06 Å²`** (**0.24%**) |
-| Marching Cubes enclosed volume (`H2O` / `CH3Cl`) | Multiwfn Menu 12 (`26.24` / `63.16 Å³`) | **`26.40`** (**0.60%**) / **`63.49 Å³`** (**0.52%**) |
-| Frontier orbital gaps (closed, open UKS, ECP Pt/Au) | Live Multiwfn (`9` `.fch/.fchk` systems) | **`0.0000 eV`** delta across all 9 systems |
-| OPV tetramers & NFAs (`Y6`/`BTP-4Br`/`NFA-B`/`p4-D18`/`p4-PM6`) + `G16`/`CalChem`/`REST` | Live Multiwfn `2026.12.11` (`9` cross-checked) | **`0.00e+00 Ha`** `ΔE` across all 9; **`p4-PM6` 5.63 GB (626 atoms)** opens in **`41.3 ms`** (`901×` faster) |
-| Real OPV ESP Suite (`NFA-A` / `NFA-B`, `114k–130k` vertices) | Multiwfn Menu `12→0→9` outputs | **`19.8–37.0 ms`** streaming re-binning + 25 descriptors |
-
----
-
-## Quick Start
-
-### Option 1: GitHub Releases Portable Bundle (Recommended — No Python / Node.js Required)
-
-Download the prebuilt archive for your platform from [GitHub Releases (Latest)](https://github.com/yangdw2024/WaveCraft/releases/latest), extract, and run directly:
-
-| Platform | Package | How to Launch |
-| :--- | :--- | :--- |
-| **Windows (x64)** | `wavecraft-v*-windows-x86_64.zip` | Extract and double-click **`WaveCraft.bat`** (or `wavecraft-app.exe`) — auto-opens your browser |
-| **Linux (x64)** | `wavecraft-v*-linux-x86_64.tar.gz` | Extract and run `./start_wavecraft.sh` (or `./wavecraft-app`) |
-| **macOS (Apple Silicon)** | `wavecraft-v*-macos-arm64.tar.gz` | Extract and run `./start_wavecraft.sh` *(clears Gatekeeper quarantine automatically)* |
-| **macOS (Intel)** | `wavecraft-v*-macos-x86_64.tar.gz` | Extract and run `./start_wavecraft.sh` *(or `xattr -d com.apple.quarantine ./wavecraft-app`)* |
-
-- All release archives are accompanied by `SHA256SUMS.txt` for integrity verification. If WaveCraft is already running, launching it again reuses the running server and opens the browser window directly.
-- **Mainland China / Slow GitHub Downloads**: Prefix any GitHub Release asset URL with a community download mirror (e.g., `https://ghfast.top/<release_asset_url>`), or use the `pip` / `npx` CLI alternatives below.
-
-### Option 2: npm / npx (CLI Alternative)
-```bash
-npx @yangdw2024/wavecraft
-```
-Auto-downloads the SHA-256-verified native binary for your OS from GitHub Releases (no system Python / PEP 668 issues), falling back gracefully to the Python launcher if needed.
-
-### Option 3: PyPI (CLI Alternative)
-```bash
-pip install -U wavecraft-gui
-wavecraft
-```
-*(Auto-fetches and verifies the same 4-target prebuilt native binary. On PEP 668 systems such as Debian 12 / Ubuntu 24.04 / Homebrew macOS, use `pipx install wavecraft-gui` or `uv tool install wavecraft-gui`.)*
-
-### Option 4: Homebrew (macOS Apple Silicon / Intel & Linux)
-```bash
-brew install --formula https://github.com/yangdw2024/WaveCraft/releases/latest/download/wavecraft.rb
-wavecraft
-```
-*(Installs the SHA-256-stamped prebuilt native binary + SPA bundle directly into Homebrew Cellar; also supports `--HEAD` from-source builds via `packaging/homebrew/wavecraft.rb`.)*
-
-### Option 5: Conda / Mamba / Pixi (`rattler-build` CEP-13 Recipes)
-```bash
-# Build & install the conda-forge v1 noarch recipe or native Rust+Frontend recipe locally:
-rattler-build build --recipe packaging/conda-forge/recipe.yaml
-# Or native binary package:
-rattler-build build --recipe packaging/conda-forge/native-recipe.yaml
-```
-
-### Option 6: Build from Source
-```bash
-cd frontend && pnpm install --frozen-lockfile && pnpm run build && cd ..
-export Multiwfnpath=/path/to/Multiwfn_2026.12.11_bin_Linux_noGUI   # Linux / macOS
-cargo run --release --bin wavecraft-app -- --port 18420
-```
-
-Default URL: `http://127.0.0.1:18420` (supports `--port <PORT>`, `--no-open`, `--self-test`, `--version`).
-
----
-
-## Common Errors & Troubleshooting
-
-| Symptom | Cause & Fix |
+| Repository | Role in the OPV / QC Pipeline |
 | :--- | :--- |
-| `400` error when running ESP / Charges / Bonds / AIM / IGMH | Input is a log/coordinate file (`.log`/`.out`/`.xyz`/`.pdb`) without wavefunction data. Convert via `formchk` or `orca_2mkl job -molden` first. |
-| `HLY` / `MMFF94` / `AM1-BCC` / `ABCG2` blocked | These Menu 7 (`27..30`) schemes require **Multiwfn `2026.12.11+`**. Legacy `3.8 (2026-Jan-7)` silently falls through to Hirshfeld, so WaveCraft fails closed. |
-| `pip install` fails with `externally-managed-environment` (PEP 668) | Use `npx @yangdw2024/wavecraft`, `pipx install wavecraft-gui`, or `uv tool install wavecraft-gui`. |
-| `.gbw` or `.chk` conversion fails | Binary checkpoints are version/platform bound. Export `.molden.input` (same ORCA version) or `.fchk` on the originating machine. |
-| Empty intermolecular IGMH surface | Without fragment splits, Multiwfn outputs only `δg_intra`. Click auto-fill fragments (e.g., `1-6; c` where `c` is the complementary set). |
-| `forrtl 59` / `forrtl 24` in raw console | `59` = wrong input type (e.g., dipole origin `-10` expects two lines: coords + unit `1/2`); `24` = command stream ended early without `q`. |
-| Does Light/Dark UI theme affect exported figures? | No. UI themes, fonts, and sizes affect only the chrome; 3D/SVG publication exports stay strictly transparent or pure white. |
+| **[`CalChem`](https://github.com/yangdw2024/CalChem)** | Pure-Rust + dynamic-CUDA SCF / TD-DFT / gradient engine producing `.fchk` & `QCSchema` |
+| **[`MolForge`](https://github.com/yangdw2024/MolForge)** | 2D/3D molecular builder, conformer prep & multi-engine scheduler (`opv.molecule.v1`) |
+| **`WaveCraft` *(this repo)*** | Multiwfn wavefunction analysis, zero-disk WebGPU MO & `ecofig.style.v1` 2D figure master |
+| **[`MolNova`](https://github.com/yangdw2024/MolNova)** | Native Rust `wgpu` 600 DPI path-traced 3D renderer & large-scale trajectory viewer (`molnova.scene.v1`) |
 
 ---
 
-## Ecosystem Boundaries
+## Troubleshooting & Known Limits
 
-- **WaveCraft** (this repo): Wavefunction & real-space analysis workbench built around **Multiwfn**.
-- **CalChem**: Standalone quantum chemistry SCF/optimization solver core.
-- **MolForge**: AI-native molecular preparation, geometry editing, and workflow orchestration.
-- **MolNova**: Native GPU molecular/trajectory visualization engine.
-
-## Known Limitations
-
-- **Multiwfn Menu Contract**: Automated command scripts are calibrated against **Multiwfn `2026.12.11`** (backward-compatible with `3.8 / 2026-Jan-7`); older 3.7 builds should use the raw command runner.
-- **Large Grid Striding**: Volumetric cubes with `max(nx, ny, nz) > 160` stride by 2 during real-time WebGL Marching Cubes rendering; use Multiwfn Menu 12 outputs for exact quantitative surface descriptors.
-- **Periodic Systems (`Experimental`)**: `crates/wavecraft-core/src/pbc.rs` provides experimental parsing for `.cif`, VASP `POSCAR`/`DOSCAR`/`EIGENVAL`, and CP2K `.pdos` plus supercell expansion (with `|det(lattice)| > 1e-8` guards); periodic wavefunctions and external solid-state benchmark parity are not yet validated.
-- **External Binary**: WaveCraft does not bundle Multiwfn; install [Multiwfn](http://sobereva.com/multiwfn/) separately and place it on `PATH` or set `Multiwfnpath`.
-
-## Module Boundaries: Core vs. Extended
-
-- **Core (Primary focus)**: File Hub, 3D Structure & Orbitals, Real-Space & Universal ESP Suite, Atomic Charges, Bond Orders, Orbital Composition & Multi-Mol HOMO/LUMO, DOS, Spectra & 3D Vibration Sync, Weak Interactions (NCI/IGM/IGMH/IRI/DORI), Publication Export & Standalone 3D HTML.
-- **Extended (Maintenance mode / optional)**: `AI Quantum Agent`, `Linux HPC Center` (incl. remote Cube streaming), and `Experimental` periodic parsing (`.cif` / VASP / CP2K).
+- **No bundled Multiwfn**: Install [Multiwfn](http://sobereva.com/multiwfn/) separately and place it on `PATH` or set `Multiwfnpath` / `WAVECRAFT_MULTIWFN_PATH`.
+- **Wavefunction-only `HTTP 400`**: `.log`/`.out`/`.xyz`/`.pdb` files cannot run ESP/AIM/IGMH/Charges; convert via `formchk` or `orca_2mkl job -molden`.
+- **Legacy `3.8` vs `2026.12+`**: `HLY`, `MMFF94`, `AM1-BCC`, and `ABCG2` fail closed on legacy Multiwfn `3.8` (which silently falls through to Hirshfeld).
+- **Large grids (`max dim > 160`)**: Real-time WebGL Marching Cubes strides by 2; use Multiwfn Menu 12 outputs for exact quantitative surface descriptors.
+- **Unverified edges**: Hardware discrete-GPU WebGPU stress tests, FOX7/large-scale OPV original pairs, and third-party read-back of exported `.47`/`.mwfn` remain outside our automated claim scope.
 
 ## Citation & Acknowledgements
 
-WaveCraft relies on **Multiwfn** (free & open-source Fortran 95 software by **Prof. Tian Lu / sobereva**). **If you use Multiwfn (directly or via WaveCraft) in published research, you must cite both core Multiwfn papers** (plus any method-specific papers prompted by Multiwfn, e.g. MPI/IGMH/ESP):
+WaveCraft calls **Multiwfn** (free & open-source Fortran 95 software by **Prof. Tian Lu / sobereva**). **When publishing results obtained via Multiwfn (directly or through WaveCraft), you must cite both core Multiwfn papers** (plus method-specific papers prompted by Multiwfn):
 
 1. Tian Lu, Feiwu Chen, *Multiwfn: A multifunctional wavefunction analyzer*, *J. Comput. Chem.* **2012**, *33*, 580–592. DOI: [`10.1002/jcc.22885`](https://doi.org/10.1002/jcc.22885)
 2. Tian Lu, *A comprehensive electron wavefunction analysis toolbox for chemists, Multiwfn*, *J. Chem. Phys.* **2024**, *161*, 082503. DOI: [`10.1063/5.0216272`](https://doi.org/10.1063/5.0216272)
 
-If WaveCraft's GUI, ESP Suite, or publication export workflows also helped your work, citing WaveCraft's permanent **Zenodo Concept DOI** (always resolves to the latest release) is appreciated *(optional; never replaces the two Multiwfn citations above)*:
-
-- **WaveCraft**: `yangdw2024/WaveCraft`, Zenodo Concept DOI: [`10.5281/zenodo.24931956`](https://doi.org/10.5281/zenodo.24931956) (see [`CITATION.cff`](CITATION.cff))
+Optional WaveCraft software citation (does not replace the Multiwfn citations above):
+- **WaveCraft**: `yangdw2024/WaveCraft`, Zenodo Concept DOI: [`10.5281/zenodo.24931956`](https://doi.org/10.5281/zenodo.24931956) ([`CITATION.cff`](CITATION.cff))
 
 **Community Acknowledgements**:
-- Heartfelt thanks to **[@Stardust0831](https://github.com/Stardust0831) (Jiacheng Xu)** for contributing **PR #1** (ESP polarity & BGR colorbar consistency), **PR #2** (indexed Marching Cubes, `WCISO001` binary streaming, decoupled ESP recoloring & `InstancedMesh` batching), **PR #3** (standalone gzip-compressed offline 3D HTML export), and **PR #4** (remote HPC Cube streaming over SSH/WSL).
-- Key visualization and streaming patterns in PR #2/#3/#4 are inspired by and adapted from **[`janosh/matterviz`](https://github.com/janosh/matterviz)** (rolling edge-cache Marching Cubes, gzip standalone HTML export, and remote volume streaming protocol).
-- Thanks to the **Computational Chemistry Commune (`bbs.keinsci.com`)** users for real-world bug reports and feedback.
-
-## Links
-
-- **GitHub**: https://github.com/yangdw2024/WaveCraft
-- **PyPI**: https://pypi.org/project/wavecraft-gui/
-- **npm**: https://www.npmjs.com/package/@yangdw2024/wavecraft
-- **Validation Report**: [docs/VALIDATION.md](docs/VALIDATION.md)
+- Thanks to **[@Stardust0831](https://github.com/Stardust0831) (Jiacheng Xu)** for **PR #1–#4** (ESP polarity/BGR colorbar, indexed Marching Cubes & `WCISO001` streaming, standalone gzip 3D HTML export, remote HPC Cube streaming; inspired in part by [`janosh/matterviz`](https://github.com/janosh/matterviz)).
+- Thanks to **Computational Chemistry Commune (`bbs.keinsci.com`)** users for real-world bug reports and verification feedback.

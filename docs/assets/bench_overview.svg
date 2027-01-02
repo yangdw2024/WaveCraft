@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 270" width="920" height="270" role="img" aria-label="WaveCraft v4.1.11 Verified Benchmarks Summary">
+  <rect x="0" y="0" width="920" height="270" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="32" y="34" fill="#0f172a" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="700">Verified Parity &amp; Streaming Benchmarks (WaveCraft v4.1.11)</text>
+  <text x="32" y="54" fill="#475569" font-family="Arial,Helvetica,sans-serif" font-size="11.5">Measured against Multiwfn 3.8 / 2026.12.28 (noGUI Linux &amp; Win64) and independent f64 / NumPy parsers</text>
+
+  <!-- Card 1 -->
+  <rect x="32" y="74" width="204" height="84" rx="10" fill="#f0f9ff" stroke="#7dd3fc" stroke-width="1"/>
+  <text x="48" y="97" fill="#0369a1" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700">CUBE VOXEL PARITY</text>
+  <text x="48" y="127" fill="#0c4a6e" font-family="Arial,Helvetica,sans-serif" font-size="24" font-weight="700">0.00e+00</text>
+  <text x="48" y="146" fill="#475569" font-family="Arial,Helvetica,sans-serif" font-size="10.5">1,325,699 voxels (4 Cubes)</text>
+
+  <!-- Card 2 -->
+  <rect x="250" y="74" width="204" height="84" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1"/>
+  <text x="266" y="97" fill="#047857" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700">FUNCTIONAL MATRIX</text>
+  <text x="266" y="127" fill="#064e3b" font-family="Arial,Helvetica,sans-serif" font-size="24" font-weight="700">96 / 96</text>
+  <text x="266" y="146" fill="#475569" font-family="Arial,Helvetica,sans-serif" font-size="10.5">+ 78/78 API calls (ANSI + export)</text>
+
+  <!-- Card 3 -->
+  <rect x="468" y="74" width="204" height="84" rx="10" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1"/>
+  <text x="484" y="97" fill="#4338ca" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700">5.63 GB HEADER SCAN</text>
+  <text x="484" y="127" fill="#312e81" font-family="Arial,Helvetica,sans-serif" font-size="24" font-weight="700">41.3 ms</text>
+  <text x="484" y="146" fill="#475569" font-family="Arial,Helvetica,sans-serif" font-size="10.5">p4-PM6 (626 atoms · 901× scan)</text>
+
+  <!-- Card 4 -->
+  <rect x="686" y="74" width="202" height="84" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1"/>
+  <text x="702" y="97" fill="#b45309" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700">GTO ZERO-DISK PARITY</text>
+  <text x="702" y="127" fill="#78350f" font-family="Arial,Helvetica,sans-serif" font-size="24" font-weight="700">&lt; 10⁻⁸ a.u.</text>
+  <text x="702" y="146" fill="#475569" font-family="Arial,Helvetica,sans-serif" font-size="10.5">5D/7F/9G shells vs. Multiwfn</text>
+
+  <!-- Horizontal error comparison bars -->
+  <text x="32" y="185" fill="#0f172a" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="700">Marching Cubes Relative Deviation vs. Multiwfn Menu 12 (ρ = 0.001 a.u.)</text>
+
+  <text x="32" y="210" fill="#334155" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700">CH3Cl Area</text>
+  <rect x="128" y="198" width="160" height="14" rx="4" fill="#f1f5f9"/>
+  <rect x="128" y="198" width="48" height="14" rx="4" fill="#0072B2"/>
+  <text x="296" y="209" fill="#0f172a" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700">0.24% (81.06 vs 80.87 Å²)</text>
+
+  <text x="32" y="232" fill="#334155" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700">H2O Area</text>
+  <rect x="128" y="220" width="160" height="14" rx="4" fill="#f1f5f9"/>
+  <rect x="128" y="220" width="62" height="14" rx="4" fill="#009E73"/>
+  <text x="296" y="231" fill="#0f172a" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700">0.31% (43.29 vs 43.15 Å²)</text>
+
+  <text x="500" y="210" fill="#334155" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700">CH3Cl Vol</text>
+  <rect x="576" y="198" width="160" height="14" rx="4" fill="#f1f5f9"/>
+  <rect x="576" y="198" width="104" height="14" rx="4" fill="#E69F00"/>
+  <text x="744" y="209" fill="#0f172a" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700">0.52% (63.49 vs 63.16 Å³)</text>
+
+  <text x="500" y="232" fill="#334155" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700">H2O Vol</text>
+  <rect x="576" y="220" width="160" height="14" rx="4" fill="#f1f5f9"/>
+  <rect x="576" y="220" width="120" height="14" rx="4" fill="#D55E00"/>
+  <text x="744" y="231" fill="#0f172a" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700">0.60% (26.40 vs 26.24 Å³)</text>
+
+  <text x="888" y="255" text-anchor="end" fill="#64748b" font-family="Arial,Helvetica,sans-serif" font-size="10">Okabe-Ito colorblind-safe palette · Full matrix in docs/VALIDATION.md</text>
+</svg>
