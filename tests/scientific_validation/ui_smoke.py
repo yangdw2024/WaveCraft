@@ -384,6 +384,9 @@ class PlaywrightPageAdapter:
                 "--enable-unsafe-swiftshader",
                 "--ignore-gpu-blocklist",
             ],
+            # Ubuntu runners provide a sandbox-enabled system Chrome. Keep the
+            # temporary Playwright profile and the same rendering assertions.
+            channel="chrome" if os.getenv("WAVECRAFT_USE_RUNNER_CHROME") == "1" else None,
             chromium_sandbox=True,
         )
         self._page = self._browser.new_page(viewport={"width": width, "height": height})

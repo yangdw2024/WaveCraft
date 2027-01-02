@@ -100,12 +100,14 @@ jobs:
           pnpm run build
       - name: Build wavecraft-app binary
         run: cargo build --release --locked --bin wavecraft-app
-      - name: Install Playwright Chromium
+      - name: Install Playwright and verify runner Chrome
         run: |
           python -m pip install --upgrade pip
           python -m pip install "playwright>=1.52,<2"
-          python -m playwright install chromium --with-deps
+          google-chrome --version
       - name: Run headless browser UI smoke
+        env:
+          WAVECRAFT_USE_RUNNER_CHROME: "1"
         run: |
           python -m py_compile tests/scientific_validation/ui_smoke.py
           ./target/release/wavecraft-app --port 18426 --no-open --auth-token ci-smoke-boot-token &
