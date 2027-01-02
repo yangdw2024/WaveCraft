@@ -57,3 +57,13 @@ paper/*.log
 paper/*.out
 paper/*.pdf
 paper/*.docx
+wavecraft_e2e_evidence_4.1.10/
+# Immutable/generated E2E evidence is audited separately from source redlines.
+WaveCraft-4.1.10-E2E-Evidence.zip
+wavecraft_e2e_evidence_round2/
+wavecraft_e2e_evidence_round3/
+WaveCraft-4.1.10-E2E-Evidence-Round2.zip
+WaveCraft-4.1.10-E2E-Evidence-Round3.zip
+wavecraft_e2e_evidence_round4/
+WaveCraft-4.1.10-E2E-Evidence-Round4.zip
+WaveCraft-4.1.10-E2E-Evidence-Round4.zip.sha256

@@ -5,13 +5,13 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use wavecraft_core::parser::{
     compute_esp_histogram_from_vtx_pdb, generate_vmd_esp_tcl_with_options,
-    parse_esp_extrema_from_pdb, parse_esp_surfarea_txt, parse_esp_surface, EspHistogramBin,
+    parse_esp_extrema_from_pdb, parse_esp_surface, parse_esp_surfarea_txt, EspHistogramBin,
     EspSurfaceExtremum, EspSurfaceResult, VmdEspOptions,
 };
 
+use crate::require_wavefunction_file;
 use crate::security::strip_matching_outer_quotes;
 use crate::state::{err_resp, resolve_multiwfn_timeout, ApiError, AppState};
-use crate::require_wavefunction_file;
 
 #[derive(Deserialize)]
 pub(crate) struct EspSuiteLoadReq {
@@ -338,7 +338,12 @@ pub(crate) async fn esp_suite_run_menu12_handler(
     let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
     let res = state
         .engine
-        .run_multiwfn(clean_path, &cmds, "ESP 出版级定量工作流 (Menu 12)", timeout_secs)
+        .run_multiwfn(
+            clean_path,
+            &cmds,
+            "ESP 出版级定量工作流 (Menu 12)",
+            timeout_secs,
+        )
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
@@ -364,8 +369,7 @@ pub(crate) async fn esp_suite_run_menu12_handler(
     };
 
     let vtx_file = find_matching_file(&run_dir, &["_vtx.pdb"], &["vtx.pdb"]);
-    let extrema_file =
-        find_matching_file(&run_dir, &["_surfanalysis.pdb"], &["surfanalysis.pdb"]);
+    let extrema_file = find_matching_file(&run_dir, &["_surfanalysis.pdb"], &["surfanalysis.pdb"]);
     let mol_pdb = {
         let exact = run_dir.join(&mol_pdb_name);
         if exact.is_file() {
@@ -374,7 +378,11 @@ pub(crate) async fn esp_suite_run_menu12_handler(
             find_matching_file(&run_dir, &["_mol.pdb"], &["mol.pdb"])
         }
     };
-    let density_cub = find_matching_file(&run_dir, &["_density.cub", "_surf.cub"], &["density.cub", "surf.cub"]);
+    let density_cub = find_matching_file(
+        &run_dir,
+        &["_density.cub", "_surf.cub"],
+        &["density.cub", "surf.cub"],
+    );
     let totesp_cub = find_matching_file(
         &run_dir,
         &["_totesp.cub", "_esp.cub", "_mapfunc.cub"],
@@ -473,8 +481,7 @@ pub(crate) async fn esp_suite_load_folder_handler(
     let sum_file = find_matching_file(&target, &["_sum.txt"], &["sum.txt"]);
     let surfarea_file = find_matching_file(&target, &["_surfarea.txt"], &["surfarea.txt"]);
     let vtx_file = find_matching_file(&target, &["_vtx.pdb"], &["vtx.pdb"]);
-    let extrema_file =
-        find_matching_file(&target, &["_surfanalysis.pdb"], &["surfanalysis.pdb"]);
+    let extrema_file = find_matching_file(&target, &["_surfanalysis.pdb"], &["surfanalysis.pdb"]);
     let mol_pdb = find_matching_file(&target, &["_mol.pdb"], &["mol.pdb"]);
     let density_cub = find_matching_file(
         &target,

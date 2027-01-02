@@ -1105,6 +1105,7 @@ export const api = {
 
   executeRaw: (file_path: string, commands: string[], task_name?: string) =>
     reqJson<{
+      input_sha256?: string | null;
       task_id: string;
       duration_ms: number;
       stdout: string;

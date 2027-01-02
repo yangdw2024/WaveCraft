@@ -168,6 +168,7 @@ export interface FormatCapabilities {
 }
 
 export interface MoleculeInspection {
+  input_sha256?: string | null;
   file_path: string;
   file_name: string;
   extension: string;

@@ -249,7 +249,9 @@ fn validate_inline_xyz_payload(xyz: &str) -> Result<String, String> {
     let normalized = xyz.replace("\r\n", "\n");
     let lines: Vec<&str> = normalized.lines().collect();
     if lines.len() < 3 {
-        return Err("内嵌 geometry_xyz 行数不足，至少需要原子数、注释行与 1 行原子坐标".to_string());
+        return Err(
+            "内嵌 geometry_xyz 行数不足，至少需要原子数、注释行与 1 行原子坐标".to_string(),
+        );
     }
     let natoms: usize = lines[0]
         .trim()
@@ -296,8 +298,7 @@ pub fn resolve_opv_molecule_structure(
                 hash = hash.wrapping_mul(0x100000001b3);
             }
             let dest = staging_dir.join(format!("opv_{stem}_{hash:08x}.xyz"));
-            fs::write(&dest, valid_xyz)
-                .map_err(|e| format!("写入内嵌 XYZ 结构文件失败: {e}"))?;
+            fs::write(&dest, valid_xyz).map_err(|e| format!("写入内嵌 XYZ 结构文件失败: {e}"))?;
             return Ok((dest, contract));
         }
 
@@ -310,8 +311,8 @@ pub fn resolve_opv_molecule_structure(
                     "契约引用了同目录相对结构文件 '{safe_name}'，但当前为纯文本/浏览器单文件上传模式；请改用带内嵌坐标的 opv.molecule.v1 或通过本地路径打开"
                 )
             })?;
-        let parent_canon = fs::canonicalize(parent)
-            .map_err(|e| format!("无法访问契约所在目录: {e}"))?;
+        let parent_canon =
+            fs::canonicalize(parent).map_err(|e| format!("无法访问契约所在目录: {e}"))?;
         let candidate = parent_canon.join(&safe_name);
         let candidate_canon = fs::canonicalize(&candidate)
             .map_err(|_| format!("未在契约同目录找到关联结构文件: {safe_name}"))?;
@@ -369,10 +370,7 @@ pub fn build_opv_molecule_from_summary(
         None if !atoms.is_empty() => Some(format_atoms_as_xyz(&clean_name, atoms)),
         None => None,
     };
-    let charge = summary
-        .net_charge
-        .map(|q| q.round() as i32)
-        .unwrap_or(0);
+    let charge = summary.net_charge.map(|q| q.round() as i32).unwrap_or(0);
     let multiplicity = summary
         .multiplicity
         .and_then(|m| u32::try_from(m).ok())
@@ -552,12 +550,8 @@ mod tests {
         assert_eq!(scene.style_contract, "ecofig.style.v1");
         assert_eq!(scene.inputs.volumetric_cubes.len(), 1);
 
-        let bad = validate_or_build_molnova_scene_v1(
-            None,
-            "Leak",
-            "/tmp/abs_coords.xyz",
-            Vec::new(),
-        );
+        let bad =
+            validate_or_build_molnova_scene_v1(None, "Leak", "/tmp/abs_coords.xyz", Vec::new());
         assert!(bad.is_err());
     }
 }

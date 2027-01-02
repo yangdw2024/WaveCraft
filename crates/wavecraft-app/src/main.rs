@@ -1,17 +1,16 @@
 mod dialogs;
 mod dto;
-mod security;
 mod routes;
+mod security;
 pub(crate) use dto::*;
+#[cfg(test)]
+use routes::advanced::parse_atom_indices_expr;
 use routes::advanced::{
     aim_handler, aromaticity_handler, cdft_handler, electron_hole_handler,
     energy_profile_extract_handler, esp_surface_handler, execute_raw_handler, export_handler,
     fragment_multipole_handler, fuzzy_handler, ifct_handler, line_handler, multipole_handler,
     nto_handler, planarity_handler, transfer_integral_handler,
 };
-#[cfg(test)]
-use routes::advanced::parse_atom_indices_expr;
-use routes::download::download_handler;
 use routes::analysis::{
     cube_isosurface_binary_handler, cube_isosurface_handler, cube_slice_handler,
     cube_stream_handler, dos_handler, esp_mapped_surface_handler, realspace_handler,
@@ -22,6 +21,7 @@ use routes::charges_bonds::{
     bonds_handler, charges_compare_handler, charges_handler, orbital_comp_handler,
     orbital_cube_handler,
 };
+use routes::download::download_handler;
 use routes::irrep_integrals::{orbital_irrep_handler, two_electron_integrals_handler};
 use routes::molnova::{launch_molnova_handler, molnova_status_handler, render_molnova_handler};
 use routes::system::{
@@ -34,6 +34,7 @@ use routes::system::{
 use routes::download::build_content_disposition;
 
 mod state;
+use dialogs::{dialog_open_file_handler, dialog_open_folder_handler};
 use routes::agent::{
     agent_bridge_test_handler, agent_bridges_handler, agent_chat_handler, agent_models_handler,
 };
@@ -56,24 +57,20 @@ use routes::interactive::{
     interactive_send_handler, interactive_start_handler, interactive_stop_handler,
     live_tasks_handler, session_artifacts_handler,
 };
-use routes::orbital_zerodisk::{
-    orbital_zero_disk_basis_handler, orbital_zero_disk_cube_handler,
-};
+use routes::orbital_zerodisk::{orbital_zero_disk_basis_handler, orbital_zero_disk_cube_handler};
 use routes::pbc::{pbc_parse_electronic_handler, pbc_supercell_handler};
 use routes::remote::{
     custom_templates_get_handler, custom_templates_save_handler, remote_config_get_handler,
-    remote_config_save_handler, remote_cube_handler, remote_exec_cmd_handler, remote_exec_multiwfn_handler,
-    remote_fetch_handler, remote_files_handler, remote_hpc_gen_job_handler,
-    remote_hpc_probe_handler, remote_hpc_profiles_handler, remote_read_file_handler,
-    remote_test_handler, remote_upload_file_handler, remote_write_file_handler,
+    remote_config_save_handler, remote_cube_handler, remote_exec_cmd_handler,
+    remote_exec_multiwfn_handler, remote_fetch_handler, remote_files_handler,
+    remote_hpc_gen_job_handler, remote_hpc_probe_handler, remote_hpc_profiles_handler,
+    remote_read_file_handler, remote_test_handler, remote_upload_file_handler,
+    remote_write_file_handler,
 };
-use state::{
-    err_resp, load_batch_jobs_from_disk, ApiError, AppState,
-};
-use dialogs::{dialog_open_file_handler, dialog_open_folder_handler};
 use security::{
     constant_time_eq, is_allowed_local_host, is_allowed_local_origin, strip_matching_outer_quotes,
 };
+use state::{err_resp, load_batch_jobs_from_disk, ApiError, AppState};
 
 use axum::{
     extract::{DefaultBodyLimit, Request, State},
@@ -99,15 +96,21 @@ use wavecraft_core::commands::CommandGenerator;
 use wavecraft_core::config::WaveCraftConfig;
 use wavecraft_core::engine::MultiwfnEngine;
 
-
 async fn api_security_middleware(
     State(state): State<AppState>,
     req: Request,
     next: Next,
 ) -> Result<Response, (StatusCode, Json<ApiError>)> {
     // 1. Strict Host header check to defeat DNS Rebinding
-    let Some(host_val) = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()) else {
-        return Err(err_resp(StatusCode::FORBIDDEN, "安全拦截: 缺少 Host 请求头"));
+    let Some(host_val) = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+    else {
+        return Err(err_resp(
+            StatusCode::FORBIDDEN,
+            "安全拦截: 缺少 Host 请求头",
+        ));
     };
     if !is_allowed_local_host(host_val, state.port) {
         return Err(err_resp(
@@ -117,7 +120,11 @@ async fn api_security_middleware(
     }
 
     // 2. Strict Origin & Sec-Fetch-Site check to block cross-site / file:// ("null") requests
-    if let Some(origin_val) = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+    if let Some(origin_val) = req
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+    {
         if !is_allowed_local_origin(origin_val, state.port) {
             return Err(err_resp(
                 StatusCode::FORBIDDEN,
@@ -146,8 +153,7 @@ async fn api_security_middleware(
     let raw_path = req.uri().path();
     let path = raw_path.strip_prefix("/api").unwrap_or(raw_path);
     let is_session_path = path == "/session";
-    let is_public_bootstrap =
-        (path == "/health" || is_session_path) && req.method() == Method::GET;
+    let is_public_bootstrap = (path == "/health" || is_session_path) && req.method() == Method::GET;
     if !is_public_bootstrap {
         let header_tok = req
             .headers()
@@ -278,7 +284,6 @@ async fn session_handler(
     ))
 }
 
-
 fn safe_artifact_stem(input_file: &str) -> String {
     let clean = strip_matching_outer_quotes(input_file);
     let clean = clean.strip_prefix(r"\\?\").unwrap_or(clean);
@@ -289,7 +294,10 @@ fn safe_artifact_stem(input_file: &str) -> String {
     let stem: String = raw
         .chars()
         .map(|c| {
-            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0') {
+            if matches!(
+                c,
+                '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0'
+            ) {
                 '_'
             } else {
                 c
@@ -402,7 +410,6 @@ pub(crate) fn require_wavefunction_file(
     Ok(())
 }
 
-
 fn push_exe_dist_candidates(candidates: &mut Vec<PathBuf>, exe_path: &Path) {
     if let Some(dir) = exe_path.parent() {
         candidates.push(dir.join("frontend").join("dist"));
@@ -411,7 +418,13 @@ fn push_exe_dist_candidates(candidates: &mut Vec<PathBuf>, exe_path: &Path) {
             // Cargo repo root (`target/release/wavecraft-app` -> `frontend/dist`)
             candidates.push(parent1.join("frontend").join("dist"));
             // FHS / conda-forge (`$PREFIX/bin/wavecraft-app` -> `$PREFIX/share/wavecraft/frontend/dist`)
-            candidates.push(parent1.join("share").join("wavecraft").join("frontend").join("dist"));
+            candidates.push(
+                parent1
+                    .join("share")
+                    .join("wavecraft")
+                    .join("frontend")
+                    .join("dist"),
+            );
             candidates.push(parent1.join("share").join("wavecraft").join("dist"));
             // Homebrew Cellar / Tap (`$PREFIX/bin/wavecraft` -> `$PREFIX/libexec/frontend/dist`)
             candidates.push(parent1.join("libexec").join("frontend").join("dist"));
@@ -441,7 +454,9 @@ fn find_frontend_dist() -> Option<PathBuf> {
             }
         }
     }
-    candidates.into_iter().find(|p| p.join("index.html").exists())
+    candidates
+        .into_iter()
+        .find(|p| p.join("index.html").exists())
 }
 
 async fn no_cache_html_middleware(req: Request, next: Next) -> Response {
@@ -568,7 +583,6 @@ async fn favicon_handler() -> impl IntoResponse {
     )
 }
 
-
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = env::args().collect();
@@ -602,8 +616,16 @@ async fn main() {
         );
         println!(
             "Multiwfn: {} (release/update date: {})",
-            report.multiwfn_version.version.as_deref().unwrap_or("unknown"),
-            report.multiwfn_version.release_date.as_deref().unwrap_or("unknown")
+            report
+                .multiwfn_version
+                .version
+                .as_deref()
+                .unwrap_or("unknown"),
+            report
+                .multiwfn_version
+                .release_date
+                .as_deref()
+                .unwrap_or("unknown")
         );
         println!("Sample: {}", report.sample_file);
         for c in &report.checks {
@@ -631,7 +653,8 @@ async fn main() {
     tracing_subscriber::fmt()
         .with_ansi(!cfg!(windows))
         .with_env_filter(
-            env::var("RUST_LOG").unwrap_or_else(|_| "wavecraft_app=info,wavecraft_core=info".into()),
+            env::var("RUST_LOG")
+                .unwrap_or_else(|_| "wavecraft_app=info,wavecraft_core=info".into()),
         )
         .init();
 
@@ -666,8 +689,7 @@ async fn main() {
         Uuid::new_v4().simple(),
         Uuid::new_v4().simple()
     ));
-    let boot_nonce_str = explicit_boot_token
-        .unwrap_or_else(|| Uuid::new_v4().simple().to_string());
+    let boot_nonce_str = explicit_boot_token.unwrap_or_else(|| Uuid::new_v4().simple().to_string());
     let boot_nonce = Arc::new(boot_nonce_str.clone());
     let restored_jobs = load_batch_jobs_from_disk(&cfg.work_dir_root);
     let engine = Arc::new(MultiwfnEngine::new(cfg));
@@ -708,19 +730,31 @@ async fn main() {
         .route("/health", get(health_handler))
         .route("/multiwfn/self-test", post(multiwfn_self_test_handler))
         .route("/session", get(session_handler))
-        .route("/config", get(get_config_handler).post(update_config_handler))
+        .route(
+            "/config",
+            get(get_config_handler).post(update_config_handler),
+        )
         .route("/multiwfn/autodetect", post(multiwfn_autodetect_handler))
         .route("/examples", get(examples_handler))
         .route("/menu-catalog", get(menu_catalog_handler))
-        .route("/tasks", get(list_tasks_handler).delete(clear_tasks_handler))
+        .route(
+            "/tasks",
+            get(list_tasks_handler).delete(clear_tasks_handler),
+        )
         .route("/tasks/live", get(live_tasks_handler))
         .route("/tasks/{task_id}/cancel", post(cancel_task_handler))
         .route("/session/artifacts", get(session_artifacts_handler))
-        .route("/multiwfn/interactive/start", post(interactive_start_handler))
+        .route(
+            "/multiwfn/interactive/start",
+            post(interactive_start_handler),
+        )
         .route("/multiwfn/interactive/send", post(interactive_send_handler))
         .route("/multiwfn/interactive/poll", get(interactive_poll_handler))
         .route("/multiwfn/interactive/stop", post(interactive_stop_handler))
-        .route("/multiwfn/interactive/export-files", post(interactive_export_files_handler))
+        .route(
+            "/multiwfn/interactive/export-files",
+            post(interactive_export_files_handler),
+        )
         .route(
             "/upload",
             post(upload_handler).layer(DefaultBodyLimit::max(1024 * 1024 * 1024)),
@@ -737,10 +771,19 @@ async fn main() {
         .route("/bonds", post(bonds_handler))
         .route("/orbital/composition", post(orbital_comp_handler))
         .route("/orbital/cube", post(orbital_cube_handler))
-        .route("/orbital/zero-disk/basis", post(orbital_zero_disk_basis_handler))
-        .route("/orbital/zero-disk/cube", post(orbital_zero_disk_cube_handler))
+        .route(
+            "/orbital/zero-disk/basis",
+            post(orbital_zero_disk_basis_handler),
+        )
+        .route(
+            "/orbital/zero-disk/cube",
+            post(orbital_zero_disk_cube_handler),
+        )
         .route("/orbital/irrep", post(orbital_irrep_handler))
-        .route("/orbital/two-electron", post(two_electron_integrals_handler))
+        .route(
+            "/orbital/two-electron",
+            post(two_electron_integrals_handler),
+        )
         .route("/realspace", post(realspace_handler))
         .route("/realspace/esp-mapped", post(esp_mapped_surface_handler))
         .route("/cube/{cube_id}/slice", get(cube_slice_handler))
@@ -763,8 +806,14 @@ async fn main() {
         .route("/excited/hole-electron", post(electron_hole_handler))
         .route("/excited/nto", post(nto_handler))
         .route("/excited/ifct", post(ifct_handler))
-        .route("/coupling/transfer-integral", post(transfer_integral_handler))
-        .route("/energy-profile/extract", post(energy_profile_extract_handler))
+        .route(
+            "/coupling/transfer-integral",
+            post(transfer_integral_handler),
+        )
+        .route(
+            "/energy-profile/extract",
+            post(energy_profile_extract_handler),
+        )
         .route("/line", post(line_handler))
         .route("/fuzzy", post(fuzzy_handler))
         .route("/cdft", post(cdft_handler))
@@ -774,22 +823,40 @@ async fn main() {
         .route("/pbc/supercell", post(pbc_supercell_handler))
         .route("/pbc/parse-electronic", post(pbc_parse_electronic_handler))
         .route("/esp-surface", post(esp_surface_handler))
-        .route("/esp-suite/load-folder", post(esp_suite_load_folder_handler))
+        .route(
+            "/esp-suite/load-folder",
+            post(esp_suite_load_folder_handler),
+        )
         .route("/esp-suite/run-menu12", post(esp_suite_run_menu12_handler))
         .route("/esp-suite/parse-text", post(esp_suite_parse_text_handler))
         .route("/esp-suite/rebin", post(esp_suite_rebin_handler))
         .route("/esp-suite/vmd-tcl", post(esp_suite_vmd_tcl_handler))
         .route("/workflow/osc-batch", post(batch_workflow_handler))
         .route("/batch/scan-dir", post(batch_scan_dir_handler))
-        .route("/batch/jobs", get(batch_jobs_list_handler).post(batch_job_create_handler))
+        .route(
+            "/batch/jobs",
+            get(batch_jobs_list_handler).post(batch_job_create_handler),
+        )
         .route("/batch/jobs/{job_id}", get(batch_job_status_handler))
-        .route("/batch/jobs/{job_id}/cancel", post(batch_job_cancel_handler))
-        .route("/batch/jobs/{job_id}/rollback", post(batch_job_rollback_handler))
+        .route(
+            "/batch/jobs/{job_id}/cancel",
+            post(batch_job_cancel_handler),
+        )
+        .route(
+            "/batch/jobs/{job_id}/rollback",
+            post(batch_job_rollback_handler),
+        )
         .route("/export", post(export_handler))
         .route("/export-save", post(export_save_handler))
         .route("/archive/history", get(archive_history_handler))
-        .route("/archive/scan-existing", post(archive_scan_existing_handler))
-        .route("/archive/rollback/{snapshot_id}", post(archive_rollback_handler))
+        .route(
+            "/archive/scan-existing",
+            post(archive_scan_existing_handler),
+        )
+        .route(
+            "/archive/rollback/{snapshot_id}",
+            post(archive_rollback_handler),
+        )
         .route("/sobko/search", post(sobko_search_handler))
         .route("/manual/info", get(manual_info_handler))
         .route("/agent/chat", post(agent_chat_handler))
@@ -808,8 +875,14 @@ async fn main() {
         .route("/remote/hpc-profiles", get(remote_hpc_profiles_handler))
         .route("/remote/hpc-probe", post(remote_hpc_probe_handler))
         .route("/remote/hpc-gen-job", post(remote_hpc_gen_job_handler))
-        .route("/remote/config", get(remote_config_get_handler).post(remote_config_save_handler))
-        .route("/menu/custom-templates", get(custom_templates_get_handler).post(custom_templates_save_handler))
+        .route(
+            "/remote/config",
+            get(remote_config_get_handler).post(remote_config_save_handler),
+        )
+        .route(
+            "/menu/custom-templates",
+            get(custom_templates_get_handler).post(custom_templates_save_handler),
+        )
         .route("/execute-raw", post(execute_raw_handler))
         .route("/download", get(download_handler))
         .layer(DefaultBodyLimit::max(16 * 1024 * 1024))
@@ -832,7 +905,9 @@ async fn main() {
         warn!("未检测到 frontend/dist，仅启动 API 模式 (请先执行前端构建或使用 Vite 开发服务器)");
     }
 
-    let app = app.layer(middleware::from_fn(no_cache_html_middleware)).layer(cors);
+    let app = app
+        .layer(middleware::from_fn(no_cache_html_middleware))
+        .layer(cors);
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let url = format!("http://127.0.0.1:{port}");
     let boot_url = format!("{url}/#boot={boot_nonce_str}");
@@ -895,8 +970,6 @@ async fn probe_existing_wavecraft(base_url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::security::{validate_multiwfn_executable, verify_download_within_workdir};
-    use wavecraft_core::parser::{parse_fuzzy_fragment_multipole, parse_mpp_planarity};
     use crate::routes::agent::{resolve_llm_defaults, resolve_windows_npm_cmd_shim};
     use crate::routes::archive::{
         execute_archive_rollback, save_archive_history, scan_existing_analysis_files,
@@ -909,7 +982,9 @@ mod tests {
         build_safe_llm_client, is_disallowed_llm_ip, sanitize_report_filename,
         validate_export_target_dir,
     };
+    use crate::security::{validate_multiwfn_executable, verify_download_within_workdir};
     use crate::state::resolve_timeout_value;
+    use wavecraft_core::parser::{parse_fuzzy_fragment_multipole, parse_mpp_planarity};
 
     #[test]
     fn test_local_host_and_origin_guards() {
@@ -923,7 +998,10 @@ mod tests {
         assert!(is_allowed_local_host("127.0.0.1", 80));
         assert!(!is_allowed_local_host("127.0.0.1:9999", 18420));
         assert!(!is_allowed_local_host("127.0.0.1", 18420));
-        assert!(!is_allowed_local_host("evil-rebind.example.com:18420", 18420));
+        assert!(!is_allowed_local_host(
+            "evil-rebind.example.com:18420",
+            18420
+        ));
         assert!(!is_allowed_local_host(
             &format!("{}:18420", IpAddr::from([192, 168, 1, 50])),
             18420
@@ -978,11 +1056,8 @@ mod tests {
         )
         .is_ok());
         assert_eq!(
-            verify_download_within_workdir(
-                work_root.to_str().unwrap(),
-                outside.to_str().unwrap()
-            )
-            .unwrap_err(),
+            verify_download_within_workdir(work_root.to_str().unwrap(), outside.to_str().unwrap())
+                .unwrap_err(),
             StatusCode::FORBIDDEN
         );
 
@@ -1007,13 +1082,19 @@ mod tests {
         assert!(is_disallowed_llm_ip(IpAddr::from([0, 0, 0, 0])));
         assert!(!is_disallowed_llm_ip(IpAddr::from([127, 0, 0, 1])));
 
-        assert!(build_safe_llm_client("http://169.254.169.254/latest/meta-data/", 5)
+        assert!(
+            build_safe_llm_client("http://169.254.169.254/latest/meta-data/", 5)
+                .await
+                .is_err()
+        );
+        assert!(build_safe_llm_client("file:///etc/passwd", 5)
             .await
             .is_err());
-        assert!(build_safe_llm_client("file:///etc/passwd", 5).await.is_err());
-        assert!(build_safe_llm_client("http://invalid.nonexistent.internal/v1/models", 5)
-            .await
-            .is_err());
+        assert!(
+            build_safe_llm_client("http://invalid.nonexistent.internal/v1/models", 5)
+                .await
+                .is_err()
+        );
         assert!(build_safe_llm_client("http://127.0.0.1:11434/v1/models", 5)
             .await
             .is_ok());
@@ -1067,7 +1148,10 @@ mod tests {
     #[test]
     fn test_strip_matching_outer_quotes_preserves_5prime_filenames() {
         assert_eq!(strip_matching_outer_quotes("5'-GMP.fchk"), "5'-GMP.fchk");
-        assert_eq!(strip_matching_outer_quotes("\"5'-GMP.fchk\""), "5'-GMP.fchk");
+        assert_eq!(
+            strip_matching_outer_quotes("\"5'-GMP.fchk\""),
+            "5'-GMP.fchk"
+        );
     }
 
     #[test]
@@ -1131,7 +1215,10 @@ mod tests {
             &mut backups,
             &mut written,
         );
-        assert_eq!(fs::read_to_string(&existing_file).unwrap(), "OVERWRITTEN_REPORT_V2");
+        assert_eq!(
+            fs::read_to_string(&existing_file).unwrap(),
+            "OVERWRITTEN_REPORT_V2"
+        );
         assert!(new_file.is_file());
 
         let record = ArchiveExportRecord {
@@ -1150,7 +1237,10 @@ mod tests {
             execute_archive_rollback(work_root.to_str().unwrap(), &snapshot_id).unwrap();
         assert_eq!(restored, 1);
         assert_eq!(removed, 1);
-        assert_eq!(fs::read_to_string(&existing_file).unwrap(), "ORIGINAL_REPORT_V1");
+        assert_eq!(
+            fs::read_to_string(&existing_file).unwrap(),
+            "ORIGINAL_REPORT_V1"
+        );
         assert!(!new_file.exists());
 
         // Second rollback must fail closed
@@ -1179,7 +1269,13 @@ mod tests {
             let (status, _) = err.unwrap_err();
             assert_eq!(status, StatusCode::BAD_REQUEST, "{name} must return 400");
         }
-        for name in ["mol.fchk", "mol.fch", "mol.wfn", "mol.wfx", "mol.molden.input"] {
+        for name in [
+            "mol.fchk",
+            "mol.fch",
+            "mol.wfn",
+            "mol.wfx",
+            "mol.molden.input",
+        ] {
             let p = tmp.join(name);
             fs::write(&p, "dummy").unwrap();
             assert!(
@@ -1192,7 +1288,10 @@ mod tests {
 
     #[test]
     fn test_parse_atom_indices_and_fragment_dipole_parser() {
-        assert_eq!(parse_atom_indices_expr("1-3, 5, 7-8", 10).unwrap(), vec![1, 2, 3, 5, 7, 8]);
+        assert_eq!(
+            parse_atom_indices_expr("1-3, 5, 7-8", 10).unwrap(),
+            vec![1, 2, 3, 5, 7, 8]
+        );
         assert!(parse_atom_indices_expr("0-2", 10).is_err());
         assert!(parse_atom_indices_expr("1-15", 10).is_err());
         assert!(parse_atom_indices_expr("5-2", 10).is_err());
@@ -1256,8 +1355,14 @@ mod tests {
             "attachment; filename=\"bad___name.txt\""
         );
         let cn = build_content_disposition("苯_报告.txt");
-        assert!(cn.contains("filename*=UTF-8''"), "missing RFC 5987 UTF-8 param: {cn}");
-        assert!(cn.contains("%E8%8B%AF"), "expected UTF-8 percent-encoding for 苯: {cn}");
+        assert!(
+            cn.contains("filename*=UTF-8''"),
+            "missing RFC 5987 UTF-8 param: {cn}"
+        );
+        assert!(
+            cn.contains("%E8%8B%AF"),
+            "expected UTF-8 percent-encoding for 苯: {cn}"
+        );
         assert!(cn.is_ascii(), "header value must remain pure ASCII: {cn}");
     }
 
@@ -1302,7 +1407,9 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
 
         // 3. P0-15: validate_raw_commands blocks path separators and traversal
-        assert!(MultiwfnEngine::validate_raw_commands(&["100".into(), "2".into(), "7".into()]).is_ok());
+        assert!(
+            MultiwfnEngine::validate_raw_commands(&["100".into(), "2".into(), "7".into()]).is_ok()
+        );
         assert!(MultiwfnEngine::validate_raw_commands(&["../evil.txt".into()]).is_err());
         assert!(MultiwfnEngine::validate_raw_commands(&["/etc/passwd".into()]).is_err());
         assert!(MultiwfnEngine::validate_raw_commands(&[r"X:\outside\evil.txt".into()]).is_err());

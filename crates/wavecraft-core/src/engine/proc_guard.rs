@@ -124,8 +124,7 @@ impl HeadTailBuffer {
         }
         if data.len() >= self.tail_cap {
             self.tail.clear();
-            self.tail
-                .extend(&data[data.len() - self.tail_cap..]);
+            self.tail.extend(&data[data.len() - self.tail_cap..]);
             self.truncated = true;
             return;
         }

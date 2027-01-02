@@ -1,13 +1,16 @@
+use super::proc_guard::prune_stale_converted_dirs;
+use super::settings::MultiwfnSettingsOverrides;
 use super::types::*;
+use super::MultiwfnEngine;
 use std::fs;
 use std::path::{Path, PathBuf};
-use super::proc_guard::{prune_stale_converted_dirs};
-use super::settings::{MultiwfnSettingsOverrides};
-use super::{MultiwfnEngine};
 
 impl MultiwfnEngine {
     /// Validate a single interactive/raw Multiwfn command line against control chars and path traversal.
-    pub(super) fn validate_command_line_safe(line: &str, line_num: Option<usize>) -> Result<(), String> {
+    pub(super) fn validate_command_line_safe(
+        line: &str,
+        line_num: Option<usize>,
+    ) -> Result<(), String> {
         let prefix = line_num
             .map(|n| format!("第 {n} 行命令"))
             .unwrap_or_else(|| "输入指令".to_string());
@@ -15,13 +18,12 @@ impl MultiwfnEngine {
             return Err(format!("{prefix}长度超过 512 字符上限，已拒绝执行。"));
         }
         if line.contains('\0') || line.chars().any(|ch| ch.is_control() && ch != '\t') {
-            return Err(format!(
-                "{prefix}包含非法控制字符或空字节，已拒绝执行。"
-            ));
+            return Err(format!("{prefix}包含非法控制字符或空字节，已拒绝执行。"));
         }
         let trimmed = line.trim();
         let bytes = trimmed.as_bytes();
-        let has_drive_prefix = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+        let has_drive_prefix =
+            bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
         if trimmed.contains("..")
             || trimmed.contains('/')
             || trimmed.contains('\\')
@@ -151,5 +153,4 @@ impl MultiwfnEngine {
         )
         .await
     }
-
 }

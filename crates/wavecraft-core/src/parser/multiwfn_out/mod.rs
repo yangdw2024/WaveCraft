@@ -101,7 +101,6 @@ pub fn parse_wfn_info(output: &str) -> WavefunctionSummary {
     info
 }
 
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AimBondPath {
     pub index: usize,
@@ -254,7 +253,8 @@ pub fn parse_line_txt(content: &str) -> Vec<LinePoint> {
                 parts[3].parse::<f64>(),
             ) {
                 let o = origin.get_or_insert([xb, yb, zb]);
-                let dist_b = ((xb - o[0]).powi(2) + (yb - o[1]).powi(2) + (zb - o[2]).powi(2)).sqrt();
+                let dist_b =
+                    ((xb - o[0]).powi(2) + (yb - o[1]).powi(2) + (zb - o[2]).powi(2)).sqrt();
                 pts.push(LinePoint {
                     x_angstrom: xb * BOHR_TO_ANGSTROM,
                     y_angstrom: yb * BOHR_TO_ANGSTROM,
@@ -276,7 +276,9 @@ pub fn parse_fuzzy_lidi(output: &str) -> FuzzyResult {
     let mut res = FuzzyResult::default();
     if let Some(idx) = output.find("Localization index:") {
         let slice = &output[idx..];
-        let mut end = slice.find("Total delocalization").unwrap_or(slice.len().min(1500));
+        let mut end = slice
+            .find("Total delocalization")
+            .unwrap_or(slice.len().min(1500));
         while end > 0 && !slice.is_char_boundary(end) {
             end -= 1;
         }
@@ -311,7 +313,10 @@ pub fn parse_fuzzy_lidi(output: &str) -> FuzzyResult {
                 continue;
             }
             // Stop at next section banner or summary line
-            if trimmed.starts_with('*') || trimmed.starts_with("Note:") || trimmed.starts_with("Total ") {
+            if trimmed.starts_with('*')
+                || trimmed.starts_with("Note:")
+                || trimmed.starts_with("Total ")
+            {
                 if !entries.is_empty() {
                     break;
                 }
@@ -319,7 +324,10 @@ pub fn parse_fuzzy_lidi(output: &str) -> FuzzyResult {
             }
             // Wrapped column header row (all pure integers: e.g. "1  2  3  4  5" or "6  7  8  9  10")
             if parts.iter().all(|p| p.parse::<usize>().is_ok()) {
-                let cols: Vec<usize> = parts.iter().filter_map(|p| p.parse::<usize>().ok()).collect();
+                let cols: Vec<usize> = parts
+                    .iter()
+                    .filter_map(|p| p.parse::<usize>().ok())
+                    .collect();
                 if !cols.is_empty() {
                     for &c in &cols {
                         max_dim = max_dim.max(c);
@@ -371,8 +379,9 @@ pub fn parse_fuzzy_lidi(output: &str) -> FuzzyResult {
 
 pub fn parse_multipole(output: &str) -> MultipoleResult {
     let mut res = MultipoleResult::default();
-    if let Some(caps) = cached_re!(r"(?i)Dipole moment \(Debye\):\s*([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)")
-    .captures(output)
+    if let Some(caps) =
+        cached_re!(r"(?i)Dipole moment \(Debye\):\s*([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)")
+            .captures(output)
     {
         if let (Ok(x), Ok(y), Ok(z)) = (
             caps[1].parse::<f64>(),
@@ -382,17 +391,19 @@ pub fn parse_multipole(output: &str) -> MultipoleResult {
             res.dipole_xyz_debye = Some([x, y, z]);
         }
     }
-    if let Some(caps) = cached_re!(r"(?i)Magnitude of dipole moment:\s*[-+\d.]+\s*a\.u\.\s*([-+\d.]+)\s*Debye")
-        .captures(output)
+    if let Some(caps) =
+        cached_re!(r"(?i)Magnitude of dipole moment:\s*[-+\d.]+\s*a\.u\.\s*([-+\d.]+)\s*Debye")
+            .captures(output)
     {
         res.dipole_debye = caps[1].parse::<f64>().ok();
-    } else if let Some(caps) = cached_re!(r"(?i)Norm of dipole moment:\s*[-+\d.]+\s*a\.u\.\s*([-+\d.]+)\s*Debye")
-        .captures(output)
+    } else if let Some(caps) =
+        cached_re!(r"(?i)Norm of dipole moment:\s*[-+\d.]+\s*a\.u\.\s*([-+\d.]+)\s*Debye")
+            .captures(output)
     {
         res.dipole_debye = caps[1].parse::<f64>().ok();
     }
-    if let Some(caps) = cached_re!(r"(?i)Electronic spatial extent\s*<R\^2>:\s*([-+\d.Ee]+)")
-        .captures(output)
+    if let Some(caps) =
+        cached_re!(r"(?i)Electronic spatial extent\s*<R\^2>:\s*([-+\d.Ee]+)").captures(output)
     {
         res.spatial_extent_r2 = caps[1].parse::<f64>().ok();
     }
@@ -447,37 +458,47 @@ pub fn parse_fuzzy_fragment_multipole(stdout: &str) -> FuzzyFragmentDipole {
         .map(|i| &stdout[i..])
         .unwrap_or(stdout);
 
-    if let Some(c) = cached_re!(r"(?i)Total number of electrons:\s*([-+\d.Ee]+)\s+Net charge:\s*([-+\d.Ee]+)")
-    .captures(tail)
+    if let Some(c) =
+        cached_re!(r"(?i)Total number of electrons:\s*([-+\d.Ee]+)\s+Net charge:\s*([-+\d.Ee]+)")
+            .captures(tail)
     {
         res.num_electrons = c[1].parse().ok();
         res.net_charge = c[2].parse().ok();
     }
-    if let Some(c) = cached_re!(r"(?i)Molecular dipole moment \(a\.u\.\):\s*([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)")
+    if let Some(c) = cached_re!(
+        r"(?i)Molecular dipole moment \(a\.u\.\):\s*([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)"
+    )
     .captures(tail)
     {
         if let (Ok(x), Ok(y), Ok(z)) = (c[1].parse(), c[2].parse(), c[3].parse()) {
             res.dipole_xyz_au = Some([x, y, z]);
         }
     }
-    if let Some(c) = cached_re!(r"(?i)Molecular dipole moment \(Debye\):\s*([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)")
+    if let Some(c) = cached_re!(
+        r"(?i)Molecular dipole moment \(Debye\):\s*([-+\d.Ee]+)\s+([-+\d.Ee]+)\s+([-+\d.Ee]+)"
+    )
     .captures(tail)
     {
-        if let (Ok(x), Ok(y), Ok(z)) = (c[1].parse::<f64>(), c[2].parse::<f64>(), c[3].parse::<f64>()) {
+        if let (Ok(x), Ok(y), Ok(z)) = (
+            c[1].parse::<f64>(),
+            c[2].parse::<f64>(),
+            c[3].parse::<f64>(),
+        ) {
             res.dipole_xyz_debye = Some([x, y, z]);
             res.dipole_debye = Some((x * x + y * y + z * z).sqrt());
         }
     }
-    if let Some(c) = cached_re!(r"(?i)Magnitude of molecular dipole moment \(a\.u\.&Debye\):\s*[-+\d.Ee]+\s+([-+\d.Ee]+)")
+    if let Some(c) = cached_re!(
+        r"(?i)Magnitude of molecular dipole moment \(a\.u\.&Debye\):\s*[-+\d.Ee]+\s+([-+\d.Ee]+)"
+    )
     .captures(tail)
     {
         if let Ok(mag) = c[1].parse::<f64>() {
             res.dipole_debye = Some(mag);
         }
     }
-    if let Some(c) =
-        cached_re!(r"(?i)Molecular electronic spatial extent\s*<r\^2>:\s*([-+\d.Ee]+)")
-            .captures(tail)
+    if let Some(c) = cached_re!(r"(?i)Molecular electronic spatial extent\s*<r\^2>:\s*([-+\d.Ee]+)")
+        .captures(tail)
     {
         res.spatial_extent_r2 = c[1].parse().ok();
     }
@@ -486,7 +507,9 @@ pub fn parse_fuzzy_fragment_multipole(stdout: &str) -> FuzzyFragmentDipole {
 
 pub fn parse_cdft_fukui(output: &str) -> Vec<CdftAtomEntry> {
     let mut entries = Vec::new();
-    let re = cached_re!(r"^\s*(\d+)\(([A-Za-z]+)\s*\)\s+([-+\d.]+)\s+([-+\d.]+)\s+([-+\d.]+)\s+([-+\d.]+)");
+    let re = cached_re!(
+        r"^\s*(\d+)\(([A-Za-z]+)\s*\)\s+([-+\d.]+)\s+([-+\d.]+)\s+([-+\d.]+)\s+([-+\d.]+)"
+    );
     for line in output.lines() {
         if let Some(caps) = re.captures(line) {
             if let Ok(idx) = caps[1].parse::<usize>() {

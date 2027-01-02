@@ -110,10 +110,13 @@ pub fn parse_orbital_irrep_report(stdout: &str, orbsym_txt: Option<&str>) -> Orb
         .ok()
     });
     let det_re = DET_GRP_RE.get_or_init(|| {
-        Regex::new(r"(?i)Determined orbital irreps under\s+(\S+)\s*\(purity threshold\s*=\s*([\d.]+)%\)").ok()
+        Regex::new(
+            r"(?i)Determined orbital irreps under\s+(\S+)\s*\(purity threshold\s*=\s*([\d.]+)%\)",
+        )
+        .ok()
     });
-    let pur_re = PURITY_HDR_RE
-        .get_or_init(|| Regex::new(r"(?i)Purity threshold\s*[:=]\s*([\d.]+)%").ok());
+    let pur_re =
+        PURITY_HDR_RE.get_or_init(|| Regex::new(r"(?i)Purity threshold\s*[:=]\s*([\d.]+)%").ok());
     let state_re = STATE_IRREP_RE.get_or_init(|| {
         Regex::new(r"(?i)Electronic state irrep:\s*(\S+)\s*\(Purity\s*:\s*([\d.]+)%\)").ok()
     });

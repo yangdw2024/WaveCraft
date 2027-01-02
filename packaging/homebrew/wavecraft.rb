@@ -1,22 +1,22 @@
 class Wavecraft < Formula
   desc "Rust + Three.js/WebGPU quantum chemistry wavefunction workbench for Multiwfn"
   homepage "https://github.com/yangdw2024/WaveCraft"
-  version "4.1.10"
+  version "4.1.11"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/yangdw2024/WaveCraft/releases/download/v4.1.10/wavecraft-v4.1.10-macos-arm64.tar.gz"
+      url "https://github.com/yangdw2024/WaveCraft/releases/download/v4.1.11/wavecraft-v4.1.11-macos-arm64.tar.gz"
       sha256 "d58e8353970573e69dae4a1facefa501cbe84fe16ddb78b54e89c3848cd561af"
     else
-      url "https://github.com/yangdw2024/WaveCraft/releases/download/v4.1.10/wavecraft-v4.1.10-macos-x86_64.tar.gz"
+      url "https://github.com/yangdw2024/WaveCraft/releases/download/v4.1.11/wavecraft-v4.1.11-macos-x86_64.tar.gz"
       sha256 "22be7dc72c57cbfeeb65752401e8852295621cb0f638e04ab25a24cb72913cc7"
     end
   end
 
   on_linux do
     if Hardware::CPU.intel?
-      url "https://github.com/yangdw2024/WaveCraft/releases/download/v4.1.10/wavecraft-v4.1.10-linux-x86_64.tar.gz"
+      url "https://github.com/yangdw2024/WaveCraft/releases/download/v4.1.11/wavecraft-v4.1.11-linux-x86_64.tar.gz"
       sha256 "aa033ef82597d17298bc65c7ffb9cb7aeeffb7165da969206ec8ad0cf7f6d4e8"
     end
   end

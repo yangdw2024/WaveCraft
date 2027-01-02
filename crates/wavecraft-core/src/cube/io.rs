@@ -109,9 +109,18 @@ impl CubeData {
             }
             let z: u8 = parts[0].parse::<i64>().unwrap_or(0).clamp(0, 118) as u8;
             let charge: f64 = finite_or(parse_cube_float(parts[1]).unwrap_or(z as f64), z as f64);
-            let x = finite_or(parse_cube_float(parts[2]).unwrap_or(0.0) * origin_scale, 0.0);
-            let y = finite_or(parse_cube_float(parts[3]).unwrap_or(0.0) * origin_scale, 0.0);
-            let z_coord = finite_or(parse_cube_float(parts[4]).unwrap_or(0.0) * origin_scale, 0.0);
+            let x = finite_or(
+                parse_cube_float(parts[2]).unwrap_or(0.0) * origin_scale,
+                0.0,
+            );
+            let y = finite_or(
+                parse_cube_float(parts[3]).unwrap_or(0.0) * origin_scale,
+                0.0,
+            );
+            let z_coord = finite_or(
+                parse_cube_float(parts[4]).unwrap_or(0.0) * origin_scale,
+                0.0,
+            );
             atoms.push(CubeAtom {
                 index: idx + 1,
                 atomic_number: z,
@@ -256,7 +265,8 @@ impl CubeData {
 
     /// Export standard Gaussian Cube format (coordinates & lattice vectors in Bohr, positive N).
     pub fn to_cube_format(&self) -> String {
-        let mut buf = Vec::with_capacity(self.values.len().saturating_mul(16).min(64 * 1024 * 1024));
+        let mut buf =
+            Vec::with_capacity(self.values.len().saturating_mul(16).min(64 * 1024 * 1024));
         let _ = self.write_cube_to_writer(&mut buf);
         String::from_utf8(buf).unwrap_or_default()
     }

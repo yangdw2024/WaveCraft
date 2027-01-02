@@ -184,7 +184,8 @@ def png_diff_ratio(png_a: bytes, png_b: bytes) -> float:
 
 
 def find_local_browser() -> str | None:
-    candidates = [
+    candidates = [os.environ.get("WAVECRAFT_UI_BROWSER")]
+    candidates += [
         shutil.which("chrome"),
         shutil.which("google-chrome"),
         shutil.which("chromium"),
@@ -238,13 +239,22 @@ class CdpPageAdapter:
                 "--enable-unsafe-swiftshader",
                 "--ignore-gpu-blocklist",
                 "--disable-gpu-sandbox",
+                "--disable-gpu",
+                "--disable-dev-shm-usage",
+                "--remote-allow-origins=http://localhost",
+                "--enable-automation",
                 "about:blank",
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
         ws_url = self._wait_for_target_ws()
-        self._ws = self._ws_mod.create_connection(ws_url, timeout=30)
+        # Allow only this fixed loopback origin; never use a wildcard. The
+        # browser uses only this isolated temporary profile.
+        self._ws = self._ws_mod.create_connection(ws_url, timeout=30, origin="http://localhost")
+        # Keep recv polling finite so CDP event bursts cannot turn one delayed
+        # command into an unbounded socket wait; _send owns the 60 s deadline.
+        self._ws.settimeout(5)
         self._msg_id = 0
         self.console_errors: list[str] = []
         self.page_errors: list[str] = []
@@ -287,8 +297,14 @@ class CdpPageAdapter:
         self._msg_id += 1
         cid = self._msg_id
         self._ws.send(json.dumps({"id": cid, "method": method, "params": params or {}}))
+        deadline = time.monotonic() + 60.0
         while True:
-            raw = self._ws.recv()
+            try:
+                raw = self._ws.recv()
+            except self._ws_mod.WebSocketTimeoutException:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"CDP {method} timed out waiting for response")
+                continue
             msg = json.loads(raw)
             if "id" in msg and msg["id"] == cid:
                 if "error" in msg:
@@ -367,8 +383,8 @@ class PlaywrightPageAdapter:
                 "--use-angle=swiftshader",
                 "--enable-unsafe-swiftshader",
                 "--ignore-gpu-blocklist",
-                "--no-sandbox",
             ],
+            chromium_sandbox=True,
         )
         self._page = self._browser.new_page(viewport={"width": width, "height": height})
         self.console_errors: list[str] = []

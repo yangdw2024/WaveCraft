@@ -123,7 +123,9 @@ class CubeTests(unittest.TestCase):
         client = MagicMock()
         stdin, stdout, stderr = MagicMock(), MagicMock(), MagicMock()
         client.exec_command.return_value = (stdin, stdout, stderr)
-        stdout.read.return_value = self.output
+        from io import BytesIO
+        stdout.read.side_effect = BytesIO(self.output).read
+        stderr.read.side_effect = BytesIO().read
         stdout.channel.recv_exit_status.return_value = 0
         with patch.object(linux_bridge, "create_ssh_client", return_value=client):
             self.assertEqual(linux_bridge.handle_remote_cube(dict(req, is_wsl=False)), result)

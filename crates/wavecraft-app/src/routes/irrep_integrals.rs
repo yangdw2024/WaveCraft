@@ -78,7 +78,8 @@ pub(crate) async fn orbital_irrep_handler(
 
     let report = parse_orbital_irrep_report(&res.stdout, orbsym_txt.as_deref());
     if !report.orbitals.is_empty() {
-        let mut csv = String::from("orbital_index,spin_type,energy_ev,occupancy,irrep,purity_pct,details\n");
+        let mut csv =
+            String::from("orbital_index,spin_type,energy_ev,occupancy,irrep,purity_pct,details\n");
         for o in &report.orbitals {
             csv.push_str(&format!(
                 "{},{},{:.4},{:.5},{},{:.2},\"{}\"\n",

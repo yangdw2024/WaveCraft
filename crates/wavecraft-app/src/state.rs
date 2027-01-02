@@ -70,7 +70,9 @@ pub(crate) fn batch_jobs_state_path(work_dir_root: &str) -> PathBuf {
     PathBuf::from(work_dir_root).join("batch_jobs_state.json")
 }
 
-pub(crate) fn load_batch_jobs_from_disk(work_dir_root: &str) -> std::collections::HashMap<String, BatchJobState> {
+pub(crate) fn load_batch_jobs_from_disk(
+    work_dir_root: &str,
+) -> std::collections::HashMap<String, BatchJobState> {
     let p = batch_jobs_state_path(work_dir_root);
     let Ok(text) = fs::read_to_string(p) else {
         return std::collections::HashMap::new();
@@ -112,7 +114,8 @@ pub(crate) struct AppState {
     pub(crate) session_token: Arc<String>,
     pub(crate) boot_nonce: Arc<String>,
     pub(crate) port: u16,
-    pub(crate) batch_jobs: Arc<tokio::sync::RwLock<std::collections::HashMap<String, BatchJobState>>>,
+    pub(crate) batch_jobs:
+        Arc<tokio::sync::RwLock<std::collections::HashMap<String, BatchJobState>>>,
 }
 
 #[derive(Serialize)]

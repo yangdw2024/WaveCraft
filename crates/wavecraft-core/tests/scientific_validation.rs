@@ -195,7 +195,10 @@ fn test_marching_cubes_analytical_sphere_area_volume_and_outward_normals() {
 
         let r = (x * x + y * y + z * z).sqrt();
         let nlen = (nx * nx + ny * ny + nz * nz).sqrt();
-        assert!((nlen - 1.0).abs() < 1e-4, "Vertex normal not unit length: {nlen}");
+        assert!(
+            (nlen - 1.0).abs() < 1e-4,
+            "Vertex normal not unit length: {nlen}"
+        );
         let radial_dot = (x * nx + y * ny + z * nz) / r.max(1e-9);
         if radial_dot > 0.95 {
             outward_ok += 1;
@@ -261,9 +264,21 @@ fn test_marching_cubes_dual_phase_2pz_orbital_symmetry() {
     );
 
     // Positive lobe centroid must have z > 0, negative lobe centroid must have z < 0
-    let z_pos_mean: f64 = pos.positions.iter().skip(2).step_by(3).map(|&z| z as f64).sum::<f64>()
+    let z_pos_mean: f64 = pos
+        .positions
+        .iter()
+        .skip(2)
+        .step_by(3)
+        .map(|&z| z as f64)
+        .sum::<f64>()
         / pos.vertex_count as f64;
-    let z_neg_mean: f64 = neg.positions.iter().skip(2).step_by(3).map(|&z| z as f64).sum::<f64>()
+    let z_neg_mean: f64 = neg
+        .positions
+        .iter()
+        .skip(2)
+        .step_by(3)
+        .map(|&z| z as f64)
+        .sum::<f64>()
         / neg.vertex_count as f64;
     assert!(z_pos_mean > 0.5 && z_neg_mean < -0.5);
 }
@@ -282,7 +297,11 @@ fn test_bwr_esp_colormap_vmd_direction_and_dual_units() {
     // Negative ESP (electron-rich) -> Blue (0.10, 0.10, 1.00)
     assert!((c_neg[0] - 0.10).abs() < 1e-5 && (c_neg[2] - 1.00).abs() < 1e-5);
     // Midpoint -> Pure White (1.00, 1.00, 1.00)
-    assert!((c_mid[0] - 1.0).abs() < 1e-5 && (c_mid[1] - 1.0).abs() < 1e-5 && (c_mid[2] - 1.0).abs() < 1e-5);
+    assert!(
+        (c_mid[0] - 1.0).abs() < 1e-5
+            && (c_mid[1] - 1.0).abs() < 1e-5
+            && (c_mid[2] - 1.0).abs() < 1e-5
+    );
     // Positive ESP (electron-deficient) -> Red (1.00, 0.10, 0.10)
     assert!((c_pos[0] - 1.00).abs() < 1e-5 && (c_pos[2] - 0.10).abs() < 1e-5);
 
@@ -311,7 +330,8 @@ fn test_closed_shell_fchk_h2o_ch3cl_and_opv_conjugated() {
     assert!((summary.homo_lumo_gap_ev.unwrap() - expected_h2o_gap).abs() < 1e-4);
 
     // CH3Cl
-    let (atoms2, sum2, orbs2) = quick_inspect_file(&fixtures_dir().join("02_ch3cl_rks_closed.fchk"));
+    let (atoms2, sum2, orbs2) =
+        quick_inspect_file(&fixtures_dir().join("02_ch3cl_rks_closed.fchk"));
     assert_eq!(atoms2.len(), 5);
     assert_eq!(sum2.homo_index, Some(13));
     assert_eq!(sum2.lumo_index, Some(14));
@@ -331,7 +351,8 @@ fn test_closed_shell_fchk_h2o_ch3cl_and_opv_conjugated() {
 #[test]
 fn test_open_shell_uks_doublet_and_uhf_triplet_alpha_beta_orbitals() {
     // CH3 radical doublet (5 alpha, 4 beta)
-    let (atoms, summary, orbs) = quick_inspect_file(&fixtures_dir().join("04_ch3_uks_doublet.fchk"));
+    let (atoms, summary, orbs) =
+        quick_inspect_file(&fixtures_dir().join("04_ch3_uks_doublet.fchk"));
     assert_eq!(atoms.len(), 4);
     assert_eq!(summary.is_unrestricted, Some(true));
     assert_eq!(summary.wavefunction_type.as_deref(), Some("UHF/UKS"));
@@ -411,7 +432,8 @@ fn test_wfn_closed_and_open_shell_fortran_d_exponents() {
     assert!((orbs[0].energy_hartree - (-20.54120)).abs() < 1e-5);
     assert!((sum.total_energy_hartree.unwrap() - (-113.86634120)).abs() < 1e-6);
 
-    let (no_atoms, no_sum, no_orbs) = quick_inspect_file(&fixtures_dir().join("09_no_open_shell.wfn"));
+    let (no_atoms, no_sum, no_orbs) =
+        quick_inspect_file(&fixtures_dir().join("09_no_open_shell.wfn"));
     assert_eq!(no_atoms.len(), 2);
     assert_eq!(no_sum.is_unrestricted, Some(true));
     assert_eq!(no_orbs.iter().filter(|o| o.spin_type == "Alpha").count(), 3);
@@ -447,7 +469,8 @@ fn test_128kb_early_exit_on_25mb_synthetic_fchk_and_chinese_path() {
         let mut f = fs::File::create(&large_path).expect("create 25MB temp fchk");
         f.write_all(base.as_bytes()).unwrap();
         // Append 25 MB of dummy MO coefficient lines after "Alpha MO coefficients"
-        let chunk = "  1.23456789E-02 -2.34567890E-02  3.45678901E-02 -4.56789012E-02  5.67890123E-02\n";
+        let chunk =
+            "  1.23456789E-02 -2.34567890E-02  3.45678901E-02 -4.56789012E-02  5.67890123E-02\n";
         let block = chunk.repeat(1024); // ~83 KB per block
         for _ in 0..310 {
             f.write_all(block.as_bytes()).unwrap();
@@ -455,7 +478,10 @@ fn test_128kb_early_exit_on_25mb_synthetic_fchk_and_chinese_path() {
     }
 
     let size_mb = fs::metadata(&large_path).unwrap().len() as f64 / (1024.0 * 1024.0);
-    assert!(size_mb > 24.0, "Temp fchk should be > 24 MB, got {size_mb:.1} MB");
+    assert!(
+        size_mb > 24.0,
+        "Temp fchk should be > 24 MB, got {size_mb:.1} MB"
+    );
 
     let t0 = Instant::now();
     let (atoms, summary, orbs) = quick_inspect_file(&large_path);
@@ -542,7 +568,8 @@ fn test_malicious_cube_overflow_oom_and_nan_inf_resilience() {
     assert!(CubeData::parse(huge_cube).is_err());
 
     // 3. Huge atom count exceeding MAX_CUBE_ATOMS must fail closed without allocating Vec
-    let huge_atoms = "HugeAtoms\nTest\n9999999 0.0 0.0 0.0\n2 0.1 0.0 0.0\n2 0.0 0.1 0.0\n2 0.0 0.0 0.1\n";
+    let huge_atoms =
+        "HugeAtoms\nTest\n9999999 0.0 0.0 0.0\n2 0.1 0.0 0.0\n2 0.0 0.1 0.0\n2 0.0 0.0 0.1\n";
     assert!(CubeData::parse(huge_atoms).is_err());
 
     // 4. NaN / Inf / Fortran overflow 1.0D+999 values must sanitize cleanly and serialize to valid JSON
@@ -640,7 +667,10 @@ fn test_multiwfn_2026_12_atomic_charges_commands_catalog_and_parsers() {
 
     // 2. Exact verified command sequences & menu catalog parity
     let catalog = build_full_menu_catalog();
-    let cat7 = catalog.iter().find(|c| c.id == "7").expect("Menu 7 missing");
+    let cat7 = catalog
+        .iter()
+        .find(|c| c.id == "7")
+        .expect("Menu 7 missing");
     let expected = [
         ("HLY", "27", vec!["7", "27", "1", "y", "0", "0", "q"]),
         ("MMFF94", "28", vec!["7", "28", "0", "y", "-1", "0", "q"]),
@@ -657,7 +687,10 @@ fn test_multiwfn_2026_12_atomic_charges_commands_catalog_and_parsers() {
             .iter()
             .find(|i| i.sub_id == sub_id)
             .unwrap_or_else(|| panic!("Menu 7 -> {sub_id} missing"));
-        assert_eq!(item.command_template, exp_vec, "catalog mismatch for 7->{sub_id}");
+        assert_eq!(
+            item.command_template, exp_vec,
+            "catalog mismatch for 7->{sub_id}"
+        );
     }
     assert!(!CommandGenerator::charge_requires_2026_12("ADCH"));
     assert!(!CommandGenerator::charge_requires_2026_12("MBIS"));
@@ -709,7 +742,9 @@ Cl    0.000000    0.000000    0.664230  -0.2900000000
 
 #[test]
 fn test_normal_modes_gaussian_and_orca_and_memory_pbc_guards() {
-    use wavecraft_core::cube::{check_cube_memory_budget, current_memory_budget, MEMORY_RESERVE_MIN_BYTES};
+    use wavecraft_core::cube::{
+        check_cube_memory_budget, current_memory_budget, MEMORY_RESERVE_MIN_BYTES,
+    };
     use wavecraft_core::parser::{parse_normal_modes, Atom3D, UnitCell};
     use wavecraft_core::pbc::{build_supercell, lattice_determinant};
 
@@ -804,7 +839,7 @@ fn test_publication_esp_suite_parsers_and_portable_tcl() {
     use std::io::{BufReader, Cursor};
     use wavecraft_core::parser::{
         compute_esp_histogram_from_vtx_pdb, generate_vmd_esp_tcl, generate_vmd_esp_tcl_with_files,
-        parse_esp_extrema_from_pdb, parse_esp_surfarea_txt, parse_esp_surface,
+        parse_esp_extrema_from_pdb, parse_esp_surface, parse_esp_surfarea_txt,
     };
 
     // 1. Multiwfn Menu 12 sum.txt with full extended descriptors
@@ -881,7 +916,10 @@ fn test_publication_esp_suite_parsers_and_portable_tcl() {
     let pct_sum: f64 = bins.iter().map(|b| b.pct).sum();
     assert!((pct_sum - 100.0).abs() < 1e-6);
     // [0, 5) bin holds 2.50 and 3.50 => 50%
-    let peak = bins.iter().find(|b| (b.begin_kcal - 0.0).abs() < 1e-6).unwrap();
+    let peak = bins
+        .iter()
+        .find(|b| (b.begin_kcal - 0.0).abs() < 1e-6)
+        .unwrap();
     assert_eq!(peak.count, 2);
     assert!((peak.pct - 50.0).abs() < 1e-6);
 

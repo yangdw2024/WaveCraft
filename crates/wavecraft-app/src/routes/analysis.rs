@@ -11,16 +11,16 @@ use wavecraft_core::commands::CommandGenerator;
 use wavecraft_core::cube::{DualIsosurfaceResult, Slice2DData};
 use wavecraft_core::engine::MultiwfnSettingsOverrides;
 use wavecraft_core::parser::{
-    build_dos_curve, build_spectrum_curve, decode_text_bytes,
-    parse_nci_points_packed, parse_nci_points_raw_xy,
-    parse_orbitals, parse_spectrum_peaks, parse_thermochemistry, quick_inspect_file,
+    build_dos_curve, build_spectrum_curve, decode_text_bytes, parse_nci_points_packed,
+    parse_nci_points_raw_xy, parse_orbitals, parse_spectrum_peaks, parse_thermochemistry,
+    quick_inspect_file,
 };
 
 use crate::security::strip_matching_outer_quotes;
 use crate::state::{err_resp, resolve_multiwfn_timeout, ApiError, AppState};
 use crate::{
-    persist_synthetic_csv_artifact, require_wavefunction_file,
-    DosReq, EspMappedReq, IsoQuery, RealspaceReq, SliceQuery, SpectrumReq, WeakReq,
+    persist_synthetic_csv_artifact, require_wavefunction_file, DosReq, EspMappedReq, IsoQuery,
+    RealspaceReq, SliceQuery, SpectrumReq, WeakReq,
 };
 
 pub(crate) async fn realspace_handler(
@@ -58,7 +58,10 @@ pub(crate) async fn realspace_handler(
     if strictly_positive_fn && iso <= 0.0 {
         return Err(err_resp(
             StatusCode::BAD_REQUEST,
-            format!("实空间函数 {} 要求 isovalue > 0（当前收到 {iso}）", req.func_id),
+            format!(
+                "实空间函数 {} 要求 isovalue > 0（当前收到 {iso}）",
+                req.func_id
+            ),
         ));
     }
     let plane = req.plane.unwrap_or_else(|| "xy".to_string());
@@ -117,7 +120,12 @@ pub(crate) async fn realspace_handler(
         (s, iso_m)
     })
     .await
-    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("实空间等值面线程异常: {e}")))?;
+    .map_err(|e| {
+        err_resp(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("实空间等值面线程异常: {e}"),
+        )
+    })?;
 
     Ok(Json(serde_json::json!({
         "task_id": res.task_id,
@@ -196,7 +204,10 @@ pub(crate) async fn cube_stream_handler(
     Ok((
         StatusCode::OK,
         [
-            (axum::http::header::CONTENT_TYPE, "application/octet-stream".to_string()),
+            (
+                axum::http::header::CONTENT_TYPE,
+                "application/octet-stream".to_string(),
+            ),
             (
                 axum::http::header::HeaderName::from_static("x-cube-dims"),
                 format!("{},{},{}", cube.dims[0], cube.dims[1], cube.dims[2]),
@@ -250,7 +261,10 @@ pub(crate) async fn cube_isosurface_binary_handler(
     let include_colors = q.include_colors.unwrap_or(false);
     let surface = extract_cube_surface(state, cube_id, q).await?;
     let bytes = wavecraft_core::cube::encode_dual_isosurface_binary(&surface, include_colors);
-    Ok(([(axum::http::header::CONTENT_TYPE, "application/octet-stream")], bytes))
+    Ok((
+        [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
+        bytes,
+    ))
 }
 
 pub(crate) async fn extract_cube_surface(
@@ -291,7 +305,12 @@ pub(crate) async fn extract_cube_surface(
         )
     })
     .await
-    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("等值面映射线程异常: {e}")))
+    .map_err(|e| {
+        err_resp(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("等值面映射线程异常: {e}"),
+        )
+    })
 }
 
 pub(crate) async fn esp_mapped_surface_handler(
@@ -388,7 +407,12 @@ pub(crate) async fn esp_mapped_surface_handler(
                 )
             })
             .await
-            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("ESP 等值面线程异常: {e}")))?;
+            .map_err(|e| {
+                err_resp(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("ESP 等值面线程异常: {e}"),
+                )
+            })?;
             if let Some(r) = iso_res.color_range {
                 applied_range = r;
             }
@@ -523,11 +547,22 @@ pub(crate) async fn spectrum_handler(
             } else {
                 Vec::new()
             };
-        let curve = build_spectrum_curve(&peaks, &spec_type_clone, fwhm, &broadening_clone, num_points);
+        let curve = build_spectrum_curve(
+            &peaks,
+            &spec_type_clone,
+            fwhm,
+            &broadening_clone,
+            num_points,
+        );
         Ok((peaks, thermo, normal_modes, curve))
     })
     .await
-    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("光谱解析线程异常: {e}")))?
+    .map_err(|e| {
+        err_resp(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("光谱解析线程异常: {e}"),
+        )
+    })?
     .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
     if !curve.x_values.is_empty() {
         let mut csv = format!("x_{},intensity\n", req.spec_type.to_lowercase());
@@ -615,33 +650,34 @@ pub(crate) async fn weak_interaction_handler(
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
-pub(crate) fn encode_base64_f32_le(vals: &[f32]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut bytes = Vec::with_capacity(vals.len() * 4);
-    for &v in vals {
-        bytes.extend_from_slice(&v.to_le_bytes());
-    }
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
+    pub(crate) fn encode_base64_f32_le(vals: &[f32]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut bytes = Vec::with_capacity(vals.len() * 4);
+        for &v in vals {
+            bytes.extend_from_slice(&v.to_le_bytes());
         }
-        if chunk.len() > 2 {
-            out.push(TABLE[(triple & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
+        let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+        for chunk in bytes.chunks(3) {
+            let b0 = chunk[0] as u32;
+            let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+            let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+            let triple = (b0 << 16) | (b1 << 8) | b2;
+            out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+            out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+            if chunk.len() > 1 {
+                out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
+            } else {
+                out.push('=');
+            }
+            if chunk.len() > 2 {
+                out.push(TABLE[(triple & 0x3f) as usize] as char);
+            } else {
+                out.push('=');
+            }
         }
+        out
     }
-    out
-}
 
     let mut scatter_points = Vec::new();
     let mut scatter_packed_b64 = String::new();
@@ -693,7 +729,12 @@ pub(crate) fn encode_base64_f32_le(vals: &[f32]) -> String {
                 (s, iso_m)
             })
             .await
-            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("弱相互作用等值面线程异常: {e}")))?;
+            .map_err(|e| {
+                err_resp(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("弱相互作用等值面线程异常: {e}"),
+                )
+            })?;
             slice_2d = Some(s);
             isosurface = iso_m;
         }
@@ -790,5 +831,3 @@ pub(crate) async fn weak_interaction_raw_scatter_handler(
     );
     Ok((resp_headers, bytes))
 }
-
-

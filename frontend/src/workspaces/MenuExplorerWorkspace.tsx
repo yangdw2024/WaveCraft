@@ -65,6 +65,8 @@ import { ResizablePanel } from '../components/ResizablePanel';
 import { CapabilityNotice } from '../components/CapabilityNotice';
 
 
+import { batchSource, resultStatus, type BatchAttempt, type BatchSource } from '../utils/batchSource';
+
 export const FunctionMenuWorkspace: React.FC<{
   inspection: MoleculeInspection | null;
   categories: MenuCategory[];
@@ -83,10 +85,35 @@ export const FunctionMenuWorkspace: React.FC<{
   const [filter, setFilter] = useState('');
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [customCmdText, setCustomCmdText] = useState('');
-  const [stdout, setStdout] = useState('');
-  const [rawGeneratedFiles, setRawGeneratedFiles] = useState<string[]>([]);
-  const [durationMs, setDurationMs] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
+  type Snapshot = {
+    digest?: string | null;
+    template: MenuFunctionTemplate | null;
+    params: Record<string, string>;
+    source: BatchSource;
+    taskId: string;
+    stdout: string;
+    files: string[];
+    durationMs: number;
+    finished: string;
+  };
+  const [lastResult, setLastResult] = useState<Snapshot | null>(null);
+  const [pinned, setPinned] = useState<Snapshot | null>(null);
+  const restoring = useRef<Snapshot | null>(null);
+  const restore = (saved: Snapshot) => {
+    if (!saved.template || saved.source.path !== inspection?.file_path) return;
+    if (saved.template === selectedTemplate && saved.params === paramValues) {
+      setCustomCmdText(saved.source.commands.join('\n'));
+      return;
+    }
+    restoring.current = saved;
+    if (saved.template === selectedTemplate) setParamValues(saved.params);
+    else onSelectTemplate(saved.template);
+  };
+  const [attempt, setAttempt] = useState<BatchAttempt | null>(null);
+  const busy = attempt?.kind === 'running';
+  const runningRef = useRef(false);
+  const stdout = lastResult?.stdout ?? '';
+  const rawGeneratedFiles = lastResult?.files ?? [];
   const [error, setError] = useState<string | null>(null);
   const [isTerminalMaximized, setIsTerminalMaximized] = useState(false);
 
@@ -403,7 +430,7 @@ export const FunctionMenuWorkspace: React.FC<{
     for (const p of selectedTemplate.params) {
       init[p.key] = p.default_value;
     }
-    setParamValues(init);
+    setParamValues(restoring.current?.params ?? init);
   }, [selectedTemplate]);
 
   const resolvedCommands = useMemo(() => {
@@ -426,31 +453,86 @@ export const FunctionMenuWorkspace: React.FC<{
   }, [selectedTemplate, paramValues]);
 
   React.useEffect(() => {
-    setCustomCmdText(resolvedCommands.join('\n'));
+    if (restoring.current) {
+      if (paramValues !== restoring.current.params) return;
+      setCustomCmdText(restoring.current.source.commands.join('\n'));
+      restoring.current = null;
+    } else {
+      setCustomCmdText(resolvedCommands.join('\n'));
+    }
   }, [resolvedCommands]);
 
+  const current = batchSource(inspection?.file_path ?? '', selectedTemplate, customCmdText);
+  const mismatch = lastResult && lastResult.source.path === current.path && lastResult.digest
+    && inspection?.input_sha256 && lastResult.digest !== inspection.input_sha256;
+  const status = mismatch ? { historical: true, label: '主文件指纹与载入时不同，请重新载入核对' }
+    : lastResult && resultStatus(lastResult.source, current, attempt);
+  const outputTitle = lastResult ? 'multiwfn_' + lastResult.source.file + '_' + lastResult.taskId : 'multiwfn_raw_output';
+  const provenance = (
+    <div className="space-y-1 text-xs break-words" aria-live="polite">
+      {attempt && (
+        <div className={busy ? 'text-sky-300' : 'text-rose-300'}>
+          {busy ? '计算中' : '执行失败'} · {attempt.source.file} · {attempt.source.menu}
+          {attempt.kind === 'failed' && <span role="alert"> · {attempt.message}</span>}
+        </div>
+      )}
+      {lastResult && (
+        <div data-testid="batch-source" className={status?.historical ? 'text-amber-300' : 'text-emerald-300'}>
+          <strong>{status?.label}</strong> · {lastResult.source.file} · {lastResult.source.menu}
+          <div className="text-slate-400">
+            {lastResult.finished} · 耗时 {(lastResult.durationMs / 1000).toFixed(2)}s · 任务 {lastResult.taskId}
+          </div>
+          <details className="text-slate-300">
+            <summary className="cursor-pointer">查看来源路径和实际指令</summary>
+            <div className="break-all select-text">{lastResult.source.path}</div>
+            <div className="break-all select-text">主文件 SHA-256 · {lastResult.digest || '未核实，可能在计算期间发生变化'}</div>
+            <code className="block whitespace-pre-wrap select-text">{lastResult.source.commands.join('\n')}</code>
+          </details>
+          <div className="flex gap-3 text-cyan-300">
+            <button type="button" disabled={busy} onClick={() => setPinned(pinned ? null : lastResult)}>
+              {pinned ? '取消固定' : '固定结果以对比'}
+            </button>
+            {status?.historical && current.path === lastResult.source.path && lastResult.template &&
+              <button type="button" disabled={busy} onClick={() => restore(lastResult)}>恢复上次参数和指令</button>}
+          </div>
+          {pinned && <details className="text-slate-300">
+            <summary className="cursor-pointer">会话内对比 · {pinned.source.file} · {pinned.taskId}</summary>
+            <div className="grid grid-cols-2 gap-2">
+              {[pinned, lastResult].map((entry, i) => <div key={i} className="min-w-0 break-all">
+                <strong>{i ? '最近' : '固定'} · {entry.source.menu} · {entry.taskId}</strong>
+                <div>{entry.source.path} · {entry.durationMs} ms</div>
+                <div>{entry.digest || '指纹未核实'}</div>
+                <code className="whitespace-pre-wrap">{entry.source.commands.join('\n')}</code>
+                <pre className="max-h-48 overflow-auto select-text">{entry.stdout}</pre>
+              </div>)}
+            </div>
+            {pinned.source.path === current.path && pinned.template ?
+              <button type="button" disabled={busy} className="text-cyan-300" onClick={() => restore(pinned)}>恢复固定参数和指令</button>
+              : <span>先载入固定结果对应的文件即可恢复参数</span>}
+          </details>}
+        </div>
+      )}
+    </div>
+  );
+
   const runCommand = async () => {
-    if (!inspection) return;
-    const cmds = customCmdText
-      .split(/\r?\n/)
-      .map((s) => s.trimEnd());
-    setBusy(true);
+    if (!inspection || runningRef.current) return;
+    runningRef.current = true;
+    const source = current;
+    setAttempt({ kind: 'running', source });
     setError(null);
     try {
-      const res = await api.executeRaw(
-        inspection.file_path,
-        cmds,
-        selectedTemplate ? `${selectedTemplate.id} ${selectedTemplate.name}` : '自定义指令'
-      );
-      setStdout(res.stdout);
-      setRawGeneratedFiles(res.generated_files || []);
-      setDurationMs(res.duration_ms);
-      onRefreshTasks();
+      const res = await api.executeRaw(source.path, source.commands, source.menu);
+      setLastResult({
+        source, digest: res.input_sha256, template: selectedTemplate, params: paramValues, taskId: res.task_id, stdout: res.stdout, files: res.generated_files ?? [],
+        durationMs: res.duration_ms, finished: new Date().toLocaleString(),
+      });
+      setAttempt(null);
     } catch (e: unknown) {
-      setError(getErrorMessage(e) || '执行 Multiwfn 指令失败');
-      onRefreshTasks();
+      setAttempt({ kind: 'failed', source, message: getErrorMessage(e) || '执行 Multiwfn 指令失败' });
     } finally {
-      setBusy(false);
+      runningRef.current = false;
+      onRefreshTasks();
     }
   };
 
@@ -607,11 +689,6 @@ export const FunctionMenuWorkspace: React.FC<{
                   : 'Multiwfn 指令执行器'}
               </h3>
             </div>
-            {durationMs !== null && (
-              <span className="text-xs font-mono text-emerald-300">
-                耗时 {(durationMs / 1000).toFixed(2)}s
-              </span>
-            )}
           </div>
 
           {selectedTemplate && (
@@ -634,7 +711,7 @@ export const FunctionMenuWorkspace: React.FC<{
                       className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"
                     >
                       {p.options.map((opt) => (
-                        <option key={opt} value={opt}>
+                        <option key={opt} value={opt.split(':', 1)[0]}>
                           {opt}
                         </option>
                       ))}
@@ -932,10 +1009,11 @@ export const FunctionMenuWorkspace: React.FC<{
               </div>
 
               <div className="md:col-span-8 space-y-2">
+                {provenance}
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-[11px] text-slate-400">Multiwfn 标准输出流</label>
                   <div className="flex items-center gap-1.5">
-                    <ExportToolbar title="multiwfn_raw_output" rawText={stdout} />
+                    <ExportToolbar title={outputTitle} rawText={stdout} />
                     <Tooltip content="全屏沉浸浏览 Multiwfn 完整控制台输出" title="终端全屏" shortcut="[F]">
                       <button
                         type="button"
@@ -952,11 +1030,11 @@ export const FunctionMenuWorkspace: React.FC<{
                   content={stdout}
                   placeholder="选择功能项并点击执行后，Multiwfn 实时输出将显示在此处..."
                   initialHeight={240}
-                  onClear={() => setStdout('')}
+                  onClear={() => setLastResult(prev => prev && { ...prev, stdout: '' })}
                 />
                 {rawGeneratedFiles.length > 0 && (
                   <div className="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 flex flex-wrap items-center gap-2 text-xs">
-                    <span className="text-[11px] text-cyan-300 font-semibold">本次产出文件:</span>
+                    <span className="text-[11px] text-cyan-300 font-semibold">{status?.historical ? '历史产物' : '最近结果文件'} · {lastResult?.source.file} · {lastResult?.taskId}</span>
                     {rawGeneratedFiles.map((fp) => {
                       const fname = fp.split(/[\\/]/).pop() || fp;
                       return (
@@ -964,6 +1042,7 @@ export const FunctionMenuWorkspace: React.FC<{
                           key={fp}
                           href={api.downloadUrl(fp)}
                           download={fname}
+                          title={outputTitle + ' · ' + fname}
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 font-mono text-[11px] text-emerald-200"
                         >
                           <Download className="w-3 h-3" />
@@ -991,7 +1070,7 @@ export const FunctionMenuWorkspace: React.FC<{
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <ExportToolbar title="multiwfn_raw_output_fullscreen" rawText={stdout} />
+                  <ExportToolbar title={outputTitle} rawText={stdout} />
                   <Tooltip content="退出全屏模式" shortcut="[Esc]">
                     <button
                       type="button"
@@ -1003,6 +1082,7 @@ export const FunctionMenuWorkspace: React.FC<{
                   </Tooltip>
                 </div>
               </div>
+              {provenance}
               <pre className="flex-1 overflow-auto rounded-xl bg-slate-950 border border-slate-800/80 p-4 text-xs font-mono text-slate-200 whitespace-pre-wrap mt-3 leading-relaxed">
                 {stdout || '选择功能项并点击执行后，Multiwfn 实时输出将显示在此处...'}
               </pre>

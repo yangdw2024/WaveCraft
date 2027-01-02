@@ -21,7 +21,10 @@ pub(crate) async fn pbc_supercell_handler(
     })
     .await
     {
-        Ok(Ok(res)) => (StatusCode::OK, Json(serde_json::to_value(res).unwrap_or_default())),
+        Ok(Ok(res)) => (
+            StatusCode::OK,
+            Json(serde_json::to_value(res).unwrap_or_default()),
+        ),
         Ok(Err(msg)) => (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "error": msg })),
@@ -75,7 +78,9 @@ pub(crate) async fn pbc_parse_electronic_handler(
     if !allowed_pbc {
         return (
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({ "error": "安全拦截: 仅支持 DOSCAR / EIGENVAL / .pdos / .dos / .dat / .band / .txt 电子态文件" })),
+            Json(
+                serde_json::json!({ "error": "安全拦截: 仅支持 DOSCAR / EIGENVAL / .pdos / .dos / .dat / .band / .txt 电子态文件" }),
+            ),
         );
     }
     if !path.is_file() {
@@ -130,7 +135,10 @@ pub(crate) async fn pbc_parse_electronic_handler(
 
     match parsed {
         Ok(Ok(val)) => (StatusCode::OK, Json(val)),
-        Ok(Err(msg)) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": msg }))),
+        Ok(Err(msg)) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        ),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": format!("PBC 电子态解析线程异常: {e}") })),

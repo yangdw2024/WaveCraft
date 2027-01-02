@@ -26,14 +26,21 @@ fn parse_fraction_or_float(token: &str) -> Result<f64, String> {
         return Ok(0.0);
     }
     if let Some((num, den)) = t.split_once('/') {
-        let n: f64 = num.trim().parse().map_err(|_| format!("Invalid numerator: {t}"))?;
-        let d: f64 = den.trim().parse().map_err(|_| format!("Invalid denominator: {t}"))?;
+        let n: f64 = num
+            .trim()
+            .parse()
+            .map_err(|_| format!("Invalid numerator: {t}"))?;
+        let d: f64 = den
+            .trim()
+            .parse()
+            .map_err(|_| format!("Invalid denominator: {t}"))?;
         if d.abs() < 1e-12 {
             return Err(format!("Division by zero in symmetry op: {t}"));
         }
         return Ok(n / d);
     }
-    t.parse::<f64>().map_err(|_| format!("Invalid number in symmetry op: {t}"))
+    t.parse::<f64>()
+        .map_err(|_| format!("Invalid number in symmetry op: {t}"))
 }
 
 fn parse_symop_row(expr: &str) -> Result<SymOpRow, String> {
@@ -138,9 +145,24 @@ fn periodic_min_image_dist(a: [f64; 3], b: [f64; 3], vectors: &[[f64; 3]; 3]) ->
 
 const IDENTITY_SYMOP: SymOp = SymOp {
     rows: [
-        SymOpRow { cx: 1.0, cy: 0.0, cz: 0.0, offset: 0.0 },
-        SymOpRow { cx: 0.0, cy: 1.0, cz: 0.0, offset: 0.0 },
-        SymOpRow { cx: 0.0, cy: 0.0, cz: 1.0, offset: 0.0 },
+        SymOpRow {
+            cx: 1.0,
+            cy: 0.0,
+            cz: 0.0,
+            offset: 0.0,
+        },
+        SymOpRow {
+            cx: 0.0,
+            cy: 1.0,
+            cz: 0.0,
+            offset: 0.0,
+        },
+        SymOpRow {
+            cx: 0.0,
+            cy: 0.0,
+            cz: 1.0,
+            offset: 0.0,
+        },
     ],
 };
 
@@ -164,9 +186,24 @@ pub fn expand_cif_symmetry(
     for (sym, f) in asym_atoms {
         for op in &ops {
             let nf = [
-                wrap_unit(op.rows[0].cx * f[0] + op.rows[0].cy * f[1] + op.rows[0].cz * f[2] + op.rows[0].offset),
-                wrap_unit(op.rows[1].cx * f[0] + op.rows[1].cy * f[1] + op.rows[1].cz * f[2] + op.rows[1].offset),
-                wrap_unit(op.rows[2].cx * f[0] + op.rows[2].cy * f[1] + op.rows[2].cz * f[2] + op.rows[2].offset),
+                wrap_unit(
+                    op.rows[0].cx * f[0]
+                        + op.rows[0].cy * f[1]
+                        + op.rows[0].cz * f[2]
+                        + op.rows[0].offset,
+                ),
+                wrap_unit(
+                    op.rows[1].cx * f[0]
+                        + op.rows[1].cy * f[1]
+                        + op.rows[1].cz * f[2]
+                        + op.rows[1].offset,
+                ),
+                wrap_unit(
+                    op.rows[2].cx * f[0]
+                        + op.rows[2].cy * f[1]
+                        + op.rows[2].cz * f[2]
+                        + op.rows[2].offset,
+                ),
             ];
             let dup = placed
                 .iter()
@@ -209,8 +246,7 @@ pub const SINGULAR_CELL_EPS: f64 = 1e-8;
 /// (inspired by https://github.com/Stardust0831/Multiwfn).
 pub fn lattice_determinant(vectors: &[[f64; 3]; 3]) -> f64 {
     let [a, b, c] = *vectors;
-    a[0] * (b[1] * c[2] - b[2] * c[1])
-        - a[1] * (b[0] * c[2] - b[2] * c[0])
+    a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
         + a[2] * (b[0] * c[1] - b[1] * c[0])
 }
 
@@ -489,7 +525,8 @@ pub fn parse_vasp_eigenval(content: &str, fermi_ev: Option<f64>) -> Result<PbcBa
         let dist = if let Some(prev) = kpoints.last() {
             let p: &[f64; 3] = prev;
             k_distances.last().copied().unwrap_or(0.0)
-                + ((kvec[0] - p[0]).powi(2) + (kvec[1] - p[1]).powi(2) + (kvec[2] - p[2]).powi(2)).sqrt()
+                + ((kvec[0] - p[0]).powi(2) + (kvec[1] - p[1]).powi(2) + (kvec[2] - p[2]).powi(2))
+                    .sqrt()
         } else {
             0.0
         };
@@ -555,7 +592,9 @@ pub fn parse_vasp_eigenval(content: &str, fermi_ev: Option<f64>) -> Result<PbcBa
         b.truncate(parsed_k);
     }
     let (vbm_ev, cbm_ev, band_gap_ev, is_direct_gap) = match (vbm, cbm) {
-        (Some((v, vk)), Some((c, ck))) => (Some(v), Some(c), Some((c - v).max(0.0)), Some(vk == ck)),
+        (Some((v, vk)), Some((c, ck))) => {
+            (Some(v), Some(c), Some((c - v).max(0.0)), Some(vk == ck))
+        }
         _ => (None, None, None, None),
     };
 
@@ -604,7 +643,10 @@ pub fn parse_cp2k_pdos(content: &str) -> Result<PbcDosData, String> {
             }
             if (t.contains("Eigenvalue") || t.contains("Energy")) && t.contains("Occupation") {
                 let cols: Vec<&str> = t.split_whitespace().collect();
-                if let Some(occ_pos) = cols.iter().position(|c| c.eq_ignore_ascii_case("Occupation")) {
+                if let Some(occ_pos) = cols
+                    .iter()
+                    .position(|c| c.eq_ignore_ascii_case("Occupation"))
+                {
                     let after_occ = &cols[occ_pos + 1..];
                     if after_occ
                         .first()
@@ -680,12 +722,22 @@ mod tests {
 
         let op1 = parse_cif_symop("x, y, z").unwrap();
         let op2 = parse_cif_symop("-x, y+1/2, -z").unwrap();
-        let expanded = expand_cif_symmetry(&[("C".to_string(), [0.25, 0.1, 0.25])], &cell, &[op1, op2], 1e-3);
+        let expanded = expand_cif_symmetry(
+            &[("C".to_string(), [0.25, 0.1, 0.25])],
+            &cell,
+            &[op1, op2],
+            1e-3,
+        );
         assert_eq!(expanded.len(), 2);
         assert!((expanded[1].y - 3.0).abs() < 1e-3);
 
         // Origin deduplication test
-        let origin_exp = expand_cif_symmetry(&[("Na".to_string(), [0.0, 0.0, 0.0])], &cell, &[op1, parse_cif_symop("-x, -y, -z").unwrap()], 1e-3);
+        let origin_exp = expand_cif_symmetry(
+            &[("Na".to_string(), [0.0, 0.0, 0.0])],
+            &cell,
+            &[op1, parse_cif_symop("-x, -y, -z").unwrap()],
+            1e-3,
+        );
         assert_eq!(origin_exp.len(), 1);
 
         // Supercell 2x2x1
@@ -835,9 +887,16 @@ mod tests {
             "-x+3/4, -y+1/4, -z+3/4",
             "-x+3/4, -y+3/4, -z+1/4",
         ];
-        let ops: Vec<_> = sym_exprs.iter().map(|s| parse_cif_symop(s).unwrap()).collect();
+        let ops: Vec<_> = sym_exprs
+            .iter()
+            .map(|s| parse_cif_symop(s).unwrap())
+            .collect();
         let atoms = expand_cif_symmetry(&[("Si".to_string(), [0.0, 0.0, 0.0])], &cell, &ops, 1e-3);
-        assert_eq!(atoms.len(), 8, "Diamond Si conventional cell must contain 8 atoms");
+        assert_eq!(
+            atoms.len(),
+            8,
+            "Diamond Si conventional cell must contain 8 atoms"
+        );
 
         let vol_a3 = cell.a * cell.b * cell.c;
         let density_g_cm3 = (atoms.len() as f64 * 28.0855) / (6.022_140_76e23 * vol_a3 * 1e-24);
@@ -874,7 +933,10 @@ mod tests {
        2       0.150000    0.000000    0.8500    0.1000    0.6500    0.1000
 ";
         let cpdos = parse_cp2k_pdos(pdos).expect("CP2K 2026.2 .pdos must parse");
-        assert!((cpdos.dos_up[0] - 1.0).abs() < 1e-6, "Total must be read directly, not summed");
+        assert!(
+            (cpdos.dos_up[0] - 1.0).abs() < 1e-6,
+            "Total must be read directly, not summed"
+        );
         assert!((cpdos.dos_up[1] - 0.85).abs() < 1e-6);
         assert_eq!(cpdos.orbital_labels, vec!["s", "p", "d"]);
     }
@@ -900,7 +962,11 @@ mod tests {
 ";
         let band = parse_vasp_eigenval(eigenval, Some(0.0)).expect("ISPIN=2 EIGENVAL must parse");
         assert!(band.spin_polarized);
-        assert_eq!(band.bands_down.len(), 2, "beta bands_down must be preserved");
+        assert_eq!(
+            band.bands_down.len(),
+            2,
+            "beta bands_down must be preserved"
+        );
         // VBM = max(-1.5 up, -0.9 down) = -0.9 eV; CBM = min(1.1 up, 0.4 down) = 0.4 eV -> gap = 1.3 eV
         assert!((band.band_gap_ev.unwrap() - 1.3).abs() < 1e-6);
     }

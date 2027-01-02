@@ -100,7 +100,9 @@ pub(crate) fn shell_basis_count(shell_type: i32) -> Result<usize, String> {
         -3 => Ok(7),
         4 => Ok(15),
         -4 => Ok(9),
-        other => Err(format!("暂不支持角动量壳层类型编码 {other}（支持 S/P/SP/D/F/G）")),
+        other => Err(format!(
+            "暂不支持角动量壳层类型编码 {other}（支持 S/P/SP/D/F/G）"
+        )),
     }
 }
 
@@ -304,6 +306,8 @@ pub(crate) fn wfn_primitive_type_lxyz(type_id: usize) -> Result<[u8; 3], String>
     if (1..=TABLE.len()).contains(&type_id) {
         Ok(TABLE[type_id - 1])
     } else {
-        Err(format!("不支持的 WFN/WFX 原函数类型编号 {type_id}（支持 1..=35）"))
+        Err(format!(
+            "不支持的 WFN/WFX 原函数类型编号 {type_id}（支持 1..=35）"
+        ))
     }
 }

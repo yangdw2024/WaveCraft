@@ -371,7 +371,10 @@ fn open_native_folder_dialog_win32() -> Option<String> {
     let ok = unsafe { SHGetPathFromIDListW(pidl, path_buf.as_mut_ptr()) };
     unsafe { CoTaskMemFree(pidl) };
     if ok != 0 {
-        let len = path_buf.iter().position(|&c| c == 0).unwrap_or(path_buf.len());
+        let len = path_buf
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(path_buf.len());
         let path = OsString::from_wide(&path_buf[..len])
             .to_string_lossy()
             .into_owned();

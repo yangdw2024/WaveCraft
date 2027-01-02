@@ -119,15 +119,21 @@ pub(crate) async fn interactive_export_files_handler(
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     let target = PathBuf::from(req.target_dir.trim());
     validate_export_target_dir(&target).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
-    fs::create_dir_all(&target)
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("创建目录失败: {e}")))?;
+    fs::create_dir_all(&target).map_err(|e| {
+        err_resp(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("创建目录失败: {e}"),
+        )
+    })?;
     let poll = state
         .engine
         .poll_interactive_session(&req.session_id, 0)
         .await
         .map_err(|e| err_resp(StatusCode::NOT_FOUND, e))?;
-    let filter_set: Option<std::collections::HashSet<String>> =
-        req.file_paths.filter(|v| !v.is_empty()).map(|v| v.into_iter().collect());
+    let filter_set: Option<std::collections::HashSet<String>> = req
+        .file_paths
+        .filter(|v| !v.is_empty())
+        .map(|v| v.into_iter().collect());
     let mut written = Vec::new();
     for f in poll.generated_files {
         if let Some(ref set) = filter_set {

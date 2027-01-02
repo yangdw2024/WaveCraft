@@ -64,21 +64,24 @@ pub fn parse_critical_points(
                 continue;
             };
             if let Some(caps) = re_rho.captures(line) {
-                if let (Ok(val), Some(cp)) =
-                    (caps[1].parse::<f64>(), cps.iter_mut().find(|c| c.index == idx))
-                {
+                if let (Ok(val), Some(cp)) = (
+                    caps[1].parse::<f64>(),
+                    cps.iter_mut().find(|c| c.index == idx),
+                ) {
                     cp.rho = Some(val);
                 }
             } else if let Some(caps) = re_lap.captures(line) {
-                if let (Ok(val), Some(cp)) =
-                    (caps[1].parse::<f64>(), cps.iter_mut().find(|c| c.index == idx))
-                {
+                if let (Ok(val), Some(cp)) = (
+                    caps[1].parse::<f64>(),
+                    cps.iter_mut().find(|c| c.index == idx),
+                ) {
                     cp.laplacian = Some(val);
                 }
             } else if let Some(caps) = re_elf.captures(line) {
-                if let (Ok(val), Some(cp)) =
-                    (caps[1].parse::<f64>(), cps.iter_mut().find(|c| c.index == idx))
-                {
+                if let (Ok(val), Some(cp)) = (
+                    caps[1].parse::<f64>(),
+                    cps.iter_mut().find(|c| c.index == idx),
+                ) {
                     cp.elf = Some(val);
                 }
             }
@@ -494,8 +497,7 @@ pub fn parse_aromaticity(output: &str) -> AromaticityResult {
     res.bird = cap_one(r"(?i)Bird\s+(?:aromaticity\s+)?index\s*(?:is|[:=])\s*([-+\d.Ee]+)");
     res.mci = cap_one(r"(?i)(?:The\s+multicenter\s+bond\s+order|MCI)\s*(?:is|[:=])\s*([-+\d.Ee]+)");
     res.pdi = cap_one(r"(?i)PDI\s*(?:value\s+is|[:=])\s*([-+\d.Ee]+)");
-    res.shannon_index =
-        cap_one(r"(?i)Shannon\s+aromaticity\s+index\s*(?:is|[:=])\s*([-+\d.Ee]+)");
+    res.shannon_index = cap_one(r"(?i)Shannon\s+aromaticity\s+index\s*(?:is|[:=])\s*([-+\d.Ee]+)");
     res
 }
 
@@ -522,8 +524,11 @@ pub fn parse_mpp_planarity(stdout: &str) -> PlanarityResult {
     let re_sdp = cached_re!(r"Span of deviation from plane \(SDP\) is\s+([-+\d.]+)");
     let re_pos = cached_re!(r"Maximal positive deviation.*?:\s+([-+\d.]+)");
     let re_neg = cached_re!(r"Maximal negative deviation.*?:\s+([-+\d.]+)");
-    let re_plane = cached_re!(r"Plane equation:\s*A=\s*([-+\d.Ee]+)\s+B=\s*([-+\d.Ee]+)\s+C=\s*([-+\d.Ee]+)\s+D=\s*([-+\d.Ee]+)");
-    let re_atom = cached_re!(r"Deviation of atom\s+(\d+)\(\s*([A-Za-z]+)\s*\)\s+to the plane:\s+([-+\d.]+)");
+    let re_plane = cached_re!(
+        r"Plane equation:\s*A=\s*([-+\d.Ee]+)\s+B=\s*([-+\d.Ee]+)\s+C=\s*([-+\d.Ee]+)\s+D=\s*([-+\d.Ee]+)"
+    );
+    let re_atom =
+        cached_re!(r"Deviation of atom\s+(\d+)\(\s*([A-Za-z]+)\s*\)\s+to the plane:\s+([-+\d.]+)");
 
     if let Some(c) = re_plane.captures(stdout) {
         if let (Ok(a), Ok(b), Ok(cc), Ok(d)) = (

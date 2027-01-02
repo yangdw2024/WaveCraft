@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
-use crate::security::{sanitize_report_filename, strip_matching_outer_quotes, validate_export_target_dir};
+use crate::security::{
+    sanitize_report_filename, strip_matching_outer_quotes, validate_export_target_dir,
+};
 use crate::state::{err_resp, ApiError, AppState};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,13 +45,16 @@ fn load_archive_history(work_dir_root: &str) -> Vec<ArchiveExportRecord> {
     serde_json::from_str(&text).unwrap_or_default()
 }
 
-pub(crate) fn save_archive_history(work_dir_root: &str, records: &[ArchiveExportRecord]) -> Result<(), String> {
+pub(crate) fn save_archive_history(
+    work_dir_root: &str,
+    records: &[ArchiveExportRecord],
+) -> Result<(), String> {
     let p = archive_history_path(work_dir_root);
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("无法创建归档历史目录: {e}"))?;
     }
-    let json = serde_json::to_string_pretty(records)
-        .map_err(|e| format!("序列化归档历史失败: {e}"))?;
+    let json =
+        serde_json::to_string_pretty(records).map_err(|e| format!("序列化归档历史失败: {e}"))?;
     let tmp = p.with_extension(format!("json.tmp.{}", Uuid::new_v4().simple()));
     fs::write(&tmp, json).map_err(|e| format!("保存归档历史临时文件失败: {e}"))?;
     if fs::rename(&tmp, &p).is_err() {
@@ -133,10 +138,13 @@ pub(crate) fn execute_archive_rollback(
 
     let rec = history[idx].clone();
     let target_dir = PathBuf::from(&rec.target_dir);
-    validate_export_target_dir(&target_dir)
-        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    let target_canon = fs::canonicalize(&target_dir)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("归档目标目录不存在或无法访问: {e}")))?;
+    validate_export_target_dir(&target_dir).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let target_canon = fs::canonicalize(&target_dir).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            format!("归档目标目录不存在或无法访问: {e}"),
+        )
+    })?;
     let backup_root = PathBuf::from(work_dir_root).join("archive_backups");
     let backup_root_canon = fs::canonicalize(&backup_root).ok();
 
@@ -174,7 +182,10 @@ pub(crate) fn execute_archive_rollback(
         }
         let p = Path::new(f);
         if let Ok(p_canon) = fs::canonicalize(p) {
-            if p_canon.starts_with(&target_canon) && p_canon.is_file() && fs::remove_file(&p_canon).is_ok() {
+            if p_canon.starts_with(&target_canon)
+                && p_canon.is_file()
+                && fs::remove_file(&p_canon).is_ok()
+            {
                 removed_count += 1;
             }
         }
@@ -230,8 +241,7 @@ pub(crate) async fn export_save_handler(
             .unwrap_or_else(|| PathBuf::from("wavecraft_exports"))
     };
 
-    validate_export_target_dir(&target_dir)
-        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    validate_export_target_dir(&target_dir).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
 
     if let Err(e) = std::fs::create_dir_all(&target_dir) {
         return Err(err_resp(
@@ -247,7 +257,10 @@ pub(crate) async fn export_save_handler(
     let base_stem: String = raw_stem
         .chars()
         .map(|c| {
-            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0') {
+            if matches!(
+                c,
+                '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0'
+            ) {
                 '_'
             } else {
                 c
@@ -337,7 +350,11 @@ pub(crate) async fn export_save_handler(
     // 3. Export Academic Markdown Report
     if req.export_report.unwrap_or(true) {
         if let Some(rpt) = &req.report_markdown {
-            let filename = if let Some(custom) = req.custom_filename.as_deref().filter(|s| !s.trim().is_empty()) {
+            let filename = if let Some(custom) = req
+                .custom_filename
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+            {
                 sanitize_report_filename(custom)
                     .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?
             } else {
@@ -394,7 +411,13 @@ pub(crate) async fn export_save_handler(
         if let Some(xyz) = &req.xyz_content {
             if !xyz.trim().is_empty() {
                 let xyz_path = target_dir.join(&coords_xyz_rel);
-                write_export_file_with_backup(&xyz_path, xyz, &backup_dir, &mut backups, &mut written);
+                write_export_file_with_backup(
+                    &xyz_path,
+                    xyz,
+                    &backup_dir,
+                    &mut backups,
+                    &mut written,
+                );
                 wrote_coords_xyz = true;
             }
         }
@@ -733,4 +756,3 @@ pub(crate) async fn archive_scan_existing_handler(
         "items": items,
     })))
 }
-

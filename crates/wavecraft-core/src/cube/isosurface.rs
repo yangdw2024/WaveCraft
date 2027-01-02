@@ -1,8 +1,8 @@
 use super::colormap::invert_3x3_cols;
-use rayon::prelude::*;
 use super::colormap::{bgr_color_map_range, bwr_color_map_range, three_stop_color_map};
 use super::tables::{EDGE_TABLE, TRI_TABLE};
 use super::{CubeData, DualIsosurfaceResult, IsosurfaceMesh};
+use rayon::prelude::*;
 
 #[derive(Default, Clone, Copy)]
 struct MarchingCubesColoring<'a> {
@@ -11,7 +11,6 @@ struct MarchingCubesColoring<'a> {
     color_range: Option<[f64; 2]>,
     custom_stops: Option<[[f32; 3]; 3]>,
 }
-
 
 impl CubeData {
     pub fn extract_dual_isosurface(&self, isovalue: f64) -> DualIsosurfaceResult {
@@ -89,8 +88,8 @@ impl CubeData {
             None
         };
 
-        let (positive, surface_value_range, applied_range, applied_stride) =
-            self.marching_cubes_with_stats(
+        let (positive, surface_value_range, applied_range, applied_stride) = self
+            .marching_cubes_with_stats(
                 iso,
                 false,
                 MarchingCubesColoring {
@@ -143,7 +142,13 @@ impl CubeData {
 
     /// Outward physical Cartesian normal direction (-nabla f in Angstrom coordinates).
     /// Accounts for anisotropic step sizes, negative axis directions, and non-orthogonal lattices via A^{-T}.
-    fn gradient_at(&self, ix: usize, iy: usize, iz: usize, inv_axes: Option<&[[f64; 3]; 3]>) -> [f64; 3] {
+    fn gradient_at(
+        &self,
+        ix: usize,
+        iy: usize,
+        iz: usize,
+        inv_axes: Option<&[[f64; 3]; 3]>,
+    ) -> [f64; 3] {
         let [nx, ny, nz] = self.dims;
         let df_di = if ix > 0 && ix + 1 < nx {
             (self.get(ix + 1, iy, iz) - self.get(ix - 1, iy, iz)) * 0.5
@@ -218,7 +223,11 @@ impl CubeData {
         // Stride down large grids (> 160 on any axis) by default for responsive WebGL preview,
         // unless `full_res` (stride=1) is explicitly requested for lossless inspection/export.
         let max_dim = nx.max(ny).max(nz);
-        let stride = if !full_res && max_dim > 160 { 2usize } else { 1usize };
+        let stride = if !full_res && max_dim > 160 {
+            2usize
+        } else {
+            1usize
+        };
         let inv_axes = invert_3x3_cols(&self.axes);
 
         let mut positions: Vec<f32> = Vec::new();
@@ -371,7 +380,8 @@ impl CubeData {
                                     let (pa, ga) = endpoint(p);
                                     let (pb, gb) = endpoint(q);
                                     let pos = [0, 1, 2].map(|k| pa[k] + mu * (pb[k] - pa[k]));
-                                    let n = [0, 1, 2].map(|k| sign * (ga[k] + mu * (gb[k] - ga[k])));
+                                    let n =
+                                        [0, 1, 2].map(|k| sign * (ga[k] + mu * (gb[k] - ga[k])));
                                     let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
                                     l_positions.extend(pos.map(|v| v as f32));
                                     l_normals.extend(if len > 1e-12 {

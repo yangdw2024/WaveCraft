@@ -1,8 +1,4 @@
-use axum::{
-    extract::State,
-    http::StatusCode,
-    Json,
-};
+use axum::{extract::State, http::StatusCode, Json};
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
@@ -10,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use wavecraft_core::commands::CommandGenerator;
-use wavecraft_core::parser::{parse_nci_points, parse_nci_points_raw_xy};
+use wavecraft_core::parser::parse_nci_points_raw_xy;
 
 use crate::routes::docs::{discover_sobko_chunks_path, search_builtin_manual_snippets};
 use crate::security::build_safe_llm_client;
@@ -116,7 +112,11 @@ pub(crate) async fn agent_models_handler(
             "安全拦截: api_url 不允许包含查询参数 (?) 或锚点 (#)",
         ));
     }
-    let endpoint = if parsed_base.path().trim_end_matches('/').ends_with("/models") {
+    let endpoint = if parsed_base
+        .path()
+        .trim_end_matches('/')
+        .ends_with("/models")
+    {
         parsed_base.to_string()
     } else {
         format!("{}/models", api_url.trim_end_matches('/'))
@@ -168,7 +168,12 @@ fn resolve_ollama_base_url(custom_base: Option<&str>) -> String {
     let raw = custom_base
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .or_else(|| env::var("OLLAMA_HOST").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
+        .or_else(|| {
+            env::var("OLLAMA_HOST")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
         .unwrap_or_else(|| "http://127.0.0.1:11434".to_string());
     let mut u = if raw.starts_with("http://") || raw.starts_with("https://") {
         raw
@@ -245,7 +250,11 @@ pub(crate) async fn agent_bridges_handler() -> Json<serde_json::Value> {
         find_cli_in_path(&["claude"])
     };
     let local_browser_bin = if cfg!(windows) {
-        find_cli_in_path(&["local-browser-mcp.cmd", "local-browser-mcp.exe", "local-browser-mcp"])
+        find_cli_in_path(&[
+            "local-browser-mcp.cmd",
+            "local-browser-mcp.exe",
+            "local-browser-mcp",
+        ])
     } else {
         find_cli_in_path(&["local-browser-mcp"])
     };
@@ -360,11 +369,7 @@ pub(crate) fn resolve_windows_npm_cmd_shim(cmd_path: &Path) -> Option<(PathBuf, 
         let trimmed = line.trim();
         if let Some(idx) = trimmed.find("%dp0%\\") {
             let after = &trimmed[idx + 6..];
-            let rel = after
-                .split(['"', '\'', ' '])
-                .next()
-                .unwrap_or("")
-                .trim();
+            let rel = after.split(['"', '\'', ' ']).next().unwrap_or("").trim();
             if rel.is_empty() || rel.contains("..") {
                 continue;
             }
@@ -412,7 +417,13 @@ fn tail_chars(s: &str, max_chars: usize) -> String {
     s.chars().skip(total - max_chars).collect()
 }
 
-fn diagnose_cli_failure(provider: &str, timed_out: bool, exit_code: Option<i32>, stdout: &str, stderr: &str) -> String {
+fn diagnose_cli_failure(
+    provider: &str,
+    timed_out: bool,
+    exit_code: Option<i32>,
+    stdout: &str,
+    stderr: &str,
+) -> String {
     if timed_out {
         return format!(
             "官方 CLI ({provider}) 在限定时间内未返回结果，已强制终止其进程树。常见原因：CLI 首次启动需要登录/交互确认、网络超时，或所启动的 MCP 子进程占用了输出管道。可在设置面板调大「CLI 桥接超时」，先在终端手动运行一次确认 CLI 可用，或改用 Prompt 接力 / Ollama / OpenAI 兼容 API。"
@@ -550,7 +561,11 @@ async fn execute_cli_bridge(provider: &str, prompt: &str, timeout_secs: u64) -> 
             ),
             "local_browser_gemini" => (
                 if cfg!(windows) {
-                    &["local-browser-mcp.cmd", "local-browser-mcp.exe", "local-browser-mcp"][..]
+                    &[
+                        "local-browser-mcp.cmd",
+                        "local-browser-mcp.exe",
+                        "local-browser-mcp",
+                    ][..]
                 } else {
                     &["local-browser-mcp"][..]
                 },
@@ -616,10 +631,8 @@ async fn execute_cli_bridge(provider: &str, prompt: &str, timeout_secs: u64) -> 
         c
     };
 
-    let sandbox_dir = std::env::temp_dir().join(format!(
-        "wc_cli_sandbox_{}",
-        uuid::Uuid::new_v4().simple()
-    ));
+    let sandbox_dir =
+        std::env::temp_dir().join(format!("wc_cli_sandbox_{}", uuid::Uuid::new_v4().simple()));
     let _ = std::fs::create_dir_all(&sandbox_dir);
     struct SandboxCleanup(std::path::PathBuf);
     impl Drop for SandboxCleanup {
@@ -702,11 +715,8 @@ async fn execute_cli_bridge(provider: &str, prompt: &str, timeout_secs: u64) -> 
         .take()
         .map(|r| tokio::spawn(drain_pipe(r, stderr_buf.clone())));
 
-    let wait_res = tokio::time::timeout(
-        std::time::Duration::from_secs(cli_timeout),
-        child.wait(),
-    )
-    .await;
+    let wait_res =
+        tokio::time::timeout(std::time::Duration::from_secs(cli_timeout), child.wait()).await;
 
     let exit_status = match wait_res {
         Ok(Ok(status)) => Some(status),
@@ -726,11 +736,7 @@ async fn execute_cli_bridge(provider: &str, prompt: &str, timeout_secs: u64) -> 
         Err(_) => {
             result.timed_out = true;
             kill_child_tree(&mut child).await;
-            let _ = tokio::time::timeout(
-                std::time::Duration::from_secs(2),
-                child.wait(),
-            )
-            .await;
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await;
             None
         }
     };
@@ -759,12 +765,14 @@ async fn execute_cli_bridge(provider: &str, prompt: &str, timeout_secs: u64) -> 
         }
     }
 
-    let stdout_text = String::from_utf8_lossy(&stdout_buf.lock().map(|g| g.clone()).unwrap_or_default())
-        .trim()
-        .to_string();
-    let stderr_text = String::from_utf8_lossy(&stderr_buf.lock().map(|g| g.clone()).unwrap_or_default())
-        .trim()
-        .to_string();
+    let stdout_text =
+        String::from_utf8_lossy(&stdout_buf.lock().map(|g| g.clone()).unwrap_or_default())
+            .trim()
+            .to_string();
+    let stderr_text =
+        String::from_utf8_lossy(&stderr_buf.lock().map(|g| g.clone()).unwrap_or_default())
+            .trim()
+            .to_string();
     result.duration_ms = started.elapsed().as_millis();
     result.exit_code = exit_status.and_then(|s| s.code());
     result.stdout_tail = tail_chars(&stdout_text, 1200);
@@ -795,7 +803,13 @@ async fn execute_cli_bridge(provider: &str, prompt: &str, timeout_secs: u64) -> 
     if stdout_text.is_empty() {
         result.error = format!("官方 CLI ({provider}) 未返回有效文本内容");
         if !stderr_text.is_empty() {
-            result.diagnosis = diagnose_cli_failure(provider, false, result.exit_code, &stdout_text, &stderr_text);
+            result.diagnosis = diagnose_cli_failure(
+                provider,
+                false,
+                result.exit_code,
+                &stdout_text,
+                &stderr_text,
+            );
         }
         return result;
     }
@@ -875,6 +889,14 @@ pub(crate) async fn agent_chat_handler(
     State(state): State<AppState>,
     Json(req): Json<AgentChatReq>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+    if req.prompt.trim().is_empty()
+        && !req
+            .images
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|i| !i.trim().is_empty()))
+    {
+        return Err(err_resp(StatusCode::BAD_REQUEST, "请输入问题或附加图像"));
+    }
     let mode = req
         .provider_mode
         .as_deref()
@@ -960,11 +982,10 @@ pub(crate) async fn agent_chat_handler(
                 }));
             }
             Err(e) => {
-                steps.push(serde_json::json!({
-                    "type": "tool_result",
-                    "title": "读取分子失败",
-                    "detail": format!("警告: {e}")
-                }));
+                return Err(err_resp(
+                    StatusCode::BAD_REQUEST,
+                    format!("读取分子失败: {e}"),
+                ));
             }
         }
     }
@@ -986,7 +1007,8 @@ pub(crate) async fn agent_chat_handler(
     // Always ground AI answers with authoritative Multiwfn 3.8 Official Manual sections matching the user's prompt
     let manual_refs = search_builtin_manual_snippets(&req.prompt, 3);
     if !manual_refs.is_empty() {
-        let mut lines = vec!["【Multiwfn 3.8 官方手册权威依据 (sobereva.com/multiwfn)】:".to_string()];
+        let mut lines =
+            vec!["【Multiwfn 3.8 官方手册权威依据 (sobereva.com/multiwfn)】:".to_string()];
         for (idx, item) in manual_refs.iter().enumerate() {
             lines.push(format!("{}. {} — {}", idx + 1, item.title, item.text));
         }
@@ -1053,13 +1075,25 @@ pub(crate) async fn agent_chat_handler(
                     Ok(calc) => {
                         // Multiwfn writes IGMH/RDG scatter data to output.txt inside calc.run_dir (NOT stdout!)
                         let out_txt_path = Path::new(&calc.run_dir).join("output.txt");
-                        let scatter_source = if out_txt_path.is_file() {
-                            fs::read_to_string(&out_txt_path).unwrap_or_else(|_| calc.stdout.clone())
+                        let scatter_source = fs::read_to_string(&out_txt_path).map_err(|e| {
+                            err_resp(
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                format!("无法读取 IGMH 散点数据: {e}"),
+                            )
+                        })?;
+                        let (raw_xy, is_intra) = parse_nci_points_raw_xy(&scatter_source);
+                        if raw_xy.is_empty() {
+                            return Err(err_resp(
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                "未提取到有效 IGMH 散点，未生成定量结论",
+                            ));
+                        }
+                        let component = if is_intra {
+                            "δg_intra 或 δg_total（无有效片段间数据）"
                         } else {
-                            calc.stdout.clone()
+                            "δg_inter"
                         };
-                        let (raw_xy, _) = parse_nci_points_raw_xy(&scatter_source);
-                        let (total_pts, max_y, min_x, max_x, n_attr, n_vdw, n_steric) = if !raw_xy.is_empty() {
+                        let (total_pts, max_y, min_x, max_x, n_attr, n_vdw, n_steric) = {
                             let cnt = raw_xy.len() / 2;
                             let mut my = 0.0f64;
                             let mut lx = f64::INFINITY;
@@ -1070,28 +1104,29 @@ pub(crate) async fn agent_chat_handler(
                             for i in 0..cnt {
                                 let x = raw_xy[i * 2] as f64;
                                 let y = raw_xy[i * 2 + 1] as f64;
-                                if y > my { my = y; }
-                                if x < lx { lx = x; }
-                                if x > rx { rx = x; }
+                                if y > my {
+                                    my = y;
+                                }
+                                if x < lx {
+                                    lx = x;
+                                }
+                                if x > rx {
+                                    rx = x;
+                                }
                                 if y > 0.002 {
-                                    if x < -0.015 { ca += 1; }
-                                    else if x > 0.015 { cs += 1; }
-                                    else { cv += 1; }
+                                    if x < -0.015 {
+                                        ca += 1;
+                                    } else if x > 0.015 {
+                                        cs += 1;
+                                    } else {
+                                        cv += 1;
+                                    }
                                 }
                             }
                             (cnt, my, lx, rx, ca, cv, cs)
-                        } else {
-                            let pts = parse_nci_points(&scatter_source, 8000);
-                            let my = pts.iter().map(|p| p.rdg).fold(0.0f64, f64::max);
-                            let lx = pts.iter().map(|p| p.sign_lambda2_rho).fold(f64::INFINITY, f64::min);
-                            let rx = pts.iter().map(|p| p.sign_lambda2_rho).fold(f64::NEG_INFINITY, f64::max);
-                            let ca = pts.iter().filter(|p| p.rdg > 0.002 && p.sign_lambda2_rho < -0.015).count();
-                            let cv = pts.iter().filter(|p| p.rdg > 0.002 && p.sign_lambda2_rho >= -0.015 && p.sign_lambda2_rho <= 0.015).count();
-                            let cs = pts.iter().filter(|p| p.rdg > 0.002 && p.sign_lambda2_rho > 0.015).count();
-                            (pts.len(), my, lx, rx, ca, cv, cs)
                         };
                         weak_findings = format!(
-                            "IGMH 计算完成：实测提取 {} 个有效散点，δg_inter 最大值 = {:.4} a.u.，sign(λ2)ρ 实测范围 [{:.4}, {:.4}] a.u.（强吸引区 < -0.015: {} 点；范德华/π-π 区: {} 点；位阻排斥区 > +0.015: {} 点）。",
+                            "IGMH 计算完成：实测提取 {} 个有效散点，{component} 最大值 = {:.4} a.u.，sign(λ2)ρ 实测范围 [{:.4}, {:.4}] a.u.（强吸引区 < -0.015: {} 点；范德华/π-π 区: {} 点；位阻排斥区 > +0.015: {} 点）。",
                             total_pts,
                             max_y,
                             if min_x.is_finite() { min_x } else { 0.0 },
@@ -1102,12 +1137,15 @@ pub(crate) async fn agent_chat_handler(
                         );
                         steps.push(serde_json::json!({
                             "type": "tool_result",
-                            "title": "Multiwfn 弱相互作用计算收敛",
+                            "title": "Multiwfn 弱相互作用数据已提取",
                             "detail": weak_findings.clone()
                         }));
                     }
                     Err(e) => {
-                        weak_findings = format!("Multiwfn 弱相互作用执行提示: {e}");
+                        return Err(err_resp(
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            format!("Multiwfn 弱相互作用计算失败: {e}"),
+                        ));
                     }
                 }
             }
@@ -1117,9 +1155,19 @@ pub(crate) async fn agent_chat_handler(
     // Step 4: Construct General Computational Chemistry Prompt & Call LLM
     let system_prompt = "你是 WaveCraft 量子化学分析工作台的智能助手。请严格基于提供的分子波函数解析信息与 Multiwfn 实测计算结果回答用户问题，不要编造任何未提供的数值；若用户询问特定分析，请给出清晰的物理化学解释和进一步使用 Multiwfn 对应模块的操作建议。";
 
-    let mut user_msg = format!("用户问题: {}\n\n【当前加载体系信息】\n{}", req.prompt, if mol_summary.is_empty() { "未加载分子文件" } else { &mol_summary });
+    let mut user_msg = format!(
+        "用户问题: {}\n\n【当前加载体系信息】\n{}",
+        req.prompt,
+        if mol_summary.is_empty() {
+            "未加载分子文件"
+        } else {
+            &mol_summary
+        }
+    );
     if !weak_findings.is_empty() {
-        user_msg.push_str(&format!("\n\n【Multiwfn 实测弱相互作用结果】\n{weak_findings}"));
+        user_msg.push_str(&format!(
+            "\n\n【Multiwfn 实测弱相互作用结果】\n{weak_findings}"
+        ));
     }
     if !sobko_context.is_empty() {
         user_msg.push_str(&format!("\n\n{sobko_context}"));
@@ -1128,15 +1176,19 @@ pub(crate) async fn agent_chat_handler(
     // Zero-key / low-risk bridge modes: Prompt Handoff & Official CLI Bridge
     if mode == "prompt_handoff" {
         let ready_prompt = format!("{system_prompt}\n\n{user_msg}");
+        let evidence = if !weak_findings.is_empty() {
+            "已解析体系并附上本次 Multiwfn 弱相互作用结果。"
+        } else if !mol_summary.is_empty() {
+            "已附上分子解析摘要，未执行额外的弱相互作用计算。"
+        } else {
+            "未加载分子，未执行科学计算。"
+        };
         steps.push(serde_json::json!({
             "type": "final_answer",
-            "title": "零风控科研提示词包已生成",
-            "detail": "已完成本地 WaveCraft/Multiwfn 实测数据提取，可直接一键复制至 DeepSeek / ChatGPT / Gemini / Claude / Kimi / 豆包 网页对话，零 API 消耗、零封号风险。"
+            "title": "科研提示词已生成",
+            "detail": evidence
         }));
-        let answer_md = format!(
-            "### 零风控科研分析提示词包（已注入本地 Multiwfn 实测数据）\n\n> **运行原理**：当前为免 API Key 的「Prompt 接力」模式——WaveCraft 已自动在本机调用 Multiwfn 算完真实定量数据并打包为专业提示词。点击下方 **「一键复制 Prompt」**，粘贴到 [DeepSeek](https://chat.deepseek.com) / [ChatGPT](https://chatgpt.com) / [Gemini](https://gemini.google.com) / [Claude](https://claude.ai) / [Kimi](https://kimi.moonshot.cn) / [豆包](https://www.doubao.com) 即可生成顶刊级分析；再点 **「粘贴外部 AI 回复渲染」** 即可在 WaveCraft 中渲染 KaTeX 公式并导出报告。\n\n```markdown\n{}\n```",
-            ready_prompt
-        );
+        let answer_md = format!("### 科研分析提示词\n\n{evidence} 复制前请确认可以共享其中的数据。\n\n```markdown\n{ready_prompt}\n```");
         return Ok(Json(serde_json::json!({
             "answer": answer_md,
             "report_markdown": answer_md,
@@ -1165,7 +1217,7 @@ pub(crate) async fn agent_chat_handler(
                 steps.push(serde_json::json!({
                     "type": "final_answer",
                     "title": format!("官方 CLI ({cli_prov}) 响应完成"),
-                    "detail": "已结合 WaveCraft 本地实测数据生成专业量子化学分析报告。"
+                    "detail": "已收到本机 CLI 的回复，计算依据见本次工具记录。"
                 }));
                 return Ok(Json(serde_json::json!({
                     "answer": cli_answer,
@@ -1216,7 +1268,9 @@ pub(crate) async fn agent_chat_handler(
 
     if let Some(effort) = &req.reasoning_effort {
         let model_lower = model.to_ascii_lowercase();
-        let skip_effort = model_lower == "deepseek-chat" || model_lower == "gpt-4o" || model_lower == "gpt-4o-mini";
+        let skip_effort = model_lower == "deepseek-chat"
+            || model_lower == "gpt-4o"
+            || model_lower == "gpt-4o-mini";
         if effort != "none" && !skip_effort {
             payload_map.insert("reasoning_effort".into(), serde_json::json!(effort));
         }
@@ -1248,7 +1302,12 @@ pub(crate) async fn agent_chat_handler(
         parsed.to_string()
     };
 
-    let (report_content, reasoning_trace, upstream_err) = match build_safe_llm_client(&endpoint, llm_timeout).await {
+    let (report_content, reasoning_trace, upstream_err) = match build_safe_llm_client(
+        &endpoint,
+        llm_timeout,
+    )
+    .await
+    {
         Ok((client, safe_url)) => match client
             .post(safe_url)
             .header("Authorization", format!("Bearer {api_key}"))
@@ -1276,7 +1335,11 @@ pub(crate) async fn agent_chat_handler(
                         };
                         (c, r, diag)
                     } else {
-                        (String::new(), String::new(), Some("上游返回了无法解析的 JSON 响应".to_string()))
+                        (
+                            String::new(),
+                            String::new(),
+                            Some("上游返回了无法解析的 JSON 响应".to_string()),
+                        )
                     }
                 } else {
                     let body_snip = resp
@@ -1293,7 +1356,11 @@ pub(crate) async fn agent_chat_handler(
                     )
                 }
             }
-            Err(e) => (String::new(), String::new(), Some(format!("网络请求失败: {e}"))),
+            Err(e) => (
+                String::new(),
+                String::new(),
+                Some(format!("网络请求失败: {e}")),
+            ),
         },
         Err(ssrf_err) => {
             return Err(err_resp(StatusCode::BAD_REQUEST, ssrf_err));

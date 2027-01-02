@@ -2,7 +2,9 @@ use std::io::BufRead;
 
 use super::*;
 
-pub(super) fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
+pub(super) fn parse_fchk_stream<R: BufRead>(
+    reader: R,
+) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
     let mut atomic_numbers: Vec<u8> = Vec::new();
     let mut nuclear_charges: Vec<f64> = Vec::new();
@@ -32,9 +34,11 @@ pub(super) fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunc
         } else if line.starts_with("Number of beta electrons ") {
             summary.beta_electrons = line.split_whitespace().last().and_then(|s| s.parse().ok());
         } else if line.starts_with("Number of basis functions ") {
-            summary.num_basis_functions = line.split_whitespace().last().and_then(|s| s.parse().ok());
+            summary.num_basis_functions =
+                line.split_whitespace().last().and_then(|s| s.parse().ok());
         } else if line.starts_with("Total Energy ") {
-            summary.total_energy_hartree = line.split_whitespace().last().and_then(|s| s.parse().ok());
+            summary.total_energy_hartree =
+                line.split_whitespace().last().and_then(|s| s.parse().ok());
         } else if line.starts_with("Virial Ratio ") {
             summary.virial_ratio = line.split_whitespace().last().and_then(|s| s.parse().ok());
         } else if line.starts_with("Atomic numbers ") {
@@ -250,7 +254,14 @@ pub(super) fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunc
                     0.0
                 };
                 let label = if orb_num > n_doubly && orb_num <= n_occ_top {
-                    Some(format!("SOMO{}", if n_occ_top - n_doubly > 1 { format!("{}", orb_num - n_doubly) } else { String::new() }))
+                    Some(format!(
+                        "SOMO{}",
+                        if n_occ_top - n_doubly > 1 {
+                            format!("{}", orb_num - n_doubly)
+                        } else {
+                            String::new()
+                        }
+                    ))
                 } else {
                     tag_orbital_label(orb_num, n_occ_top)
                 };
@@ -287,7 +298,9 @@ pub(super) fn parse_fchk_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunc
     (atoms, summary, orbitals)
 }
 
-pub(super) fn parse_cube_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
+pub(super) fn parse_cube_stream<R: BufRead>(
+    reader: R,
+) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
     let mut lines = LossyLines::new(reader);
 
@@ -338,7 +351,9 @@ pub(super) fn parse_cube_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunc
     (atoms, summary, Vec::new())
 }
 
-pub(super) fn parse_gaussian_log_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
+pub(super) fn parse_gaussian_log_stream<R: BufRead>(
+    reader: R,
+) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
     let mut current_frame: Vec<Atom3D> = Vec::new();
     let mut in_orientation = false;
@@ -387,9 +402,8 @@ pub(super) fn parse_gaussian_log_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, 
             if saw_virt_or_beta || in_pop_energies_header {
                 let mut probe: Vec<f64> = Vec::new();
                 parse_5f10_5(after, &mut probe);
-                let is_all_zero_placeholder = !probe.is_empty()
-                    && probe.iter().all(|v| v.abs() < 1e-9)
-                    && prev_block_valid;
+                let is_all_zero_placeholder =
+                    !probe.is_empty() && probe.iter().all(|v| v.abs() < 1e-9) && prev_block_valid;
                 if is_all_zero_placeholder {
                     in_pop_energies_header = false;
                     ignore_spurious_block = true;
@@ -428,10 +442,7 @@ pub(super) fn parse_gaussian_log_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, 
             }
             saw_virt_or_beta = true;
             parse_5f10_5(after, &mut beta_occ);
-        } else if let Some(after) = line
-            .split_once("Beta virt. eigenvalues --")
-            .map(|(_, r)| r)
-        {
+        } else if let Some(after) = line.split_once("Beta virt. eigenvalues --").map(|(_, r)| r) {
             if ignore_spurious_block {
                 continue;
             }
@@ -444,7 +455,11 @@ pub(super) fn parse_gaussian_log_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, 
             dash_count = 0;
             current_frame.clear();
             ignore_spurious_block = false;
-            if !alpha_occ.is_empty() || !alpha_virt.is_empty() || !beta_occ.is_empty() || !beta_virt.is_empty() {
+            if !alpha_occ.is_empty()
+                || !alpha_virt.is_empty()
+                || !beta_occ.is_empty()
+                || !beta_virt.is_empty()
+            {
                 saw_virt_or_beta = true;
             }
             continue;
@@ -586,7 +601,14 @@ pub(super) fn parse_gaussian_log_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, 
             } else {
                 &beta_virt
             };
-            push_spin(&mut orbitals, beta_occ_use, beta_virt_use, "Beta", offset, "β");
+            push_spin(
+                &mut orbitals,
+                beta_occ_use,
+                beta_virt_use,
+                "Beta",
+                offset,
+                "β",
+            );
             summary.is_unrestricted = Some(true);
         } else {
             let n_occ = alpha_occ.len();

@@ -28,6 +28,9 @@ import sys
 import time
 from pathlib import Path
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 
 MOLECULE_SPECS = [
     # Closed-shell .fch / .fchk
@@ -79,10 +82,20 @@ def find_examples(mwfn: Path, explicit: str | None) -> Path | None:
     return None
 
 
-def api(port: int, method: str, path: str, token: str | None = None, payload: dict | None = None, timeout: int = 90) -> tuple[int, dict | bytes | str, float]:
+def api(
+    port: int,
+    method: str,
+    path: str,
+    token: str | None = None,
+    payload: dict | None = None,
+    timeout: int = 90,
+    boot_token: str | None = None,
+) -> tuple[int, dict | bytes | str, float]:
     hdr = {"Origin": f"http://127.0.0.1:{port}"}
-    if path == "/api/session" and os.environ.get("WAVECRAFT_AUTH_TOKEN"):
-        hdr["X-WaveCraft-Boot"] = os.environ["WAVECRAFT_AUTH_TOKEN"]
+    if path == "/api/session":
+        boot = boot_token or os.environ.get("WAVECRAFT_AUTH_TOKEN")
+        if boot:
+            hdr["X-WaveCraft-Boot"] = boot
     body = None
     if token:
         hdr["X-WaveCraft-Token"] = token
@@ -116,6 +129,7 @@ def main() -> int:
     ap.add_argument("--multiwfn", default=None)
     ap.add_argument("--examples", default=None)
     ap.add_argument("--port", type=int, default=18460)
+    ap.add_argument("--boot-token", default=None, help="Per-launch bootstrap token for /api/session")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 
@@ -128,7 +142,7 @@ def main() -> int:
         print(f"examples/ directory not found near {mwfn}")
         return 2
 
-    os.environ["WAVECRAFT_AUTH_TOKEN"] = secrets.token_hex(24)
+    os.environ["WAVECRAFT_AUTH_TOKEN"] = args.boot_token or secrets.token_hex(24)
     srv = subprocess.Popen(
         [args.exe, "--port", str(args.port), "--no-open"],
         stdout=subprocess.DEVNULL,
@@ -147,7 +161,7 @@ def main() -> int:
             if st == 200:
                 break
             time.sleep(0.25)
-        _, sess, _ = api(args.port, "GET", "/api/session", timeout=5)
+        _, sess, _ = api(args.port, "GET", "/api/session", timeout=5, boot_token=args.boot_token)
         tok = sess["token"]
 
         # Ensure server points at our Multiwfn

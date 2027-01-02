@@ -16,7 +16,6 @@ import shutil
 import fnmatch
 import subprocess
 import posixpath
-import threading
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Sequence, Tuple
 
@@ -46,22 +45,28 @@ def _ensure_wsl_exec_allowed():
 
 
 def _read_paramiko_streams(stdout, stderr, max_bytes: int = 16 * 1024 * 1024) -> Tuple[bytes, bytes, int]:
-    """Drain Paramiko stdout & stderr concurrently to prevent >64 KB SSH channel deadlocks."""
-    err_chunks: List[bytes] = []
+    """Drain both streams through EOF even after reaching the retention caps."""
+    def drain(stream, limit):
+        retained = bytearray()
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                return bytes(retained)
+            if len(retained) < limit:
+                retained.extend(chunk[:limit-len(retained)])
 
-    def _drain_err():
+    # Paramiko uses one receive window for both streams. Failing to drain either
+    # can prevent the other stream or the remote exit status from arriving.
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(drain, stderr, min(max_bytes, 4 * 1024 * 1024))
         try:
-            err_chunks.append(stderr.read(min(max_bytes, 4 * 1024 * 1024)))
+            out_bytes = drain(stdout, max_bytes)
+            err_bytes = pending.result()
         except Exception:
-            pass
-
-    t = threading.Thread(target=_drain_err, daemon=True)
-    t.start()
-    out_bytes = stdout.read(max_bytes)
-    t.join(timeout=10.0)
-    err_bytes = err_chunks[0] if err_chunks else b""
-    exit_code = stdout.channel.recv_exit_status()
-    return out_bytes, err_bytes, exit_code
+            stdout.channel.close()
+            raise
+    return out_bytes, err_bytes, stdout.channel.recv_exit_status()
 
 
 def _verify_sftp_allowed_workdir(sftp, remote_path: str, allowed_workdir: Optional[str], for_parent: bool = False) -> str:
@@ -431,7 +436,7 @@ def handle_test(payload: Dict[str, Any]) -> Dict[str, Any]:
     if is_wsl_mode(payload):
         distro = get_wsl_distro(payload)
         code, out, err = run_wsl_command(probe_sh, distro=distro, timeout=18)
-        if code != 0 and not out:
+        if code != 0:
             raise RuntimeError(f"WSL2 ({distro}) 测试连接失败: {err.strip()}")
         parsed = _parse_test_probe_output(strip_ansi(out))
         parsed.update({
@@ -446,6 +451,8 @@ def handle_test(payload: Dict[str, Any]) -> Dict[str, Any]:
     try:
         _stdin, stdout, stderr = client.exec_command(probe_sh, timeout=18)
         out_b, _err_b, _code = _read_paramiko_streams(stdout, stderr)
+        if _code != 0:
+            raise RuntimeError(f"SSH 连接探测失败，退出码 {_code}")
         out = strip_ansi(_decode_bytes(out_b)).strip()
         parsed = _parse_test_probe_output(out)
         parsed.update({
@@ -953,7 +960,7 @@ def handle_exec_cmd(payload: Dict[str, Any]) -> Dict[str, Any]:
         err_text = strip_ansi(_decode_bytes(err_b))
 
         return {
-            "ok": True,
+            "ok": exit_code == 0,
             "exit_code": exit_code,
             "stdout": out_text,
             "stderr": err_text,
@@ -1018,8 +1025,8 @@ def handle_exec_multiwfn(payload: Dict[str, Any]) -> Dict[str, Any]:
     safe_bin = shlex.quote(multiwfn_bin)
     safe_file = shlex.quote(remote_file)
     remote_cmd = (
-        f"cd -- {safe_dir} && "
-        f"export OMP_NUM_THREADS=$(nproc 2>/dev/null || echo 4); "
+        f"cd -- {safe_dir} || exit 1; "
+        f"export OMP_NUM_THREADS=${{OMP_NUM_THREADS:-${{SLURM_CPUS_PER_TASK:-1}}}}; "
         f"exec {safe_bin} {safe_file}"
     )
 
@@ -1063,7 +1070,7 @@ def handle_exec_multiwfn(payload: Dict[str, Any]) -> Dict[str, Any]:
         if cmd_stream:
             stdin.write(cmd_stream)
             stdin.flush()
-            stdin.channel.shutdown_write()
+        stdin.channel.shutdown_write()
 
         out_b, err_b, exit_code = _read_paramiko_streams(stdout, stderr)
         out_text = strip_ansi(_decode_bytes(out_b))
@@ -1507,13 +1514,16 @@ def handle_hpc_gen_job(payload: Dict[str, Any]) -> Dict[str, Any]:
         if val and not _SAFE_TOKEN_RE.match(val):
             raise ValueError(f"非法的 {label} 参数: {val}")
 
-    lines: List[str] = ["#!/usr/bin/env bash", "set -euo pipefail", ""]
+    lines: List[str] = ["#!/usr/bin/env bash"]
     if scheduler == "slurm":
         lines.append(f"#SBATCH --job-name={job_name}")
         if partition:
             lines.append(f"#SBATCH --partition={partition}")
         lines.append("#SBATCH --nodes=1")
-        lines.append(f"#SBATCH --ntasks-per-node={req_cpus}")
+        if software == "multiwfn":
+            lines.extend(["#SBATCH --ntasks=1", f"#SBATCH --cpus-per-task={req_cpus}"])
+        else:
+            lines.append(f"#SBATCH --ntasks-per-node={req_cpus}")
         lines.append(f"#SBATCH --mem={req_mem_gb}G")
         if exclude_nodes:
             lines.append(f"#SBATCH --exclude={exclude_nodes}")
@@ -1531,22 +1541,31 @@ def handle_hpc_gen_job(payload: Dict[str, Any]) -> Dict[str, Any]:
         lines.append(f"#PBS -l select=1:ncpus={req_cpus}:mem={req_mem_gb}gb")
         lines.append("#PBS -j oe")
 
-    lines.append("")
+    # Scheduler directives must precede the first executable shell statement.
+    lines.extend(["", "set -euo pipefail"])
     if allowed_workdir:
         lines.append(f"# Guardrail: ALLOWED_WORKDIR={allowed_workdir}")
     lines.append('SUBMIT_DIR="${SLURM_SUBMIT_DIR:-${PBS_O_WORKDIR:-$PWD}}"')
     lines.append('cd -- "$SUBMIT_DIR"')
+    if allowed_workdir:
+        lines.extend([
+            f'ALLOWED_DIR=$(cd -- {_shell_dir_expr(allowed_workdir)} && pwd -P)',
+            'SUBMIT_DIR=$(pwd -P)',
+            'case "$SUBMIT_DIR/" in',
+            '  "$ALLOWED_DIR/"*) ;;',
+            '  *) echo "Submission outside ALLOWED_WORKDIR" >&2; exit 2 ;;',
+            'esac',
+        ])
     lines.append(f"export OMP_NUM_THREADS={req_cpus}")
 
     if scratch_mode == "tmp":
         safe_sroot = shlex.quote(scratch_root)
         lines.extend([
-            f'SCRATCH_DIR={safe_sroot}/"${{USER}}.${{SLURM_JOB_ID:-${{JOB_ID:-$$}}}}"',
-            'mkdir -p "$SCRATCH_DIR"',
+            f'SCRATCH_DIR=$(mktemp -d -- {safe_sroot}/wavecraft.XXXXXXXXXX)',
             'cleanup() {',
             '  rc=$?',
             '  cp -f "$SCRATCH_DIR"/*.fchk "$SCRATCH_DIR"/*.log "$SCRATCH_DIR"/*.out "$SCRATCH_DIR"/*.cub "$SUBMIT_DIR/" 2>/dev/null || true',
-            '  rm -rf "$SCRATCH_DIR"',
+            '  rm -rf -- "$SCRATCH_DIR"',
             '  exit $rc',
             '}',
             'trap cleanup EXIT',

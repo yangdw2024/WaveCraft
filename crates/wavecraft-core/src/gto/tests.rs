@@ -116,13 +116,20 @@ Alpha MO coefficients                      R   N=          18
     let r2 = pt[0] * pt[0] + pt[1] * pt[1] + pt[2] * pt[2];
     let exact_pz = norm_cartesian_gto(0.5, 0, 0, 1) * pt[2] * (-0.5 * r2).exp();
     let got_pz = evaluate_mo_point_bohr(&mo1.primitives, pt);
-    assert!((got_pz - exact_pz).abs() < 1e-7, "Pz mismatch: {got_pz} vs {exact_pz}");
+    assert!(
+        (got_pz - exact_pz).abs() < 1e-7,
+        "Pz mismatch: {got_pz} vs {exact_pz}"
+    );
 
     let mo2 = extract_zero_disk_mo_payload(&fchk_path, 2, "Coarse").expect("extract fchk MO 2");
-    let exact_d0 =
-        norm_axial_gto(0.8, 2) * (pt[2] * pt[2] - 0.5 * pt[0] * pt[0] - 0.5 * pt[1] * pt[1]) * (-0.8 * r2).exp();
+    let exact_d0 = norm_axial_gto(0.8, 2)
+        * (pt[2] * pt[2] - 0.5 * pt[0] * pt[0] - 0.5 * pt[1] * pt[1])
+        * (-0.8 * r2).exp();
     let got_d0 = evaluate_mo_point_bohr(&mo2.primitives, pt);
-    assert!((got_d0 - exact_d0).abs() < 1e-7, "D0 mismatch: {got_d0} vs {exact_d0}");
+    assert!(
+        (got_d0 - exact_d0).abs() < 1e-7,
+        "D0 mismatch: {got_d0} vs {exact_d0}"
+    );
 
     // Verify full 3D CPU cube + dual-lobe Marching Cubes extraction on Pz orbital
     let (atoms, _, _) = quick_inspect_file(&fchk_path);
@@ -180,7 +187,8 @@ d   1 1.0
     assert_eq!(molden_sum.homo_index, Some(1));
     assert_eq!(molden_sum.lumo_index, Some(2));
 
-    let m_mo2 = extract_zero_disk_mo_payload(&molden_path, 2, "Coarse").expect("extract molden MO 2");
+    let m_mo2 =
+        extract_zero_disk_mo_payload(&molden_path, 2, "Coarse").expect("extract molden MO 2");
     let m_got_d0 = evaluate_mo_point_bohr(&m_mo2.primitives, pt);
     assert!(
         (m_got_d0 - exact_d0).abs() < 1e-6,

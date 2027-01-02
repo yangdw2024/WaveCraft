@@ -27,18 +27,12 @@ pub fn parse_electron_hole_metrics(stdout: &str) -> ElectronHoleMetrics {
             cached_re!(r"(?i)\bD index:\s*([-+\d.Ee]+)\s*Angstrom"),
             stdout,
         ),
-        sr_index: cap_f64_re(
-            cached_re!(r"(?i)\bSr index[^:]*:\s*([-+\d.Ee]+)"),
-            stdout,
-        ),
+        sr_index: cap_f64_re(cached_re!(r"(?i)\bSr index[^:]*:\s*([-+\d.Ee]+)"), stdout),
         h_index_angstrom: cap_f64_re(
             cached_re!(r"(?i)\bH index:\s*([-+\d.Ee]+)\s*Angstrom"),
             stdout,
         ),
-        h_ct_angstrom: cap_f64_re(
-            cached_re!(r"(?i)\bH_CT:\s*([-+\d.Ee]+)"),
-            stdout,
-        ),
+        h_ct_angstrom: cap_f64_re(cached_re!(r"(?i)\bH_CT:\s*([-+\d.Ee]+)"), stdout),
         t_index_angstrom: cap_f64_re(
             cached_re!(r"(?i)\bt index:\s*([-+\d.Ee]+)\s*Angstrom"),
             stdout,
@@ -100,10 +94,7 @@ pub fn parse_nto_eigenvalues(stdout: &str) -> NtoResult {
         }
     }
     if let Some(&first) = res.eigenvalues.first() {
-        let denom = res
-            .eigenvalue_sum
-            .filter(|&s| s > 1e-6)
-            .unwrap_or(1.0);
+        let denom = res.eigenvalue_sum.filter(|&s| s > 1e-6).unwrap_or(1.0);
         res.dominant_weight_pct = Some((first / denom) * 100.0);
     }
     res
@@ -133,9 +124,8 @@ pub fn parse_ifct_result(stdout: &str, num_fragments: usize) -> IfctResult {
     let mut frags: std::collections::BTreeMap<usize, IfctFragment> =
         std::collections::BTreeMap::new();
 
-    let re_contrib = cached_re!(
-        r"(?m)^\s*(\d+)\s+Hole:\s*([-+\d.]+)\s*%\s+Electron:\s*([-+\d.]+)\s*%"
-    );
+    let re_contrib =
+        cached_re!(r"(?m)^\s*(\d+)\s+Hole:\s*([-+\d.]+)\s*%\s+Electron:\s*([-+\d.]+)\s*%");
     for c in re_contrib.captures_iter(stdout) {
         if let (Ok(i), Ok(h), Ok(e)) = (
             c[1].parse::<usize>(),
@@ -186,9 +176,8 @@ pub fn parse_ifct_result(stdout: &str, num_fragments: usize) -> IfctResult {
         }
     }
 
-    let re_pair = cached_re!(
-        r"(?m)^\s*(\d+)\s*->\s*(\d+):\s*([-+\d.Ee]+)\s+\d+\s*<-\s*\d+:\s*([-+\d.Ee]+)"
-    );
+    let re_pair =
+        cached_re!(r"(?m)^\s*(\d+)\s*->\s*(\d+):\s*([-+\d.Ee]+)\s+\d+\s*<-\s*\d+:\s*([-+\d.Ee]+)");
     for c in re_pair.captures_iter(stdout) {
         if let (Ok(i), Ok(j), Ok(fwd), Ok(rev)) = (
             c[1].parse::<usize>(),

@@ -1,9 +1,4 @@
-use axum::{
-    extract::State,
-    http::StatusCode,
-    response::IntoResponse,
-    Json,
-};
+use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use std::fs;
 use std::path::Path;
 use wavecraft_core::commands::CommandGenerator;
@@ -366,7 +361,12 @@ pub(crate) async fn orbital_cube_handler(
         (s, iso_m)
     })
     .await
-    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("等值面计算线程异常: {e}")))?;
+    .map_err(|e| {
+        err_resp(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("等值面计算线程异常: {e}"),
+        )
+    })?;
 
     Ok(Json(serde_json::json!({
         "task_id": res.task_id,
@@ -378,4 +378,3 @@ pub(crate) async fn orbital_cube_handler(
         "stdout": res.stdout,
     })))
 }
-

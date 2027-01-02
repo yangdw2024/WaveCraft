@@ -11,7 +11,9 @@ use super::harmonics::{
     shell_basis_count, shell_contraction_self_overlap,
 };
 use super::parser_wfn_wfx::{parse_wfn_zero_disk, parse_wfx_zero_disk};
-use super::{bounds_angstrom_from_bohr, compute_mo_grid_box, GtoPrimitiveTerm, ZeroDiskMoBasisPayload};
+use super::{
+    bounds_angstrom_from_bohr, compute_mo_grid_box, GtoPrimitiveTerm, ZeroDiskMoBasisPayload,
+};
 
 pub(super) const MIN_PRIMITIVE_WEIGHT: f64 = 1e-10;
 
@@ -107,7 +109,11 @@ fn assemble_contracted_primitives(
                 &s_coeffs
             };
             let l_func: u8 = if shell.shell_type == -1 {
-                if f_idx == 0 { 0 } else { 1 }
+                if f_idx == 0 {
+                    0
+                } else {
+                    1
+                }
             } else {
                 l_abs
             };
@@ -144,7 +150,10 @@ fn assemble_contracted_primitives(
     }
 
     if out.is_empty() {
-        return Err("所选分子轨道有效展开系数全为 0（可能为截断测试桩或空轨道），请改用完整波函数文件".to_string());
+        return Err(
+            "所选分子轨道有效展开系数全为 0（可能为截断测试桩或空轨道），请改用完整波函数文件"
+                .to_string(),
+        );
     }
     Ok(out)
 }
@@ -167,9 +176,7 @@ pub(super) fn finalize_payload(
         .map(|o| o.energy_ev)
         .unwrap_or(energy_hartree * HARTREE_TO_EV);
     let occupancy = orb_meta.map(|o| o.occupancy).unwrap_or(fb_occ);
-    let spin_type = orb_meta
-        .map(|o| o.spin_type.clone())
-        .unwrap_or(fb_spin);
+    let spin_type = orb_meta.map(|o| o.spin_type.clone()).unwrap_or(fb_spin);
     let orbital_label = orb_meta.and_then(|o| o.label.clone()).or(fb_label);
     let num_primitives = primitives.len();
 
@@ -327,7 +334,11 @@ fn parse_fchk_zero_disk(
             } else {
                 n_indep.unwrap_or(n_basis).max(1)
             };
-            let stride = if n_basis > 0 { n_basis } else { total / n_alpha_mo.max(1) };
+            let stride = if n_basis > 0 {
+                n_basis
+            } else {
+                total / n_alpha_mo.max(1)
+            };
             if orbital_index <= n_alpha_mo {
                 let start = (orbital_index - 1) * stride;
                 target_mo_coeffs = read_fchk_real_subslice(&mut lines, total, start, stride);
@@ -341,7 +352,11 @@ fn parse_fchk_zero_disk(
             let n_beta_mo = beta_energies.len();
             if orbital_index > n_alpha_mo && orbital_index <= n_alpha_mo + n_beta_mo {
                 let local_idx = orbital_index - n_alpha_mo;
-                let stride = if n_basis > 0 { n_basis } else { total / n_beta_mo.max(1) };
+                let stride = if n_basis > 0 {
+                    n_basis
+                } else {
+                    total / n_beta_mo.max(1)
+                };
                 let start = (local_idx - 1) * stride;
                 target_mo_coeffs = read_fchk_real_subslice(&mut lines, total, start, stride);
                 target_is_beta = true;
@@ -351,7 +366,10 @@ fn parse_fchk_zero_disk(
     }
 
     if shell_types.is_empty() || prims_per_shell.len() != shell_types.len() {
-        return Err("FCHK 文件缺少完整的基组壳层定义 (Shell types / Number of primitives per shell)".to_string());
+        return Err(
+            "FCHK 文件缺少完整的基组壳层定义 (Shell types / Number of primitives per shell)"
+                .to_string(),
+        );
     }
     let atoms_bohr: Vec<[f64; 3]> = coords_bohr_flat.as_chunks::<3>().0.to_vec();
     if atoms_bohr.is_empty() {
@@ -363,7 +381,8 @@ fn parse_fchk_zero_disk(
 
     let mut shells = Vec::with_capacity(shell_types.len());
     let mut prim_cursor = 0usize;
-    for (s_idx, (&stype, &n_prim_i32)) in shell_types.iter().zip(prims_per_shell.iter()).enumerate() {
+    for (s_idx, (&stype, &n_prim_i32)) in shell_types.iter().zip(prims_per_shell.iter()).enumerate()
+    {
         let n_prim = (n_prim_i32.max(0)) as usize;
         if prim_cursor + n_prim > prim_exps.len() || prim_cursor + n_prim > contr_coeffs.len() {
             return Err("FCHK 原函数指数或收缩系数数组长度与壳层声明不一致".to_string());
@@ -544,14 +563,22 @@ fn parse_molden_zero_disk(
                             let Some(pline) = lines.next() else { break };
                             let ptoks: Vec<&str> = pline.split_whitespace().collect();
                             if ptoks.len() >= 2 {
-                                let a = ptoks[0].replace(['D', 'd'], "E").parse::<f64>().unwrap_or(0.0);
-                                let d1 = ptoks[1].replace(['D', 'd'], "E").parse::<f64>().unwrap_or(0.0);
+                                let a = ptoks[0]
+                                    .replace(['D', 'd'], "E")
+                                    .parse::<f64>()
+                                    .unwrap_or(0.0);
+                                let d1 = ptoks[1]
+                                    .replace(['D', 'd'], "E")
+                                    .parse::<f64>()
+                                    .unwrap_or(0.0);
                                 exps.push(a);
                                 c1.push(d1);
                                 if stype_base == -1 {
                                     let d2 = ptoks
                                         .get(2)
-                                        .and_then(|s| s.replace(['D', 'd'], "E").parse::<f64>().ok())
+                                        .and_then(|s| {
+                                            s.replace(['D', 'd'], "E").parse::<f64>().ok()
+                                        })
                                         .unwrap_or(0.0);
                                     c2.push(d2);
                                 }
@@ -602,7 +629,11 @@ fn parse_molden_zero_disk(
                         current_mo = 1;
                     }
                     if let Some((_, val)) = trimmed.split_once('=') {
-                        cur_eh = val.trim().replace(['D', 'd'], "E").parse::<f64>().unwrap_or(0.0);
+                        cur_eh = val
+                            .trim()
+                            .replace(['D', 'd'], "E")
+                            .parse::<f64>()
+                            .unwrap_or(0.0);
                     }
                 }
                 continue;
@@ -619,7 +650,11 @@ fn parse_molden_zero_disk(
             }
             if lower.starts_with("occup=") {
                 if let Some((_, val)) = trimmed.split_once('=') {
-                    cur_occ = val.trim().replace(['D', 'd'], "E").parse::<f64>().unwrap_or(0.0);
+                    cur_occ = val
+                        .trim()
+                        .replace(['D', 'd'], "E")
+                        .parse::<f64>()
+                        .unwrap_or(0.0);
                 }
                 continue;
             }
@@ -649,7 +684,9 @@ fn parse_molden_zero_disk(
         return Err("Molden 文件缺少 [Atoms] 或 [GTO] 基组信息".to_string());
     }
     if !found_target_mo || target_mo_coeffs.is_empty() {
-        return Err(format!("Molden 文件中未找到轨道 #{orbital_index} 的 [MO] 系数"));
+        return Err(format!(
+            "Molden 文件中未找到轨道 #{orbital_index} 的 [MO] 系数"
+        ));
     }
 
     let mut err_unnorm = 0.0f64;
@@ -670,7 +707,11 @@ fn parse_molden_zero_disk(
             .zip(rs.c1.iter())
             .map(|(&a, &c)| {
                 let factor = (2.0 * a / PI).powf(0.75) * (4.0 * a).powf(0.5 * (l as f64));
-                if factor > 1e-30 { c / factor } else { c }
+                if factor > 1e-30 {
+                    c / factor
+                } else {
+                    c
+                }
             })
             .collect();
         let s_p = shell_contraction_self_overlap(&rs.exps, &unscaled, l);
@@ -693,14 +734,22 @@ fn parse_molden_zero_disk(
             4 if use_9g => -4,
             other => other,
         };
-        let l_main = if stype == -1 { 0u8 } else { stype.unsigned_abs() as u8 };
+        let l_main = if stype == -1 {
+            0u8
+        } else {
+            stype.unsigned_abs() as u8
+        };
         let coeffs = if is_prenorm_gto {
             rs.exps
                 .iter()
                 .zip(rs.c1.iter())
                 .map(|(&a, &c)| {
                     let f = (2.0 * a / PI).powf(0.75) * (4.0 * a).powf(0.5 * (l_main as f64));
-                    if f > 1e-30 { c / f } else { c }
+                    if f > 1e-30 {
+                        c / f
+                    } else {
+                        c
+                    }
                 })
                 .collect()
         } else {
@@ -712,7 +761,11 @@ fn parse_molden_zero_disk(
                 .zip(rs.c2.iter())
                 .map(|(&a, &c)| {
                     let f = (2.0 * a / PI).powf(0.75) * (4.0 * a).powf(0.5);
-                    if f > 1e-30 { c / f } else { c }
+                    if f > 1e-30 {
+                        c / f
+                    } else {
+                        c
+                    }
                 })
                 .collect()
         } else {

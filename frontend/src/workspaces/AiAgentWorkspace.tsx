@@ -130,6 +130,9 @@ interface ChatMessage {
   steps?: Array<{ type: string; title: string; detail: string }>;
   images?: Array<{ name: string; dataUrl: string }>;
   actionsExecuted?: string[];
+  proposed?: string[];
+  origin?: string;
+  recovery?: ChatMessage;
   timestamp: string;
 }
 
@@ -350,7 +353,7 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
   }, [isMaximized]);
 
   // Dispatch 3D Actions and return executed action names
-  const dispatch3DAction = (action: string, value?: unknown, label?: string): string => {
+  const applyViewportAction = (action: string, value?: unknown, label?: string): string => {
     window.dispatchEvent(
       new CustomEvent('wavecraft-3d-action', {
         detail: { action, value },
@@ -363,7 +366,8 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
   };
 
   // Natural Language Command Detection and Auto-Dispatch
-  const detectAndExecuteCommands = (text: string): string[] => {
+  const detectAndExecuteCommands = (text: string, apply = false): string[] => {
+    const dispatch3DAction = apply ? applyViewportAction : () => '';
     const executed: string[] = [];
     const lower = text.toLowerCase();
 
@@ -500,7 +504,16 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
     const query = (textToSend ?? inputPrompt).trim();
     if (!query && attachedImages.length === 0) return;
 
-    // Detect user-specified direct 3D commands first
+    const origin = [inspection?.file_path || '未选择文件', providerMode, providerMode === 'cli_bridge' ? cliProvider : model].join(' · ');
+    const preview = detectAndExecuteCommands(query);
+    if (!window.confirm([
+      '确认提交 Agent 任务？', origin,
+      '图片 ' + attachedImages.length + ' 张 · 网格 ' + agentGridQuality,
+      '可能调用本地计算并将上下文交给所选服务。此操作不授权服务器排队。',
+      preview.length ? '待选视图操作（需单独应用） ' + preview.join('、') : '',
+      query,
+    ].join('\n'))) return;
+    setLastReadyPrompt('');
     const clientActions = detectAndExecuteCommands(query);
 
     const userMsgId = `user-${Date.now()}`;
@@ -509,7 +522,7 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
       role: 'user',
       content: query || '请分析附加的图像',
       images: [...attachedImages],
-      actionsExecuted: clientActions.length > 0 ? clientActions : undefined,
+      origin, proposed: clientActions,
       timestamp: new Date().toLocaleTimeString(),
     };
 
@@ -554,7 +567,7 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
         role: 'assistant',
         content: assistantContent,
         steps: res.steps || [],
-        actionsExecuted: assistantActions.length > 0 ? assistantActions : undefined,
+        origin, proposed: assistantActions,
         timestamp: new Date().toLocaleTimeString(),
       };
 
@@ -569,7 +582,7 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
             ? `\n\n**排查建议：** 检查 API 地址、Key 与模型 ID；本地 Ollama 请确认已运行 \`ollama serve\`。也可切换到 Prompt 接力（免 API Key）。`
             : '\n\n**排查建议：** 请确认本机 Multiwfn 已连接；可稍后重试或切换其他连接引擎。';
       const errorMsg: ChatMessage = {
-        id: `error-${Date.now()}`,
+        id: `error-${Date.now()}`, origin, recovery: userMsg,
         role: 'assistant',
         content: `❌ **Agent 执行遇到异常**: ${baseMsg}${modeHint}`,
         steps: [
@@ -848,7 +861,7 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
             </div>
             <div className="text-[11px] text-slate-400 leading-relaxed">
               <span className="text-cyan-300 font-semibold">CLI 桥接用法：</span>
-              无需填写上方 OpenAI API Key。直接在下方输入框发送分析需求，WaveCraft 会先在本机运行 Multiwfn 提取实测数据，再自动调用所选官方 CLI（复用本机 OAuth 登录态）生成科研报告。
+              使用已登录的官方 CLI。发送时，问题、分子解析摘要和已有计算结果将交给所选 CLI。请先确认这些数据可以共享。
             </div>
 
             {/* Bridge test & step-by-step setup */}
@@ -1102,7 +1115,7 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
             </div>
             <div className="text-[11px] text-slate-400 leading-relaxed">
               <span className="text-emerald-300 font-semibold">免 API 原理：</span>
-              发送问题后，WaveCraft 先在本机自动运行真实 Multiwfn 提取定量数据（HOMO/LUMO/能隙、IGMH 散点统计等）并打包为专业科研提示词，不调用收费 API；一键复制粘贴给任意网页 AI 即可免费获得高质量解读，如需全自动直连生成请切至「官方 CLI / 本地 Ollama / OpenAI 兼容 API」。
+              在本机整理问题和已载入的分子摘要。请求弱相互作用分析时，WaveCraft 会尝试调用 Multiwfn 提取 IGMH 散点。请核对计算记录，再决定是否将提示词分享给外部模型。
             </div>
           </div>
         )}
@@ -1399,6 +1412,18 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
                     </div>
                   )}
 
+                  {msg.origin && <div className="text-xs break-all text-slate-400">{msg.origin}</div>}
+                  {msg.recovery && <button type="button" className="text-xs text-cyan-300" disabled={running}
+                    onClick={() => {
+                      if ((inputPrompt || attachedImages.length) && !window.confirm('替换当前草稿？')) return;
+                      setInputPrompt(msg.recovery!.content);
+                      setAttachedImages(msg.recovery!.images ?? []);
+                    }}>恢复提问和图片（不发送）</button>}
+                  {!!msg.proposed?.length && !msg.actionsExecuted && <button type="button"
+                    className="text-xs text-cyan-300 underline" onClick={() => {
+                      const actionsExecuted = detectAndExecuteCommands(msg.content, true);
+                      setMessages(list => list.map(m => m === msg ? { ...m, actionsExecuted } : m));
+                    }}>应用到当前视图 · {msg.proposed.join('、')}</button>}
                   {/* Executed Action Pills */}
                   {msg.actionsExecuted && msg.actionsExecuted.length > 0 && (
                     <div className="flex items-center gap-1.5 flex-wrap pb-1 border-b border-slate-800/60">
@@ -1462,31 +1487,31 @@ export const AiAgentWorkspace: React.FC<AiAgentWorkspaceProps> = ({ inspection }
                       <div className="flex items-center gap-1 flex-wrap">
                         <span className="text-[10px] text-slate-500 mr-1">快捷视口操控:</span>
                         <button
-                          onClick={() => dispatch3DAction('setStyle', 'spacefill', '🎨 切换空间填充')}
+                          onClick={() => applyViewportAction('setStyle', 'spacefill', '🎨 切换空间填充')}
                           className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-300 hover:text-white transition cursor-pointer"
                         >
                           🎨 空间填充
                         </button>
                         <button
-                          onClick={() => dispatch3DAction('setStyle', 'ball-stick', '🔬 切换球棍模型')}
+                          onClick={() => applyViewportAction('setStyle', 'ball-stick', '🔬 切换球棍模型')}
                           className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-300 hover:text-white transition cursor-pointer"
                         >
                           🔬 球棍模型
                         </button>
                         <button
-                          onClick={() => dispatch3DAction('toggleIndices', null, '🏷️ 开关原子序号')}
+                          onClick={() => applyViewportAction('toggleIndices', null, '🏷️ 开关原子序号')}
                           className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-300 hover:text-white transition cursor-pointer"
                         >
                           🏷️ 开关序号
                         </button>
                         <button
-                          onClick={() => dispatch3DAction('toggleSymbols', null, '⚛️ 开关元素符号')}
+                          onClick={() => applyViewportAction('toggleSymbols', null, '⚛️ 开关元素符号')}
                           className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-300 hover:text-white transition cursor-pointer"
                         >
                           ⚛️ 开关符号
                         </button>
                         <button
-                          onClick={() => dispatch3DAction('resetCamera', null, '🔄 复位视角')}
+                          onClick={() => applyViewportAction('resetCamera', null, '🔄 复位视角')}
                           className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-300 hover:text-white transition cursor-pointer"
                         >
                           🔄 复位视角

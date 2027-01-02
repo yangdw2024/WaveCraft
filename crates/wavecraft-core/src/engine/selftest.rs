@@ -1,9 +1,9 @@
 use super::types::*;
-use std::fs;
-use std::path::{Path};
-use std::time::{Instant};
+use super::MultiwfnEngine;
 use crate::commands::CommandGenerator;
-use super::{MultiwfnEngine};
+use std::fs;
+use std::path::Path;
+use std::time::Instant;
 
 impl MultiwfnEngine {
     /// Built-in Multiwfn Contract Self-Test (Contract Smoke):
@@ -83,7 +83,10 @@ impl MultiwfnEngine {
         // 2. Menu 7: Hirshfeld charges
         let t0 = Instant::now();
         if let Ok(cmds) = CommandGenerator::charge_commands("Hirshfeld") {
-            match self.run_multiwfn(&sample_path, &cmds, "自检: Hirshfeld 电荷", 60).await {
+            match self
+                .run_multiwfn(&sample_path, &cmds, "自检: Hirshfeld 电荷", 60)
+                .await
+            {
                 Ok(res) => {
                     let chg = parse_charges(&res.stdout);
                     checks.push(SelfTestCheck {
@@ -107,7 +110,10 @@ impl MultiwfnEngine {
         // 3. Menu 9: Mayer bond orders
         let t0 = Instant::now();
         if let Ok(cmds) = CommandGenerator::bond_order_commands("Mayer") {
-            match self.run_multiwfn(&sample_path, &cmds, "自检: Mayer 键级", 60).await {
+            match self
+                .run_multiwfn(&sample_path, &cmds, "自检: Mayer 键级", 60)
+                .await
+            {
                 Ok(res) => {
                     let bos = parse_bond_orders(&res.stdout);
                     checks.push(SelfTestCheck {
@@ -131,7 +137,10 @@ impl MultiwfnEngine {
         // 4. Menu 5: Orbital Cube + Marching Cubes
         let t0 = Instant::now();
         let orb_cmds = CommandGenerator::orbital_cube_commands(1, "Coarse");
-        match self.run_multiwfn(&sample_path, &orb_cmds, "自检: MO Cube", 60).await {
+        match self
+            .run_multiwfn(&sample_path, &orb_cmds, "自检: MO Cube", 60)
+            .await
+        {
             Ok(res) => {
                 let mut tris = 0usize;
                 if let Some(ref cid) = res.cube_id {
@@ -161,7 +170,10 @@ impl MultiwfnEngine {
         // 5. Menu 2: QTAIM topology CPprop.txt
         let t0 = Instant::now();
         let aim_cmds = CommandGenerator::aim_topology_commands();
-        match self.run_multiwfn(&sample_path, &aim_cmds, "自检: QTAIM 临界点", 60).await {
+        match self
+            .run_multiwfn(&sample_path, &aim_cmds, "自检: QTAIM 临界点", 60)
+            .await
+        {
             Ok(res) => {
                 let mut cps_opt = None;
                 let mut cpprop_opt = None;
@@ -196,7 +208,10 @@ impl MultiwfnEngine {
         // 6. Menu 200/21: MPP Planarity
         let t0 = Instant::now();
         let mpp_cmds = CommandGenerator::mpp_planarity_commands(true);
-        match self.run_multiwfn(&sample_path, &mpp_cmds, "自检: MPP 平面性", 60).await {
+        match self
+            .run_multiwfn(&sample_path, &mpp_cmds, "自检: MPP 平面性", 60)
+            .await
+        {
             Ok(res) => {
                 let mpp = parse_mpp_planarity(&res.stdout);
                 checks.push(SelfTestCheck {
@@ -295,7 +310,10 @@ impl MultiwfnEngine {
         if sample_path.to_ascii_lowercase().contains("benzene") {
             let t0 = Instant::now();
             if let Ok(cmds) = CommandGenerator::aromaticity_commands("HOMA", "1,2,3,4,5,6") {
-                match self.run_multiwfn(&sample_path, &cmds, "自检: 苯环 HOMA", 60).await {
+                match self
+                    .run_multiwfn(&sample_path, &cmds, "自检: 苯环 HOMA", 60)
+                    .await
+                {
                     Ok(res) => {
                         let arom = parse_aromaticity(&res.stdout);
                         let ok = arom.homa.is_some_and(|v| (v - 0.987).abs() < 0.05);

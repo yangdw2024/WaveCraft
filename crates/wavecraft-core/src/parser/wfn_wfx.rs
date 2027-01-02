@@ -2,14 +2,20 @@ use std::io::BufRead;
 
 use super::*;
 
-pub(super) fn parse_wfn_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
+pub(super) fn parse_wfn_stream<R: BufRead>(
+    reader: R,
+) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
     let mut atoms = Vec::new();
     let mut orbitals = Vec::new();
 
-    let re_atom = cached_re!(r"^\s*([A-Za-z]{1,2})\s+\d+\s+\(CENTRE\s+\d+\)\s+([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)\s+CHARGE\s*=\s*([-+]?\d+\.?\d*)");
+    let re_atom = cached_re!(
+        r"^\s*([A-Za-z]{1,2})\s+\d+\s+\(CENTRE\s+\d+\)\s+([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)\s+CHARGE\s*=\s*([-+]?\d+\.?\d*)"
+    );
 
-    let re_mo = cached_re!(r"^\s*MO\s+(\d+)\s+(?:MO\s+[\d.]+\s+)?OCC\s+NO\s*=\s*([-+]?\d+\.?\d*)\s+ORB\.\s*ENERGY\s*=\s*([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)");
+    let re_mo = cached_re!(
+        r"^\s*MO\s+(\d+)\s+(?:MO\s+[\d.]+\s+)?OCC\s+NO\s*=\s*([-+]?\d+\.?\d*)\s+ORB\.\s*ENERGY\s*=\s*([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)"
+    );
 
     let re_energy = cached_re!(r"TOTAL\s+ENERGY\s*=\s*([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)");
 
@@ -25,9 +31,18 @@ pub(super) fn parse_wfn_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
             }
         } else if let Some(caps) = re_atom.captures(&line) {
             let sym = &caps[1];
-            let x_bohr = caps[2].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-            let y_bohr = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-            let z_bohr = caps[4].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+            let x_bohr = caps[2]
+                .replace(['d', 'D'], "e")
+                .parse::<f64>()
+                .unwrap_or(0.0);
+            let y_bohr = caps[3]
+                .replace(['d', 'D'], "e")
+                .parse::<f64>()
+                .unwrap_or(0.0);
+            let z_bohr = caps[4]
+                .replace(['d', 'D'], "e")
+                .parse::<f64>()
+                .unwrap_or(0.0);
             let x = x_bohr * BOHR_TO_ANGSTROM;
             let y = y_bohr * BOHR_TO_ANGSTROM;
             let z = z_bohr * BOHR_TO_ANGSTROM;
@@ -46,7 +61,10 @@ pub(super) fn parse_wfn_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
         } else if let Some(caps) = re_mo.captures(&line) {
             let idx = caps[1].parse::<usize>().unwrap_or(orbitals.len() + 1);
             let occ = caps[2].parse::<f64>().unwrap_or(0.0);
-            let energy_au = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+            let energy_au = caps[3]
+                .replace(['d', 'D'], "e")
+                .parse::<f64>()
+                .unwrap_or(0.0);
             let energy_ev = energy_au * HARTREE_TO_EV;
             let spin_type = if occ > 1.5 { "A+B" } else { "Alpha" };
             orbitals.push(OrbitalInfo {
@@ -200,10 +218,13 @@ fn parse_wfx_direct(content: &str) -> (Vec<Atom3D>, WavefunctionSummary, Vec<Orb
     let mut orbitals = Vec::new();
     for (idx, &eh) in energies.iter().enumerate() {
         let occ = occs.get(idx).copied().unwrap_or(0.0);
-        let spin = spins
-            .get(idx)
-            .cloned()
-            .unwrap_or_else(|| if occ > 1.5 { "A+B".to_string() } else { "Alpha".to_string() });
+        let spin = spins.get(idx).cloned().unwrap_or_else(|| {
+            if occ > 1.5 {
+                "A+B".to_string()
+            } else {
+                "Alpha".to_string()
+            }
+        });
         orbitals.push(OrbitalInfo {
             index: idx + 1,
             energy_hartree: eh,
@@ -232,7 +253,9 @@ fn parse_wfx_direct(content: &str) -> (Vec<Atom3D>, WavefunctionSummary, Vec<Orb
     (atoms, summary, orbitals)
 }
 
-pub(super) fn parse_wfx_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
+pub(super) fn parse_wfx_stream<R: BufRead>(
+    reader: R,
+) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     // Skip the bulky <Molecular Orbital Primitive Coefficients> body while continuing to
     // read trailing metadata sections such as <Energy = T + Vne + Vee + Vnn>.
     let mut content = String::new();
@@ -258,7 +281,9 @@ pub(super) fn parse_wfx_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
     parse_wfx_direct(&content)
 }
 
-pub(super) fn parse_molden_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
+pub(super) fn parse_molden_stream<R: BufRead>(
+    reader: R,
+) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
     let mut section = "";
     let mut is_au = true;
@@ -330,7 +355,13 @@ pub(super) fn parse_molden_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefu
                     parts[4].replace(['D', 'd'], "E").parse::<f64>(),
                     parts[5].replace(['D', 'd'], "E").parse::<f64>(),
                 ) {
-                    atoms.push(make_atom(atoms.len() + 1, sym, x * scale, y * scale, z * scale));
+                    atoms.push(make_atom(
+                        atoms.len() + 1,
+                        sym,
+                        x * scale,
+                        y * scale,
+                        z * scale,
+                    ));
                 }
             }
         } else if in_mo {
@@ -353,7 +384,11 @@ pub(super) fn parse_molden_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefu
                 seen_mo_header = true;
                 in_mo_coeffs = false;
                 if let Some((_, v)) = trimmed.split_once('=') {
-                    cur_eh = v.trim().replace(['D', 'd'], "E").parse::<f64>().unwrap_or(0.0);
+                    cur_eh = v
+                        .trim()
+                        .replace(['D', 'd'], "E")
+                        .parse::<f64>()
+                        .unwrap_or(0.0);
                 }
             } else if lower.starts_with("spin=") {
                 if let Some((_, v)) = trimmed.split_once('=') {
@@ -365,7 +400,11 @@ pub(super) fn parse_molden_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefu
                 }
             } else if lower.starts_with("occup=") {
                 if let Some((_, v)) = trimmed.split_once('=') {
-                    cur_occ = v.trim().replace(['D', 'd'], "E").parse::<f64>().unwrap_or(0.0);
+                    cur_occ = v
+                        .trim()
+                        .replace(['D', 'd'], "E")
+                        .parse::<f64>()
+                        .unwrap_or(0.0);
                 }
             } else if seen_mo_header {
                 in_mo_coeffs = true;

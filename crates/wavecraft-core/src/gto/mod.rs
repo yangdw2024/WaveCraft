@@ -103,11 +103,7 @@ pub(crate) fn bounds_angstrom_from_bohr(
     dims: [usize; 3],
     origin_bohr: [f64; 3],
     step_bohr: [f64; 3],
-) -> (
-    [f64; 3],
-    [f64; 3],
-    [[f64; 2]; 3],
-) {
+) -> ([f64; 3], [f64; 3], [[f64; 2]; 3]) {
     let origin_ang = [
         origin_bohr[0] * BOHR_TO_ANGSTROM,
         origin_bohr[1] * BOHR_TO_ANGSTROM,

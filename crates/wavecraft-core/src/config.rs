@@ -75,7 +75,11 @@ impl WaveCraftConfig {
         }
         if let Ok(cwd) = env::current_dir() {
             if cwd.join("Cargo.toml").is_file()
-                && cwd.join("crates").join("wavecraft-core").join("Cargo.toml").is_file()
+                && cwd
+                    .join("crates")
+                    .join("wavecraft-core")
+                    .join("Cargo.toml")
+                    .is_file()
             {
                 return cwd;
             }
@@ -186,7 +190,7 @@ impl WaveCraftConfig {
             }
         }
         // Also inspect immediate Multiwfn* subdirectories (e.g., Multiwfn_3.8_bin_Win64, Multiwfn_3.8_dev_bin_Linux_noGUI)
-        // and one extra level down (e.g., X:\Multiwfn\Multiwfn_3.8_bin_Win64\Multiwfn.exe) so users who
+        // and one extra level down (for example, <drive>:\Multiwfn\Multiwfn_3.8_bin_Win64\Multiwfn.exe) so users who
         // unpack the official archive into a folder named `Multiwfn` are detected without manual configuration.
         if let Ok(entries) = fs::read_dir(dir) {
             let mut subdirs: Vec<PathBuf> = entries
@@ -213,12 +217,10 @@ impl WaveCraftConfig {
                         .map(|e| e.path())
                         .filter(|p| {
                             p.is_dir()
-                                && p.file_name()
-                                    .and_then(|n| n.to_str())
-                                    .is_some_and(|n| {
-                                        let l = n.to_lowercase();
-                                        l.contains("multiwfn") || l.contains("bin")
-                                    })
+                                && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                                    let l = n.to_lowercase();
+                                    l.contains("multiwfn") || l.contains("bin")
+                                })
                         })
                         .collect();
                     inner_dirs.sort();
@@ -277,9 +279,8 @@ impl WaveCraftConfig {
                     }
                 }
             }
-            // Scan top-level directories of common local drives (C..H) plus their common
-            // install folders so portable copies such as `X:\Multiwfn` or
-            // `X:\software\Multiwfn_3.8_bin_Win64` are picked up automatically.
+            // Scan top-level directories of common local drives plus their common
+            // install folders so portable copies are picked up automatically.
             for letter in ['C', 'D', 'E', 'F', 'G', 'H'] {
                 let root = PathBuf::from(format!("{letter}:\\"));
                 if root.exists() {
@@ -545,8 +546,16 @@ fn collect_examples(
     }
 
     dirs.sort_by(|a, b| {
-        let an = a.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
-        let bn = b.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
+        let an = a
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        let bn = b
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_lowercase();
         let prio = |n: &str| -> u8 {
             if n == "spectra" || n == "excit" || n == "dos" {
                 0
@@ -601,10 +610,7 @@ mod tests {
 
     #[test]
     fn test_detect_multiwfn_in_dir_finds_nested_layout() {
-        let base = env::temp_dir().join(format!(
-            "wavecraft_cfg_test_{}",
-            std::process::id()
-        ));
+        let base = env::temp_dir().join(format!("wavecraft_cfg_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let nested = base.join("Multiwfn").join("Multiwfn_3.8_bin_Win64");
         fs::create_dir_all(&nested).unwrap();

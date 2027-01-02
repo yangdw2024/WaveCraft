@@ -169,4 +169,3 @@ pub fn check_cube_memory_budget(voxel_count: usize, atom_count: usize) -> Result
     }
     Ok(())
 }
-

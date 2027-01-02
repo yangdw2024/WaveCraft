@@ -13,8 +13,8 @@ use uuid::Uuid;
 use wavecraft_core::commands::CommandGenerator;
 use wavecraft_core::engine::MultiwfnEngine;
 use wavecraft_core::parser::{
-    enrich_homo_lumo, parse_esp_surface, parse_mpp_planarity, parse_multipole,
-    quick_inspect_file, WavefunctionSummary,
+    enrich_homo_lumo, parse_esp_surface, parse_mpp_planarity, parse_multipole, quick_inspect_file,
+    WavefunctionSummary,
 };
 
 use crate::security::strip_matching_outer_quotes;
@@ -160,11 +160,8 @@ pub(crate) async fn batch_job_create_handler(
         }
     }
 
-    let skip_set: std::collections::HashSet<String> = req
-        .skip_paths
-        .unwrap_or_default()
-        .into_iter()
-        .collect();
+    let skip_set: std::collections::HashSet<String> =
+        req.skip_paths.unwrap_or_default().into_iter().collect();
     let include_dipole = req.include_dipole.unwrap_or(true);
     let include_mpp = req.include_mpp.unwrap_or(true);
     let include_esp = req.include_esp.unwrap_or(false);
@@ -186,7 +183,11 @@ pub(crate) async fn batch_job_create_handler(
         initial_rows.push(BatchRowResult {
             name,
             file_path: fp.clone(),
-            status: if skipped { "skipped".into() } else { "pending".into() },
+            status: if skipped {
+                "skipped".into()
+            } else {
+                "pending".into()
+            },
             error: None,
             duration_ms: 0,
             atom_count: 0,
@@ -201,7 +202,10 @@ pub(crate) async fn batch_job_create_handler(
         });
     }
     let total = initial_rows.len();
-    let initial_skipped = initial_rows.iter().filter(|r| r.status == "skipped").count();
+    let initial_skipped = initial_rows
+        .iter()
+        .filter(|r| r.status == "skipped")
+        .count();
 
     let job_state = BatchJobState {
         job_id: job_id.clone(),
@@ -307,7 +311,8 @@ pub(crate) async fn batch_job_create_handler(
                     .to_string();
 
                 let mut errs: Vec<String> = Vec::new();
-                let (mut atom_count, mut homo_ev, mut lumo_ev, mut gap_ev) = (0usize, None, None, None);
+                let (mut atom_count, mut homo_ev, mut lumo_ev, mut gap_ev) =
+                    (0usize, None, None, None);
                 let mut dipole_debye = None;
                 let mut mpp_angstrom = None;
                 let mut sdp_angstrom = None;
@@ -336,7 +341,10 @@ pub(crate) async fn batch_job_create_handler(
                                 gap_ev = insp.summary.homo_lumo_gap_ev;
                             }
                             Err(e) => {
-                                errs.push(format!("波函数解析失败: {}", e.lines().next().unwrap_or(&e)));
+                                errs.push(format!(
+                                    "波函数解析失败: {}",
+                                    e.lines().next().unwrap_or(&e)
+                                ));
                             }
                         }
                     }
@@ -356,7 +364,9 @@ pub(crate) async fn batch_job_create_handler(
                             .await
                         {
                             Ok(r) => dipole_debye = parse_multipole(&r.stdout).dipole_debye,
-                            Err(e) => errs.push(format!("偶极矩失败: {}", e.lines().next().unwrap_or(&e))),
+                            Err(e) => {
+                                errs.push(format!("偶极矩失败: {}", e.lines().next().unwrap_or(&e)))
+                            }
                         }
                     }
 
@@ -379,7 +389,9 @@ pub(crate) async fn batch_job_create_handler(
                                 mpp_angstrom = pl.mpp_angstrom;
                                 sdp_angstrom = pl.sdp_angstrom;
                             }
-                            Err(e) => errs.push(format!("MPP失败: {}", e.lines().next().unwrap_or(&e))),
+                            Err(e) => {
+                                errs.push(format!("MPP失败: {}", e.lines().next().unwrap_or(&e)))
+                            }
                         }
                     }
 
@@ -400,7 +412,9 @@ pub(crate) async fn batch_job_create_handler(
                             Ok(r) => {
                                 esp = serde_json::to_value(parse_esp_surface(&r.stdout)).ok();
                             }
-                            Err(e) => errs.push(format!("ESP失败: {}", e.lines().next().unwrap_or(&e))),
+                            Err(e) => {
+                                errs.push(format!("ESP失败: {}", e.lines().next().unwrap_or(&e)))
+                            }
                         }
                     }
 
@@ -432,7 +446,10 @@ pub(crate) async fn batch_job_create_handler(
                                             .join(" | ");
                                         custom_stdout_tail = Some(tail);
                                     }
-                                    Err(e) => errs.push(format!("自定义指令失败: {}", e.lines().next().unwrap_or(&e))),
+                                    Err(e) => errs.push(format!(
+                                        "自定义指令失败: {}",
+                                        e.lines().next().unwrap_or(&e)
+                                    )),
                                 }
                             }
                         }
@@ -443,8 +460,16 @@ pub(crate) async fn batch_job_create_handler(
                 let mut jobs = st.batch_jobs.write().await;
                 if let Some(job) = jobs.get_mut(&jid) {
                     if let Some(row) = job.rows.get_mut(idx) {
-                        row.status = if failed_row { "error".into() } else { "done".into() };
-                        row.error = if errs.is_empty() { None } else { Some(errs.join("; ")) };
+                        row.status = if failed_row {
+                            "error".into()
+                        } else {
+                            "done".into()
+                        };
+                        row.error = if errs.is_empty() {
+                            None
+                        } else {
+                            Some(errs.join("; "))
+                        };
                         row.duration_ms = t0.elapsed().as_millis() as u64;
                         row.atom_count = atom_count;
                         row.homo_ev = homo_ev;
@@ -533,7 +558,10 @@ pub(crate) async fn batch_job_rollback_handler(
             return Err(err_resp(StatusCode::NOT_FOUND, "未找到对应的批量队列任务"));
         };
         if job.status == "running" || job.status == "cancelling" {
-            return Err(err_resp(StatusCode::BAD_REQUEST, "请先等待队列完全中止后再执行状态回滚"));
+            return Err(err_resp(
+                StatusCode::BAD_REQUEST,
+                "请先等待队列完全中止后再执行状态回滚",
+            ));
         }
         // Save a snapshot before mutating so rollback itself is reversible
         let backup = BatchJobSnapshot {
@@ -643,7 +671,10 @@ pub(crate) async fn batch_workflow_handler(
     Json(req): Json<BatchWorkflowReq>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     if req.file_paths.is_empty() {
-        return Err(err_resp(StatusCode::BAD_REQUEST, "请提供至少一个分子波函数文件路径"));
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "请提供至少一个分子波函数文件路径",
+        ));
     }
     let include_mpp = req.include_mpp.unwrap_or(true);
     let include_esp = req.include_esp.unwrap_or(false);
@@ -665,12 +696,7 @@ pub(crate) async fn batch_workflow_handler(
         let m_cmds = CommandGenerator::multipole_commands();
         let dipole_debye = match state
             .engine
-            .run_multiwfn(
-                path,
-                &m_cmds,
-                &format!("批处理偶极矩 {name}"),
-                timeout_secs,
-            )
+            .run_multiwfn(path, &m_cmds, &format!("批处理偶极矩 {name}"), timeout_secs)
             .await
         {
             Ok(r) => parse_multipole(&r.stdout).dipole_debye,
@@ -681,12 +707,7 @@ pub(crate) async fn batch_workflow_handler(
             let p_cmds = CommandGenerator::mpp_planarity_commands(true);
             match state
                 .engine
-                .run_multiwfn(
-                    path,
-                    &p_cmds,
-                    &format!("批处理平面性 {name}"),
-                    timeout_secs,
-                )
+                .run_multiwfn(path, &p_cmds, &format!("批处理平面性 {name}"), timeout_secs)
                 .await
             {
                 Ok(r) => {
@@ -703,12 +724,7 @@ pub(crate) async fn batch_workflow_handler(
             let e_cmds = CommandGenerator::esp_surface_commands(esp_spacing);
             match state
                 .engine
-                .run_multiwfn(
-                    path,
-                    &e_cmds,
-                    &format!("批处理 ESP {name}"),
-                    timeout_secs,
-                )
+                .run_multiwfn(path, &e_cmds, &format!("批处理 ESP {name}"), timeout_secs)
                 .await
             {
                 Ok(r) => Some(parse_esp_surface(&r.stdout)),

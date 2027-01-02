@@ -26,20 +26,33 @@ pub fn parse_xyz_text(text: &str) -> Vec<Atom3D> {
     }
 
     // Fallback generic "Elem X Y Z" line match
-    let re = cached_re!(r"^\s*([A-Za-z]{1,3})\s+([-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?)\s*$");
+    let re = cached_re!(
+        r"^\s*([A-Za-z]{1,3})\s+([-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?)\s*$"
+    );
     for line in lines {
         if let Some(caps) = re.captures(line) {
             let sym = &caps[1];
-            let x = caps[2].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-            let y = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-            let z = caps[4].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+            let x = caps[2]
+                .replace(['d', 'D'], "e")
+                .parse::<f64>()
+                .unwrap_or(0.0);
+            let y = caps[3]
+                .replace(['d', 'D'], "e")
+                .parse::<f64>()
+                .unwrap_or(0.0);
+            let z = caps[4]
+                .replace(['d', 'D'], "e")
+                .parse::<f64>()
+                .unwrap_or(0.0);
             atoms.push(make_atom(atoms.len() + 1, sym, x, y, z));
         }
     }
     atoms
 }
 
-pub(super) fn parse_xyz_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
+pub(super) fn parse_xyz_stream<R: BufRead>(
+    reader: R,
+) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
     let mut lines = LossyLines::new(reader);
     let mut atoms = Vec::new();
@@ -63,20 +76,40 @@ pub(super) fn parse_xyz_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
             }
         }
     } else {
-        let re = cached_re!(r"^\s*([A-Za-z]{1,3})\s+([-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?)\s*$");
+        let re = cached_re!(
+            r"^\s*([A-Za-z]{1,3})\s+([-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eEdD][-+]?\d+)?)\s*$"
+        );
         if let Some(caps) = re.captures(&first_line) {
             let sym = &caps[1];
-            let x = caps[2].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-            let y = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-            let z = caps[4].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+            let x = caps[2]
+                .replace(['d', 'D'], "e")
+                .parse::<f64>()
+                .unwrap_or(0.0);
+            let y = caps[3]
+                .replace(['d', 'D'], "e")
+                .parse::<f64>()
+                .unwrap_or(0.0);
+            let z = caps[4]
+                .replace(['d', 'D'], "e")
+                .parse::<f64>()
+                .unwrap_or(0.0);
             atoms.push(make_atom(1, sym, x, y, z));
         }
         for line in lines {
             if let Some(caps) = re.captures(&line) {
                 let sym = &caps[1];
-                let x = caps[2].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                let y = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                let z = caps[4].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+                let x = caps[2]
+                    .replace(['d', 'D'], "e")
+                    .parse::<f64>()
+                    .unwrap_or(0.0);
+                let y = caps[3]
+                    .replace(['d', 'D'], "e")
+                    .parse::<f64>()
+                    .unwrap_or(0.0);
+                let z = caps[4]
+                    .replace(['d', 'D'], "e")
+                    .parse::<f64>()
+                    .unwrap_or(0.0);
                 atoms.push(make_atom(atoms.len() + 1, sym, x, y, z));
             }
         }
@@ -87,7 +120,9 @@ pub(super) fn parse_xyz_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
     (atoms, summary, Vec::new())
 }
 
-pub(super) fn parse_pdb_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
+pub(super) fn parse_pdb_stream<R: BufRead>(
+    reader: R,
+) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
     let mut atoms = Vec::new();
 
@@ -126,9 +161,24 @@ pub(super) fn parse_pdb_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
             if let (Some(xs), Some(ys), Some(zs)) =
                 (line.get(30..38), line.get(38..46), line.get(46..54))
             {
-                let x = xs.trim().parse::<f64>().ok().filter(|v| v.is_finite()).unwrap_or(0.0);
-                let y = ys.trim().parse::<f64>().ok().filter(|v| v.is_finite()).unwrap_or(0.0);
-                let z = zs.trim().parse::<f64>().ok().filter(|v| v.is_finite()).unwrap_or(0.0);
+                let x = xs
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .unwrap_or(0.0);
+                let y = ys
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .unwrap_or(0.0);
+                let z = zs
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .unwrap_or(0.0);
                 let elem = if let Some(es) = line.get(76..78).filter(|s| !s.trim().is_empty()) {
                     es.trim()
                 } else if let Some(an) = line.get(12..16) {
@@ -187,7 +237,11 @@ fn clean_cif_element(raw: &str) -> String {
             break;
         }
     }
-    if s.is_empty() { "C".to_string() } else { s }
+    if s.is_empty() {
+        "C".to_string()
+    } else {
+        s
+    }
 }
 
 fn split_cif_tokens(line: &str) -> Vec<String> {
@@ -225,7 +279,9 @@ fn split_cif_tokens(line: &str) -> Vec<String> {
     out
 }
 
-pub(super) fn parse_cif_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
+pub(super) fn parse_cif_stream<R: BufRead>(
+    reader: R,
+) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
     let mut atoms = Vec::new();
     let (mut a, mut b, mut c) = (None, None, None);
@@ -255,7 +311,11 @@ pub(super) fn parse_cif_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
         }
         if t.starts_with('_') {
             if in_loop && !reading_atom_rows {
-                let col = t.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+                let col = t
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
                 if col == "_atom_site_fract_x" {
                     atom_loop_active = true;
                 } else if col == "_symmetry_equiv_pos_as_xyz"
@@ -324,9 +384,9 @@ pub(super) fn parse_cif_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
         } else if symop_loop_active && !loop_cols.is_empty() {
             reading_atom_rows = true;
             let toks = split_cif_tokens(t);
-            let idx_op = loop_cols
-                .iter()
-                .position(|k| k == "_symmetry_equiv_pos_as_xyz" || k == "_space_group_symop_operation_xyz");
+            let idx_op = loop_cols.iter().position(|k| {
+                k == "_symmetry_equiv_pos_as_xyz" || k == "_space_group_symop_operation_xyz"
+            });
             if let Some(iop) = idx_op {
                 if let Some(raw_op) = toks.get(iop) {
                     symop_strings.push(raw_op.clone());
@@ -381,7 +441,9 @@ pub(super) fn parse_cif_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
     (atoms, summary, Vec::new())
 }
 
-pub(super) fn parse_poscar_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
+pub(super) fn parse_poscar_stream<R: BufRead>(
+    reader: R,
+) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
     let mut atoms = Vec::new();
     let lines: Vec<String> = LossyLines::new(reader).take(50_000).collect();
@@ -508,10 +570,14 @@ pub(super) fn parse_poscar_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefu
     (atoms, summary, Vec::new())
 }
 
-pub(super) fn parse_gjf_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
+pub(super) fn parse_gjf_stream<R: BufRead>(
+    reader: R,
+) -> (Vec<Atom3D>, WavefunctionSummary, Vec<OrbitalInfo>) {
     let mut summary = WavefunctionSummary::default();
     let re_charge_mult = cached_re!(r"^\s*([-+]?\d+)\s+(\d+)\s*$");
-    let re_geom = cached_re!(r"^\s*([A-Za-z]{1,2})\s+([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)\s*$");
+    let re_geom = cached_re!(
+        r"^\s*([A-Za-z]{1,2})\s+([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)\s+([-+]?\d+\.?\d*(?:[eEdD][-+]?\d+)?)\s*$"
+    );
 
     let mut found_cm = false;
     let mut atoms = Vec::new();
@@ -533,9 +599,18 @@ pub(super) fn parse_gjf_stream<R: BufRead>(reader: R) -> (Vec<Atom3D>, Wavefunct
             }
             if let Some(caps) = re_geom.captures(trimmed) {
                 let sym = &caps[1];
-                let x = caps[2].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                let y = caps[3].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
-                let z = caps[4].replace(['d', 'D'], "e").parse::<f64>().unwrap_or(0.0);
+                let x = caps[2]
+                    .replace(['d', 'D'], "e")
+                    .parse::<f64>()
+                    .unwrap_or(0.0);
+                let y = caps[3]
+                    .replace(['d', 'D'], "e")
+                    .parse::<f64>()
+                    .unwrap_or(0.0);
+                let z = caps[4]
+                    .replace(['d', 'D'], "e")
+                    .parse::<f64>()
+                    .unwrap_or(0.0);
                 atoms.push(make_atom(atoms.len() + 1, sym, x, y, z));
             } else if !atoms.is_empty() {
                 break;

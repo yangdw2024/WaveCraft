@@ -14,8 +14,7 @@ pub(crate) fn percent_encode_rfc5987(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for b in input.as_bytes() {
         let ch = *b;
-        let is_unreserved = ch.is_ascii_alphanumeric()
-            || matches!(ch, b'-' | b'_' | b'.' | b'~');
+        let is_unreserved = ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'_' | b'.' | b'~');
         if is_unreserved {
             out.push(ch as char);
         } else {
@@ -38,7 +37,13 @@ pub(crate) fn build_content_disposition(fname: &str) -> String {
         .collect();
     let ascii_fallback: String = clean
         .chars()
-        .map(|c| if c.is_ascii() && !c.is_ascii_control() { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii() && !c.is_ascii_control() {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let fallback = if ascii_fallback.trim_matches('_').is_empty() {
         "download.bin".to_string()
@@ -98,5 +103,3 @@ pub(crate) async fn download_handler(
         Err(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg).into_response(),
     }
 }
-
-

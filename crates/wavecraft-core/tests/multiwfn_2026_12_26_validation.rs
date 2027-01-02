@@ -9,7 +9,10 @@ use wavecraft_core::parser::{
 
 fn resolve_multiwfn_example(name: &str) -> Option<PathBuf> {
     let mwfn_exe = WaveCraftConfig::detect_multiwfn_path()?;
-    let candidate = PathBuf::from(mwfn_exe).parent()?.join("examples").join(name);
+    let candidate = PathBuf::from(mwfn_exe)
+        .parent()?
+        .join("examples")
+        .join(name);
     candidate.is_file().then_some(candidate)
 }
 
@@ -37,7 +40,18 @@ async fn test_multiwfn_2026_12_24_plus_live_irrep_eeqbc_2e_and_bmwfn() {
         assert!(CommandGenerator::charge_requires_wavefunction("ADCH"));
         for (fmt, code) in [("47", "8"), ("mwfn", "32"), ("bmwfn", "40")] {
             let (cmds, _) = CommandGenerator::export_commands(fmt).expect("export command");
-            assert_eq!(cmds, vec!["100", "2", code, &format!("wavecraft_export.{fmt}"), "0", "0", "q"]);
+            assert_eq!(
+                cmds,
+                vec![
+                    "100",
+                    "2",
+                    code,
+                    &format!("wavecraft_export.{fmt}"),
+                    "0",
+                    "0",
+                    "q"
+                ]
+            );
         }
         let _ = fs::remove_dir_all(&tmp_work);
         return;
@@ -100,10 +114,20 @@ async fn test_multiwfn_2026_12_24_plus_live_irrep_eeqbc_2e_and_bmwfn() {
             .find(|f| f.to_ascii_lowercase().ends_with(".chg"))
             .expect(".chg file exported");
         let parsed_chg = parse_chg_file(&fs::read_to_string(chg_path).expect("read .chg"));
-        assert_eq!(parsed_chg.len(), 3, "{method} should produce 3 atomic charges");
+        assert_eq!(
+            parsed_chg.len(),
+            3,
+            "{method} should produce 3 atomic charges"
+        );
         let sum_q: f64 = parsed_chg.iter().map(|c| c.charge).sum();
-        assert!(sum_q.abs() < 1e-5, "{method} net charge conservation failed: {sum_q}");
-        assert!(parsed_chg[0].charge < 0.0, "{method} oxygen should carry negative charge");
+        assert!(
+            sum_q.abs() < 1e-5,
+            "{method} net charge conservation failed: {sum_q}"
+        );
+        assert!(
+            parsed_chg[0].charge < 0.0,
+            "{method} oxygen should carry negative charge"
+        );
     }
 
     // 3. Live Menu 200 -> 17 Two-Electron Coulomb & Exchange Integrals

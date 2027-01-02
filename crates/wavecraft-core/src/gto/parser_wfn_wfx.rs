@@ -76,7 +76,10 @@ pub(super) fn parse_wfn_zero_disk(
                 collecting_target = true;
                 if let Some(occ_part) = trimmed.split("OCC NO =").nth(1) {
                     if let Some(occ_tok) = occ_part.split_whitespace().next() {
-                        target_occ = occ_tok.replace(['D', 'd'], "E").parse::<f64>().unwrap_or(0.0);
+                        target_occ = occ_tok
+                            .replace(['D', 'd'], "E")
+                            .parse::<f64>()
+                            .unwrap_or(0.0);
                     }
                 }
                 if let Some(e_part) = trimmed.split("ENERGY =").nth(1) {
@@ -182,11 +185,15 @@ pub(super) fn parse_wfx_zero_disk(
 
     let n_prim = centres.len().min(types.len()).min(exponents.len());
     if atoms_bohr.is_empty() || n_prim == 0 {
-        return Err("WFX 文件缺少完整的 <Primitive Centers/Types/Exponents> 原函数定义".to_string());
+        return Err(
+            "WFX 文件缺少完整的 <Primitive Centers/Types/Exponents> 原函数定义".to_string(),
+        );
     }
 
     let mo_block = extract_xml_tag(&content, "Molecular Orbital Primitive Coefficients")
-        .ok_or_else(|| "WFX 文件缺少 <Molecular Orbital Primitive Coefficients> 数据段".to_string())?;
+        .ok_or_else(|| {
+            "WFX 文件缺少 <Molecular Orbital Primitive Coefficients> 数据段".to_string()
+        })?;
 
     let mut target_coeffs: Vec<f64> = Vec::new();
     let mut mo_seq = 0usize;

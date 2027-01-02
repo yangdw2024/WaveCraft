@@ -145,7 +145,13 @@ impl CubeData {
         self.sample_at_with_inv(x, y, z, invert_3x3_cols(&self.axes).as_ref())
     }
 
-    pub(super) fn sample_at_with_inv(&self, x: f64, y: f64, z: f64, inv: Option<&[[f64; 3]; 3]>) -> f64 {
+    pub(super) fn sample_at_with_inv(
+        &self,
+        x: f64,
+        y: f64,
+        z: f64,
+        inv: Option<&[[f64; 3]; 3]>,
+    ) -> f64 {
         let dx = x - self.origin[0];
         let dy = y - self.origin[1];
         let dz = z - self.origin[2];

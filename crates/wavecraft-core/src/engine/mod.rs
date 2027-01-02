@@ -1,14 +1,14 @@
-use settings::scan_workdir_files;
-use uuid::Uuid;
+use crate::config::WaveCraftConfig;
+use crate::cube::CubeData;
 use chrono::Utc;
+use proc_guard::cube_estimated_bytes;
+use settings::scan_workdir_files;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::RwLock;
-use crate::config::WaveCraftConfig;
-use crate::cube::CubeData;
-use proc_guard::{cube_estimated_bytes};
+use uuid::Uuid;
 
 mod banner;
 mod command_guard;
@@ -50,7 +50,10 @@ pub(super) struct ActiveRunGuard {
 }
 
 impl ActiveRunGuard {
-    pub(super) fn new(active_runs: Arc<RwLock<HashMap<String, ActiveTaskSlot>>>, task_id: String) -> Self {
+    pub(super) fn new(
+        active_runs: Arc<RwLock<HashMap<String, ActiveTaskSlot>>>,
+        task_id: String,
+    ) -> Self {
         Self {
             active_runs,
             task_id,
@@ -193,7 +196,10 @@ impl MultiwfnEngine {
                 .and_then(|s| s.to_str())
                 .unwrap_or("")
                 .to_string();
-            let ts = t.completed_at.clone().unwrap_or_else(|| t.started_at.clone());
+            let ts = t
+                .completed_at
+                .clone()
+                .unwrap_or_else(|| t.started_at.clone());
             for f in &t.generated_files {
                 let p = Path::new(f);
                 if !p.is_file() || !seen.insert(f.clone()) {
@@ -204,7 +210,9 @@ impl MultiwfnEngine {
                     .and_then(|s| s.to_str())
                     .unwrap_or(f)
                     .to_string();
-                if name.eq_ignore_ascii_case("settings.ini") || name.eq_ignore_ascii_case("wavecraft_geom.xyz") {
+                if name.eq_ignore_ascii_case("settings.ini")
+                    || name.eq_ignore_ascii_case("wavecraft_geom.xyz")
+                {
                     continue;
                 }
                 let extension = p
@@ -229,7 +237,13 @@ impl MultiwfnEngine {
             let guard = self.interactive_sessions.read().await;
             guard
                 .values()
-                .map(|s| (s.session_id.clone(), s.work_dir.clone(), s.input_file.clone()))
+                .map(|s| {
+                    (
+                        s.session_id.clone(),
+                        s.work_dir.clone(),
+                        s.input_file.clone(),
+                    )
+                })
                 .collect()
         };
         for (sid, dir, inp) in sessions_snap {
@@ -246,7 +260,11 @@ impl MultiwfnEngine {
             }
         }
         // Sort reverse-chronologically (newest first)
-        out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| a.name.cmp(&b.name)));
+        out.sort_by(|a, b| {
+            b.created_at
+                .cmp(&a.created_at)
+                .then_with(|| a.name.cmp(&b.name))
+        });
         out
     }
 
@@ -277,7 +295,10 @@ impl MultiwfnEngine {
         self.config.read().await.clone()
     }
 
-    pub async fn update_config(&self, mut new_cfg: WaveCraftConfig) -> Result<WaveCraftConfig, String> {
+    pub async fn update_config(
+        &self,
+        mut new_cfg: WaveCraftConfig,
+    ) -> Result<WaveCraftConfig, String> {
         if new_cfg.work_dir_root.trim().is_empty() {
             new_cfg.work_dir_root = WaveCraftConfig::default_work_dir_root();
         }

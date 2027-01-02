@@ -230,7 +230,7 @@ pub fn build_full_menu_catalog() -> Vec<MenuCategory> {
                 fn_item("7", "12", "CHELPG 电荷", "空间网格静电势拟合电荷", "charge", vec![], vec!["7", "12", "1", "y", "0", "0", "q"]),
                 fn_item("7", "13", "MK 电荷", "Merz-Kollmann 静电势拟合电荷", "charge", vec![], vec!["7", "13", "1", "y", "0", "0", "q"]),
                 fn_item("7", "14", "AIM 电荷", "Bader 原子盆积分电荷", "charge", vec![], vec!["17", "1", "1", "1", "2", "1", "0", "-10", "q"]),
-                fn_item("7", "15", "Hirshfeld-I 电荷", "迭代自洽 Hirshfeld 电荷", "charge", vec![], vec!["7", "15", "1", "1", "y", "0", "q"]),
+                fn_item("7", "15", "Hirshfeld-I 电荷", "迭代自洽 Hirshfeld 电荷", "charge", vec![], vec!["7", "15", "1", "y", "0", "q"]),
                 fn_item("7", "16", "CM5 电荷", "Charge Model 5 经验修正电荷", "charge", vec![], vec!["7", "16", "1", "y", "0", "q"]),
                 fn_item("7", "17", "EEM 电荷", "电负性均衡快速经验电荷", "charge", vec![], vec!["7", "17", "g", "0", "y", "-1", "0", "q"]),
                 fn_item("7", "18", "RESP 电荷", "力场标准受限静电势拟合电荷", "charge", vec![], vec!["7", "18", "1", "y", "0", "0", "q"]),
@@ -362,7 +362,7 @@ pub fn build_full_menu_catalog() -> Vec<MenuCategory> {
             description: "空穴-电子分布、Δr 电荷转移指数、NTO 与 IFCT 片段转移".into(),
             icon: "Sparkles".into(),
             items: vec![
-                fn_item("18", "1", "空穴-电子分布与激子指标分析", "定量计算 D/S/t/HDI/EDI 等空穴-电子分布指标 (需基态波函数 + TDDFT .out/.log)", "text", vec![param_text("excitation_file", "TDDFT 输出文件", "", "对应的 Gaussian/ORCA 激发态输出文件路径 (.out/.log)"), param_text("state", "激发态编号", "1", "目标激发态序号"), param_grid()], vec!["18", "1", "{excitation_file}", "{state}", "1", "{grid}", "0", "0", "q"]),
+                fn_item("18", "1", "空穴-电子分布与激子指标分析", "定量计算 D/S/t/HDI/EDI 等空穴-电子分布指标 (需基态波函数 + TDDFT .out/.log)", "text", vec![param_text("excitation_file", "TDDFT 输出文件", "", "对应的 Gaussian/ORCA 激发态输出文件路径 (.out/.log)"), param_text("state", "激发态编号", "1", "目标激发态序号"), param_grid()], vec!["18", "1", "{excitation_file}", "{state}", "1", "{grid}", "0", "0", "0", "q"]),
                 fn_item("18", "15", "打印所有激发态主要 MO 跃迁贡献", "解析 TDDFT 输出文件 (.out/.log) 中所有激发态主要轨道跃迁成分", "text", vec![], vec!["18", "15", "", "n", "0", "q"]),
                 fn_item("18", "4", "计算 Δr 电荷转移长度指数", "区分局域激发 (LE) 与电荷转移激发 (CT)", "text", vec![param_text("excitation_file", "TDDFT 输出文件", "", "对应的激发态输出文件路径 (.out/.log)"), param_text("states", "激发态范围", "1-3", "激发态序号或范围，如 1-3")], vec!["18", "4", "{excitation_file}", "{states}", "0", "q"]),
                 fn_item("18", "14", "计算 Λ 轨道重叠指数", "定量表征激发态空穴-电子空间重叠", "text", vec![param_text("excitation_file", "TDDFT 输出文件", "", "对应的激发态输出文件路径 (.out/.log)"), param_text("state", "激发态序号", "1", "激发态序号")], vec!["18", "14", "{excitation_file}", "{state}", "n", "n", "0", "q"]),
@@ -464,8 +464,8 @@ pub fn build_full_menu_catalog() -> Vec<MenuCategory> {
                 fn_item("100", "1", "导出为 XYZ 坐标文件", "生成标准笛卡尔坐标文件", "export", vec![], vec!["100", "2", "2", "wavecraft_export.xyz", "0", "q"]),
                 fn_item("100", "2", "导出为 PDB 结构文件", "生成蛋白质数据库标准 PDB 文件", "export", vec![], vec!["100", "2", "1", "wavecraft_export.pdb", "0", "q"]),
                 fn_item("100", "3", "导出为 WFN 波函数文件", "转换为 AIMALL/TopMod 通用 WFN 格式", "export", vec![], vec!["100", "2", "5", "wavecraft_export.wfn", "0", "q"]),
-                fn_item("100", "4", "导出为 MWFN 现代格式", "导出 Multiwfn 专属高效文本波函数格式", "export", vec![], vec!["100", "2", "32", "wavecraft_export.mwfn", "0", "q"]),
-                fn_item("100", "40", "导出为 BMWFN 二进制波函数 [2026.12.24+]", "导出紧凑高速二进制 .bmwfn 波函数（需 Multiwfn 2026.12.24+）", "export", vec![], vec!["100", "2", "40", "wavecraft_export.bmwfn", "0", "q"]),
+                fn_item("100", "4", "导出为 MWFN 现代格式", "导出 Multiwfn 专属高效文本波函数格式", "export", vec![], vec!["100", "2", "32", "wavecraft_export.mwfn", "0", "0", "q"]),
+                fn_item("100", "40", "导出为 BMWFN 二进制波函数 [2026.12.24+]", "导出紧凑高速二进制 .bmwfn 波函数（需 Multiwfn 2026.12.24+）", "export", vec![], vec!["100", "2", "40", "wavecraft_export.bmwfn", "0", "0", "q"]),
                 fn_item("100", "5", "计算分子 vdW 体积", "调用 Monte Carlo / 网格法估算 vdW 体积", "text", vec![], vec!["100", "3", "7,0.001,1.7", "0,0,0", "0", "q"]),
                 fn_item("100", "9", "计算原子连通性与配位数", "输出每个原子的有效配位数", "text", vec![param_text("threshold", "连通性输出阈值", "0.1", "打印原子连通性指标的阈值（默认 0.1）")], vec!["100", "9", "{threshold}", "n", "0", "q"]),
             ],
@@ -503,6 +503,23 @@ pub fn build_full_menu_catalog() -> Vec<MenuCategory> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_templates_answer_nested_prompts_before_quitting() {
+        let items: Vec<_> = build_full_menu_catalog()
+            .into_iter()
+            .flat_map(|cat| cat.items)
+            .collect();
+        for (id, stream) in [
+            ("7_15", "7 15 1 y 0 q"),
+            ("18_1", "18 1 {excitation_file} {state} 1 {grid} 0 0 0 q"),
+            ("100_4", "100 2 32 wavecraft_export.mwfn 0 0 q"),
+            ("100_40", "100 2 40 wavecraft_export.bmwfn 0 0 q"),
+        ] {
+            let item = items.iter().find(|t| t.id == id).expect("missing template");
+            assert_eq!(item.command_template.join(" "), stream, "{id}");
+        }
+    }
 
     #[test]
     fn catalog_placeholders_and_exits_are_consistent() {

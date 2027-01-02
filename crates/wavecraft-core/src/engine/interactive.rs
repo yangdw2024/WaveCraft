@@ -1,4 +1,8 @@
+use super::converters::decode_process_bytes;
+use super::proc_guard::{is_internal_rundir_file, stage_ascii_file_in_rundir, ProcessTreeGuard};
+use super::settings::{scan_workdir_files, write_safe_settings_ini, MultiwfnSettingsOverrides};
 use super::types::*;
+use super::{strip_matching_quotes, MultiwfnEngine};
 #[cfg(windows)]
 use encoding_rs::GBK;
 use std::fs;
@@ -9,10 +13,6 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use uuid::Uuid;
-use super::converters::{decode_process_bytes};
-use super::proc_guard::{is_internal_rundir_file, stage_ascii_file_in_rundir, ProcessTreeGuard};
-use super::settings::{scan_workdir_files, write_safe_settings_ini, MultiwfnSettingsOverrides};
-use super::{MultiwfnEngine, strip_matching_quotes};
 
 impl MultiwfnEngine {
     pub async fn start_interactive_session(
@@ -41,7 +41,8 @@ impl MultiwfnEngine {
         {
             let mut sessions = self.interactive_sessions.write().await;
             if sessions.len() >= 3 {
-                let oldest_keys: Vec<String> = sessions.keys().take(sessions.len() - 2).cloned().collect();
+                let oldest_keys: Vec<String> =
+                    sessions.keys().take(sessions.len() - 2).cloned().collect();
                 for k in oldest_keys {
                     if let Some(mut old) = sessions.remove(&k) {
                         if let Some(tx) = old.kill_tx.take() {
@@ -229,7 +230,11 @@ impl MultiwfnEngine {
         self.poll_interactive_session(&session_id, 0).await
     }
 
-    pub async fn send_interactive_input(&self, session_id: &str, input: &str) -> Result<(), String> {
+    pub async fn send_interactive_input(
+        &self,
+        session_id: &str,
+        input: &str,
+    ) -> Result<(), String> {
         Self::validate_command_line_safe(input, None)?;
         let (tx, buf) = {
             let guard = self.interactive_sessions.read().await;
@@ -369,7 +374,10 @@ impl MultiwfnEngine {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .env("KMP_STACKSIZE", "200000000")
-            .env("OMP_NUM_THREADS", cfg.default_threads.clamp(1, 32).to_string());
+            .env(
+                "OMP_NUM_THREADS",
+                cfg.default_threads.clamp(1, 32).to_string(),
+            );
 
         #[cfg(windows)]
         {
@@ -485,7 +493,8 @@ impl MultiwfnEngine {
                     }
                     Self::terminate_child_tree(&mut child).await;
                     let _ = child.wait().await;
-                    let recent_txt = decode_process_bytes(&all_bytes[all_bytes.len().saturating_sub(600)..]);
+                    let recent_txt =
+                        decode_process_bytes(&all_bytes[all_bytes.len().saturating_sub(600)..]);
                     return Err(format!(
                         "Multiwfn 交互状态机在步骤 #{} ({task_name}) 未匹配到预期提示 {:?}（可能是新版 Multiwfn 菜单变更）。最后输出: {}",
                         step_idx + 1,

@@ -316,9 +316,10 @@ pub fn parse_transfer_integral(
         hole = h;
         electron = e;
     } else {
-        let has_beta_banner = banner_indices
-            .iter()
-            .any(|(_, lbl)| lbl.to_ascii_lowercase().contains("beta") && !lbl.to_ascii_lowercase().contains("restricted"));
+        let has_beta_banner = banner_indices.iter().any(|(_, lbl)| {
+            lbl.to_ascii_lowercase().contains("beta")
+                && !lbl.to_ascii_lowercase().contains("restricted")
+        });
         spin_type = if has_beta_banner {
             "Unrestricted (Alpha & Beta)".to_string()
         } else {

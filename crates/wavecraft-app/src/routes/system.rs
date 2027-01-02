@@ -31,7 +31,10 @@ pub(crate) async fn health_handler(State(state): State<AppState>) -> impl IntoRe
         Default::default()
     };
     let contract_id = wavecraft_core::menu_contract::resolve_contract_for_release(
-        mwfn_ver.release_date.as_deref().or(mwfn_ver.version.as_deref()),
+        mwfn_ver
+            .release_date
+            .as_deref()
+            .or(mwfn_ver.version.as_deref()),
     )
     .ok()
     .map(|c| c.id);
@@ -58,10 +61,7 @@ pub(crate) async fn multiwfn_self_test_handler(
     body: Option<Json<SelfTestReq>>,
 ) -> impl IntoResponse {
     let custom = body.and_then(|Json(r)| r.file_path);
-    let report = state
-        .engine
-        .run_contract_self_test(custom.as_deref())
-        .await;
+    let report = state.engine.run_contract_self_test(custom.as_deref()).await;
     Json(report)
 }
 
@@ -76,8 +76,7 @@ pub(crate) async fn update_config_handler(
     let cur_cfg = state.engine.get_config().await;
     if let Some(ref mp) = cfg.multiwfn_path {
         if !mp.trim().is_empty() {
-            validate_multiwfn_executable(mp)
-                .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+            validate_multiwfn_executable(mp).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
             validate_multiwfn_not_in_workdir(mp, &cur_cfg.work_dir_root)
                 .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
             validate_multiwfn_not_in_workdir(mp, &cfg.work_dir_root)
@@ -184,7 +183,8 @@ pub(crate) async fn multiwfn_autodetect_handler(
                 detection.env_vars_set.join("；")
             ));
         }
-        "未在本机常见位置自动发现 Multiwfn 可执行文件。请按下方指引手动指定路径或配置环境变量。".to_string()
+        "未在本机常见位置自动发现 Multiwfn 可执行文件。请按下方指引手动指定路径或配置环境变量。"
+            .to_string()
     };
 
     Ok(Json(serde_json::json!({
@@ -229,18 +229,19 @@ pub(crate) async fn upload_handler(
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     let cfg = state.engine.get_config().await;
     let upload_dir = PathBuf::from(&cfg.work_dir_root).join("uploads");
-    fs::create_dir_all(&upload_dir)
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("创建上传目录失败: {e}")))?;
+    fs::create_dir_all(&upload_dir).map_err(|e| {
+        err_resp(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("创建上传目录失败: {e}"),
+        )
+    })?;
 
     if let Some(mut field) = multipart
         .next_field()
         .await
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("读取上传流失败: {e}")))?
     {
-        let raw_name = field
-            .file_name()
-            .unwrap_or("uploaded.fchk")
-            .to_string();
+        let raw_name = field.file_name().unwrap_or("uploaded.fchk").to_string();
         let clean_name = Path::new(&raw_name)
             .file_name()
             .and_then(|n| n.to_str())
@@ -248,8 +249,7 @@ pub(crate) async fn upload_handler(
             .trim()
             .to_string();
         let has_invalid_char = clean_name.chars().any(|c| {
-            c.is_control()
-                || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+            c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
         });
         if clean_name.is_empty()
             || clean_name == "."
@@ -319,9 +319,12 @@ pub(crate) async fn upload_handler(
         let unique_prefix = &uuid::Uuid::new_v4().simple().to_string()[..8];
         let dest = upload_dir.join(format!("{unique_prefix}_{clean_name}"));
 
-        let mut file = tokio::fs::File::create(&dest)
-            .await
-            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("创建目标文件失败: {e}")))?;
+        let mut file = tokio::fs::File::create(&dest).await.map_err(|e| {
+            err_resp(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("创建目标文件失败: {e}"),
+            )
+        })?;
 
         let mut total_bytes: usize = 0;
         while let Some(chunk) = field
@@ -332,7 +335,12 @@ pub(crate) async fn upload_handler(
             total_bytes += chunk.len();
             tokio::io::AsyncWriteExt::write_all(&mut file, &chunk)
                 .await
-                .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("写入文件失败: {e}")))?;
+                .map_err(|e| {
+                    err_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        format!("写入文件失败: {e}"),
+                    )
+                })?;
         }
         tokio::io::AsyncWriteExt::flush(&mut file).await.ok();
         drop(file);
@@ -347,7 +355,10 @@ pub(crate) async fn upload_handler(
             }
             let raw_json = fs::read_to_string(&dest).map_err(|e| {
                 let _ = fs::remove_file(&dest);
-                err_resp(StatusCode::BAD_REQUEST, format!("读取 UTF-8 JSON 契约失败: {e}"))
+                err_resp(
+                    StatusCode::BAD_REQUEST,
+                    format!("读取 UTF-8 JSON 契约失败: {e}"),
+                )
             })?;
             let (staged_xyz, contract) =
                 wavecraft_core::resolve_opv_molecule_structure(&raw_json, None, &upload_dir)
@@ -416,9 +427,7 @@ pub(crate) async fn inspect_handler(
         )
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
         let resolved_str = resolved_path.to_string_lossy().to_string();
-        let resolved_clean = resolved_str
-            .strip_prefix(r"\\?\")
-            .unwrap_or(&resolved_str);
+        let resolved_clean = resolved_str.strip_prefix(r"\\?\").unwrap_or(&resolved_str);
         return state
             .engine
             .inspect_molecule(resolved_clean)
@@ -502,4 +511,3 @@ pub(crate) async fn opv_import_molecule_handler(
         "inspection": inspection,
     })))
 }
-

@@ -14,8 +14,8 @@ use wavecraft_core::parser::{
 
 use crate::state::{err_resp, resolve_multiwfn_timeout, ApiError, AppState};
 use crate::{
-    persist_task_structured_artifacts, require_wavefunction_file, ExecuteRawReq, ExportReq,
-    EspSurfaceReq, LineReq, PlanarityReq, SimpleFileReq,
+    persist_task_structured_artifacts, require_wavefunction_file, EspSurfaceReq, ExecuteRawReq,
+    ExportReq, LineReq, PlanarityReq, SimpleFileReq,
 };
 
 pub(crate) async fn aim_handler(
@@ -169,7 +169,21 @@ pub(crate) async fn export_handler(
             timeout_secs,
         )
         .await
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        .map_err(|e| {
+            // A malformed/truncated wavefunction is an input defect. Returning
+            // 400 keeps Multiwfn's EOF from being disguised as a server fault.
+            let lower = e.to_ascii_lowercase();
+            let status = if lower.contains("forrtl 24")
+                || lower.contains("forrtl: severe (24)")
+                || e.contains("提前遇到输入结束")
+                || e.contains("输入文件不存在")
+            {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            err_resp(status, e)
+        })?;
 
     let target = Path::new(&res.run_dir).join(&filename);
     let size_bytes = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
@@ -193,8 +207,11 @@ pub(crate) async fn execute_raw_handler(
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     MultiwfnEngine::validate_raw_commands(&req.commands)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
-    let name = req.task_name.unwrap_or_else(|| "自定义 Multiwfn 指令".to_string());
+    let name = req
+        .task_name
+        .unwrap_or_else(|| "自定义 Multiwfn 指令".to_string());
     let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
+    let before = MultiwfnEngine::input_digest(req.file_path.clone()).await;
     let res = state
         .engine
         .run_multiwfn(&req.file_path, &req.commands, &name, timeout_secs)
@@ -212,6 +229,8 @@ pub(crate) async fn execute_raw_handler(
             err_resp(status, e)
         })?;
 
+    let after = MultiwfnEngine::input_digest(req.file_path.clone()).await;
+    let input_sha256 = before.filter(|hash| Some(hash) == after.as_ref());
     let charges = parse_charges(&res.stdout);
     let bond_orders = parse_bond_orders(&res.stdout);
     let mut slice_2d = None;
@@ -228,6 +247,7 @@ pub(crate) async fn execute_raw_handler(
         "stdout": res.stdout,
         "stderr": res.stderr,
         "generated_files": res.generated_files,
+        "input_sha256": input_sha256,
         "cube_id": res.cube_id,
         "charges": charges,
         "bond_orders": bond_orders,
@@ -284,7 +304,11 @@ pub(crate) async fn fuzzy_handler(
     if matches!(analysis.to_ascii_lowercase().as_str(), "pdi" | "flu") {
         return Err(err_resp(
             StatusCode::BAD_REQUEST,
-            format!("Fuzzy {} 需要输入具体成环原子序号，请使用「高级量子工具 → 芳香性 ({})」接口", analysis.to_uppercase(), analysis.to_uppercase()),
+            format!(
+                "Fuzzy {} 需要输入具体成环原子序号，请使用「高级量子工具 → 芳香性 ({})」接口",
+                analysis.to_uppercase(),
+                analysis.to_uppercase()
+            ),
         ));
     }
     let cmds = CommandGenerator::fuzzy_commands(&analysis);
@@ -360,7 +384,9 @@ pub(crate) async fn cdft_handler(
                 e.f_minus.map(|v| format!("{v:.6}")).unwrap_or_default(),
                 e.f_plus.map(|v| format!("{v:.6}")).unwrap_or_default(),
                 e.f_zero.map(|v| format!("{v:.6}")).unwrap_or_default(),
-                e.dual_descriptor.map(|v| format!("{v:.6}")).unwrap_or_default()
+                e.dual_descriptor
+                    .map(|v| format!("{v:.6}"))
+                    .unwrap_or_default()
             ));
         }
         persist_task_structured_artifacts(
@@ -446,12 +472,7 @@ pub(crate) async fn multipole_handler(
     let timeout_secs = resolve_multiwfn_timeout(&state, req.timeout_secs).await;
     let res = state
         .engine
-        .run_multiwfn(
-            &req.file_path,
-            &cmds,
-            "电偶极/多极矩与 <R^2>",
-            timeout_secs,
-        )
+        .run_multiwfn(&req.file_path, &cmds, "电偶极/多极矩与 <R^2>", timeout_secs)
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let multipole = parse_multipole(&res.stdout);
@@ -626,8 +647,8 @@ pub(crate) async fn fragment_multipole_handler(
                 let na = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
                 let nb = (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]).sqrt();
                 if na > 1e-6 && nb > 1e-6 {
-                    let cos_t = ((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (na * nb))
-                        .clamp(-1.0, 1.0);
+                    let cos_t =
+                        ((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (na * nb)).clamp(-1.0, 1.0);
                     pairwise_angles.push(serde_json::json!({
                         "pair": format!("片段 {} - 片段 {}", i + 1, j + 1),
                         "angle_deg": cos_t.acos().to_degrees(),
@@ -649,12 +670,30 @@ pub(crate) async fn fragment_multipole_handler(
             fr["atom_count"].as_u64().unwrap_or(0),
             partition,
             origin_mode,
-            fr["net_charge"].as_f64().map(|v| format!("{v:.6}")).unwrap_or_default(),
-            fr["dipole_debye"].as_f64().map(|v| format!("{v:.6}")).unwrap_or_default(),
-            xyz.and_then(|a| a.first()).and_then(|v| v.as_f64()).map(|v| format!("{v:.6}")).unwrap_or_default(),
-            xyz.and_then(|a| a.get(1)).and_then(|v| v.as_f64()).map(|v| format!("{v:.6}")).unwrap_or_default(),
-            xyz.and_then(|a| a.get(2)).and_then(|v| v.as_f64()).map(|v| format!("{v:.6}")).unwrap_or_default(),
-            fr["spatial_extent_r2"].as_f64().map(|v| format!("{v:.4}")).unwrap_or_default(),
+            fr["net_charge"]
+                .as_f64()
+                .map(|v| format!("{v:.6}"))
+                .unwrap_or_default(),
+            fr["dipole_debye"]
+                .as_f64()
+                .map(|v| format!("{v:.6}"))
+                .unwrap_or_default(),
+            xyz.and_then(|a| a.first())
+                .and_then(|v| v.as_f64())
+                .map(|v| format!("{v:.6}"))
+                .unwrap_or_default(),
+            xyz.and_then(|a| a.get(1))
+                .and_then(|v| v.as_f64())
+                .map(|v| format!("{v:.6}"))
+                .unwrap_or_default(),
+            xyz.and_then(|a| a.get(2))
+                .and_then(|v| v.as_f64())
+                .map(|v| format!("{v:.6}"))
+                .unwrap_or_default(),
+            fr["spatial_extent_r2"]
+                .as_f64()
+                .map(|v| format!("{v:.4}"))
+                .unwrap_or_default(),
         ));
     }
     let json_payload = serde_json::json!({
@@ -1019,8 +1058,12 @@ pub(crate) async fn ifct_handler(
                 format!("IFCT 片段原子范围格式不合法: {f}"),
             ));
         }
-        parse_atom_indices_expr(f, max_atoms)
-            .map_err(|e| err_resp(StatusCode::BAD_REQUEST, format!("IFCT 片段范围越界或无效 ({f}): {e}")))?;
+        parse_atom_indices_expr(f, max_atoms).map_err(|e| {
+            err_resp(
+                StatusCode::BAD_REQUEST,
+                format!("IFCT 片段范围越界或无效 ({f}): {e}"),
+            )
+        })?;
     }
     let partition = req.partition.unwrap_or_else(|| "hirshfeld".to_string());
     let cmds = CommandGenerator::ifct_commands(log_path, state_idx, &partition, &clean_frags);
@@ -1082,15 +1125,22 @@ fn has_basis_function_format(path: &str) -> bool {
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("");
-    matches!(ext, "fch" | "fchk" | "molden" | "mwfn" | "bmwfn" | "47" | "gms")
+    matches!(
+        ext,
+        "fch" | "fchk" | "molden" | "mwfn" | "bmwfn" | "47" | "gms"
+    )
 }
 
 pub(crate) async fn transfer_integral_handler(
     State(state): State<AppState>,
     Json(req): Json<TransferIntegralReq>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
-    if req.file_path.contains('\0') || req.file_path.contains('\r') || req.file_path.contains('\n') {
-        return Err(err_resp(StatusCode::BAD_REQUEST, "文件路径包含非法控制字符"));
+    if req.file_path.contains('\0') || req.file_path.contains('\r') || req.file_path.contains('\n')
+    {
+        return Err(err_resp(
+            StatusCode::BAD_REQUEST,
+            "文件路径包含非法控制字符",
+        ));
     }
     let ver = state.engine.probe_multiwfn_version().await;
     if !ver.supports_2026_12_21_coupling() {
@@ -1142,8 +1192,16 @@ pub(crate) async fn transfer_integral_handler(
         ));
     }
 
-    let clean_f1_file = req.frag1_file.as_deref().map(str::trim).filter(|s| !s.is_empty());
-    let clean_f2_file = req.frag2_file.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let clean_f1_file = req
+        .frag1_file
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let clean_f2_file = req
+        .frag2_file
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     if method == "DIPRO" {
         for (label, p_opt) in [("片段 1", clean_f1_file), ("片段 2", clean_f2_file)] {
             let p = p_opt.ok_or_else(|| {
@@ -1191,7 +1249,8 @@ pub(crate) async fn transfer_integral_handler(
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
-    let coupling = parse_transfer_integral(&res.stdout, &method, req.frag1.trim(), req.frag2.trim());
+    let coupling =
+        parse_transfer_integral(&res.stdout, &method, req.frag1.trim(), req.frag2.trim());
     if coupling.hole.is_none()
         && coupling.electron.is_none()
         && coupling.beta_hole.is_none()
@@ -1228,14 +1287,28 @@ pub(crate) async fn transfer_integral_handler(
                 spin,
                 pair.channel,
                 pair.orbitals_label.replace('"', "'"),
-                pair.eff_e1_ev.map(|v| format!("{v:.4}")).unwrap_or_default(),
-                pair.eff_e2_ev.map(|v| format!("{v:.4}")).unwrap_or_default(),
-                pair.delta_e_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+                pair.eff_e1_ev
+                    .map(|v| format!("{v:.4}"))
+                    .unwrap_or_default(),
+                pair.eff_e2_ev
+                    .map(|v| format!("{v:.4}"))
+                    .unwrap_or_default(),
+                pair.delta_e_mev
+                    .map(|v| format!("{v:.4}"))
+                    .unwrap_or_default(),
                 pair.raw_s12.map(|v| format!("{v:.6}")).unwrap_or_default(),
-                pair.j_eff_signed_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
-                pair.j_eff_abs_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
-                pair.j_eff_abs_ev.map(|v| format!("{v:.6}")).unwrap_or_default(),
-                pair.j_rss_mev.map(|v| format!("{v:.4}")).unwrap_or_default(),
+                pair.j_eff_signed_mev
+                    .map(|v| format!("{v:.4}"))
+                    .unwrap_or_default(),
+                pair.j_eff_abs_mev
+                    .map(|v| format!("{v:.4}"))
+                    .unwrap_or_default(),
+                pair.j_eff_abs_ev
+                    .map(|v| format!("{v:.6}"))
+                    .unwrap_or_default(),
+                pair.j_rss_mev
+                    .map(|v| format!("{v:.4}"))
+                    .unwrap_or_default(),
             ));
         }
     }
@@ -1328,7 +1401,12 @@ pub(crate) async fn energy_profile_extract_handler(
         (points, errors)
     })
     .await
-    .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("能量提取线程异常: {e}")))?;
+    .map_err(|e| {
+        err_resp(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("能量提取线程异常: {e}"),
+        )
+    })?;
 
     Ok(Json(serde_json::json!({
         "points": points,

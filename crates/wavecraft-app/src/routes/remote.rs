@@ -54,7 +54,12 @@ fn payload_uses_wsl(payload: &serde_json::Value) -> bool {
         return true;
     }
     matches!(
-        payload["host"].as_str().unwrap_or("").trim().to_ascii_lowercase().as_str(),
+        payload["host"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase()
+            .as_str(),
         "wsl" | "localhost-wsl" | "wsl-ubuntu" | "wsl2"
     )
 }
@@ -69,14 +74,28 @@ fn validate_local_upload_path(raw: &str) -> Result<PathBuf, String> {
     if !canon.is_file() {
         return Err("local_path 必须指向普通文件".to_string());
     }
-    let lower = canon.to_string_lossy().to_ascii_lowercase().replace('\\', "/");
+    let lower = canon
+        .to_string_lossy()
+        .to_ascii_lowercase()
+        .replace('\\', "/");
     for seg in [
-        "/.ssh/", "/.gnupg/", "/.aws/", "/.wavecraft/", "/.kube/", "/.config/gcloud/",
-        "/wavecraft/config/", "/wavecraft/bin/",
-        "/etc/shadow", "/etc/passwd", "/windows/system32/", "/windows/syswow64/",
+        "/.ssh/",
+        "/.gnupg/",
+        "/.aws/",
+        "/.wavecraft/",
+        "/.kube/",
+        "/.config/gcloud/",
+        "/wavecraft/config/",
+        "/wavecraft/bin/",
+        "/etc/shadow",
+        "/etc/passwd",
+        "/windows/system32/",
+        "/windows/syswow64/",
     ] {
         if lower.contains(seg) {
-            return Err(format!("安全拦截: 禁止上传敏感凭证或系统目录中的文件 ({seg})"));
+            return Err(format!(
+                "安全拦截: 禁止上传敏感凭证或系统目录中的文件 ({seg})"
+            ));
         }
     }
     let fname = canon
@@ -102,13 +121,17 @@ fn validate_local_upload_path(raw: &str) -> Result<PathBuf, String> {
         .unwrap_or("")
         .to_ascii_lowercase();
     const ALLOWED_UPLOAD_EXTS: &[&str] = &[
-        "fch", "fchk", "chk", "wfn", "wfx", "mwfn", "molden", "input", "gbw", "log", "out",
-        "gjf", "com", "inp", "xyz", "pdb", "mol", "mol2", "sdf", "cif", "poscar", "contcar",
-        "vasp", "cub", "cube", "chg", "pqr", "csv", "txt", "dat", "json", "sh", "slurm", "pbs",
-        "sge", "mdp", "gro", "top", "itp", "pdos", "doscar", "eigenval", "xml",
+        "fch", "fchk", "chk", "wfn", "wfx", "mwfn", "molden", "input", "gbw", "log", "out", "gjf",
+        "com", "inp", "xyz", "pdb", "mol", "mol2", "sdf", "cif", "poscar", "contcar", "vasp",
+        "cub", "cube", "chg", "pqr", "csv", "txt", "dat", "json", "sh", "slurm", "pbs", "sge",
+        "mdp", "gro", "top", "itp", "pdos", "doscar", "eigenval", "xml",
     ];
-    let exact_allowed_names = ["poscar", "contcar", "doscar", "eigenval", "kpoints", "incar", "potcar"];
-    if !ALLOWED_UPLOAD_EXTS.contains(&ext.as_str()) && !exact_allowed_names.contains(&fname.as_str()) {
+    let exact_allowed_names = [
+        "poscar", "contcar", "doscar", "eigenval", "kpoints", "incar", "potcar",
+    ];
+    if !ALLOWED_UPLOAD_EXTS.contains(&ext.as_str())
+        && !exact_allowed_names.contains(&fname.as_str())
+    {
         return Err(format!(
             "安全拦截: 不允许上传扩展名为 '.{ext}' 的本地文件（仅允许量化/计算化学输入输出与作业脚本）"
         ));
@@ -119,7 +142,10 @@ fn validate_local_upload_path(raw: &str) -> Result<PathBuf, String> {
 async fn call_linux_bridge(payload: &serde_json::Value) -> Result<serde_json::Value, String> {
     let action = payload["action"].as_str().unwrap_or("");
     if is_wsl_exec_disabled() && payload_uses_wsl(payload) {
-        return Err("安全策略拦截: 已启用 WAVECRAFT_DISABLE_WSL_EXEC，禁止通过 WSL 访问或执行。".to_string());
+        return Err(
+            "安全策略拦截: 已启用 WAVECRAFT_DISABLE_WSL_EXEC，禁止通过 WSL 访问或执行。"
+                .to_string(),
+        );
     }
 
     let py_script = find_linux_bridge_script()?;
@@ -156,7 +182,8 @@ async fn call_linux_bridge(payload: &serde_json::Value) -> Result<serde_json::Va
         }
     }
 
-    let mut child = child_opt.ok_or_else(|| format!("启动 python linux_bridge.py 失败: {last_err}"))?;
+    let mut child =
+        child_opt.ok_or_else(|| format!("启动 python linux_bridge.py 失败: {last_err}"))?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin
             .write_all(&payload_bytes)
@@ -173,14 +200,22 @@ async fn call_linux_bridge(payload: &serde_json::Value) -> Result<serde_json::Va
         Some(0) => 1800, // unlimited remote Multiwfn capped at 30 min per HTTP roundtrip
         Some(t) => t.saturating_add(30).clamp(60, 1800),
         None => match action {
-            "exec_multiwfn" | "remote_cube_isosurface" | "remote_cube_slice" | "remote_cube_meta" => 240,
+            "exec_multiwfn"
+            | "remote_cube_isosurface"
+            | "remote_cube_slice"
+            | "remote_cube_meta" => 240,
             _ => 120,
         },
     };
     let bridge_timeout = Duration::from_secs(bridge_timeout_secs);
     let output = tokio::time::timeout(bridge_timeout, child.wait_with_output())
         .await
-        .map_err(|_| format!("远程桥接操作超时（>{}s），已中止子进程", bridge_timeout.as_secs()))?
+        .map_err(|_| {
+            format!(
+                "远程桥接操作超时（>{}s），已中止子进程",
+                bridge_timeout.as_secs()
+            )
+        })?
         .map_err(|e| format!("等待 linux_bridge.py 结束失败: {e}"))?;
 
     let stdout_str = String::from_utf8_lossy(&output.stdout);
@@ -227,7 +262,9 @@ pub(crate) async fn remote_cube_handler(
     if !matches!(operation.as_str(), "meta" | "slice" | "isosurface") {
         return Err(err_resp(StatusCode::NOT_FOUND, "未知的 Cube 操作"));
     }
-    let obj = req.as_object_mut().ok_or_else(|| err_resp(StatusCode::BAD_REQUEST, "无效的 Cube 请求"))?;
+    let obj = req
+        .as_object_mut()
+        .ok_or_else(|| err_resp(StatusCode::BAD_REQUEST, "无效的 Cube 请求"))?;
     obj.insert("action".into(), format!("remote_cube_{operation}").into());
     let mut result = call_linux_bridge(&req)
         .await
@@ -237,7 +274,9 @@ pub(crate) async fn remote_cube_handler(
     if operation == "meta" {
         let rows: Vec<(u8, f64, f64, f64)> = serde_json::from_value(result["atoms"].take())
             .map_err(|e| err_resp(StatusCode::BAD_GATEWAY, e.to_string()))?;
-        let atoms: Vec<_> = rows.into_iter().enumerate()
+        let atoms: Vec<_> = rows
+            .into_iter()
+            .enumerate()
             .map(|(i, (element, x, y, z))| make_atom(i + 1, &element.to_string(), x, y, z))
             .collect();
         result["bonds"] = serde_json::json!(compute_bonds(&atoms));
@@ -297,8 +336,8 @@ pub(crate) async fn remote_upload_file_handler(
     Json(mut req): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
     let local_raw = req["local_path"].as_str().unwrap_or("");
-    let safe_local = validate_local_upload_path(local_raw)
-        .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
+    let safe_local =
+        validate_local_upload_path(local_raw).map_err(|e| err_resp(StatusCode::BAD_REQUEST, e))?;
     req["local_path"] = serde_json::json!(safe_local.to_string_lossy());
     req["action"] = serde_json::json!("upload_file");
     match call_linux_bridge(&req).await {
@@ -327,7 +366,8 @@ pub(crate) async fn remote_exec_multiwfn_handler(
     }
 }
 
-pub(crate) async fn remote_hpc_profiles_handler() -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
+pub(crate) async fn remote_hpc_profiles_handler(
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
     let payload = serde_json::json!({ "action": "hpc_profiles" });
     match call_linux_bridge(&payload).await {
         Ok(res) => Ok(Json(res)),
@@ -400,14 +440,22 @@ pub(crate) async fn remote_config_save_handler(
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     let p = remote_config_path();
     if let Some(parent) = p.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("创建配置目录失败: {e}")))?;
+        fs::create_dir_all(parent).map_err(|e| {
+            err_resp(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("创建配置目录失败: {e}"),
+            )
+        })?;
     }
     let clean = strip_remote_server_secrets(req);
     let content = serde_json::to_string_pretty(&clean)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
-    fs::write(&p, content)
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("保存配置失败: {e}")))?;
+    fs::write(&p, content).map_err(|e| {
+        err_resp(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("保存配置失败: {e}"),
+        )
+    })?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
@@ -428,12 +476,20 @@ pub(crate) async fn custom_templates_save_handler(
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     let p = custom_templates_path();
     if let Some(parent) = p.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("创建配置目录失败: {e}")))?;
+        fs::create_dir_all(parent).map_err(|e| {
+            err_resp(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("创建配置目录失败: {e}"),
+            )
+        })?;
     }
     let content = serde_json::to_string_pretty(&req)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
-    fs::write(&p, content)
-        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("保存自定义模板失败: {e}")))?;
+    fs::write(&p, content).map_err(|e| {
+        err_resp(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("保存自定义模板失败: {e}"),
+        )
+    })?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }

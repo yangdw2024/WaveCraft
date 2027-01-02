@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
 use regex::Regex;
+use std::collections::BTreeMap;
 
 use super::*;
 
@@ -184,9 +184,9 @@ fn parse_orca_electronic_peaks(text: &str, is_ecd: bool) -> Vec<SpectrumPeak> {
             .iter()
             .rposition(|l| l.trim().eq_ignore_ascii_case("CD SPECTRUM"))
     } else {
-        lines.iter().rposition(|l| {
-            l.contains("ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS")
-        })
+        lines
+            .iter()
+            .rposition(|l| l.contains("ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS"))
     };
     let Some(header_pos) = header_pos else {
         return Vec::new();
@@ -293,14 +293,17 @@ pub fn parse_spectrum_peaks(text: &str, spec_type: &str) -> Vec<SpectrumPeak> {
     let st_upper = spec_type.to_uppercase();
 
     // 1. Gaussian TDDFT excited states (UV-Vis uses oscillator strength f; ECD uses R(length) / R(velocity))
-    let exc_re = cached_re!(r"(?i)Excited\s+State\s+(\d+)\s*:.*?([-+\d.Ee]+)\s+eV\s+([-+\d.Ee]+)\s+nm\s+f=([-+\d.Ee]+)");
+    let exc_re = cached_re!(
+        r"(?i)Excited\s+State\s+(\d+)\s*:.*?([-+\d.Ee]+)\s+eV\s+([-+\d.Ee]+)\s+nm\s+f=([-+\d.Ee]+)"
+    );
     let is_ecd = st_upper.contains("ECD");
     let is_vib = st_upper.contains("IR")
         || st_upper.contains("RAMAN")
         || st_upper.contains("VCD")
         || st_upper.contains("ROA");
     if !is_vib && (st_upper.contains("UV") || is_ecd || exc_re.is_match(text)) {
-        let mut rot_length: std::collections::HashMap<usize, f64> = std::collections::HashMap::new();
+        let mut rot_length: std::collections::HashMap<usize, f64> =
+            std::collections::HashMap::new();
         let mut rot_vel: std::collections::HashMap<usize, f64> = std::collections::HashMap::new();
         if is_ecd {
             let mut mode = 0u8; // 1 = velocity, 2 = length
@@ -312,14 +315,19 @@ pub fn parse_spectrum_peaks(text: &str, spec_type: &str) -> Vec<SpectrumPeak> {
                 } else if t.contains("R(length)") {
                     mode = 2;
                     continue;
-                } else if t.starts_with("1/2[") || t.contains("Dip. S.") || t.contains("Excited State") {
+                } else if t.starts_with("1/2[")
+                    || t.contains("Dip. S.")
+                    || t.contains("Excited State")
+                {
                     mode = 0;
                     continue;
                 }
                 if mode != 0 {
                     let cols: Vec<&str> = t.split_whitespace().collect();
                     if cols.len() == 5 {
-                        if let (Ok(st_idx), Ok(r_val)) = (cols[0].parse::<usize>(), cols[4].parse::<f64>()) {
+                        if let (Ok(st_idx), Ok(r_val)) =
+                            (cols[0].parse::<usize>(), cols[4].parse::<f64>())
+                        {
                             if mode == 2 {
                                 rot_length.insert(st_idx, r_val);
                             } else {
@@ -668,15 +676,30 @@ pub fn build_spectrum_curve(
     }
 
     let (x_label, y_label) = if st_upper.contains("ROA") {
-        ("Wavenumber (cm⁻¹)".to_string(), "ROA Intensity (10⁴ K)".to_string())
+        (
+            "Wavenumber (cm⁻¹)".to_string(),
+            "ROA Intensity (10⁴ K)".to_string(),
+        )
     } else if st_upper.contains("VCD") {
-        ("Wavenumber (cm⁻¹)".to_string(), "Rotatory Strength R (10⁻⁴⁴ esu² cm²)".to_string())
+        (
+            "Wavenumber (cm⁻¹)".to_string(),
+            "Rotatory Strength R (10⁻⁴⁴ esu² cm²)".to_string(),
+        )
     } else if st_upper.contains("RAMAN") {
-        ("Wavenumber (cm⁻¹)".to_string(), "Raman Activity (Å⁴/amu)".to_string())
+        (
+            "Wavenumber (cm⁻¹)".to_string(),
+            "Raman Activity (Å⁴/amu)".to_string(),
+        )
     } else if st_upper.contains("IR") {
-        ("Wavenumber (cm⁻¹)".to_string(), "IR Intensity (km/mol)".to_string())
+        (
+            "Wavenumber (cm⁻¹)".to_string(),
+            "IR Intensity (km/mol)".to_string(),
+        )
     } else if st_upper.contains("ECD") {
-        ("Wavelength (nm)".to_string(), "Rotatory Strength R (10⁻⁴⁰ cgs)".to_string())
+        (
+            "Wavelength (nm)".to_string(),
+            "Rotatory Strength R (10⁻⁴⁰ cgs)".to_string(),
+        )
     } else if st_upper.contains("NMR") {
         ("Chemical Shift (ppm)".to_string(), "Intensity".to_string())
     } else {
@@ -805,7 +828,11 @@ fn parse_gaussian_normal_modes(output: &str) -> Vec<VibrationalMode> {
                 for (k, tok) in rest.split_whitespace().take(n_cols).enumerate() {
                     raman_acts[k] = tok.parse::<f64>().ok().filter(|v| v.is_finite());
                 }
-            } else if lt.starts_with("Atom") && lt.contains("AN") && lt.contains('X') && lt.contains('Z') {
+            } else if lt.starts_with("Atom")
+                && lt.contains("AN")
+                && lt.contains('X')
+                && lt.contains('Z')
+            {
                 found_atom_header = true;
                 j += 1;
                 break;

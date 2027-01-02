@@ -164,7 +164,10 @@ pub fn quick_inspect_file(path: &Path) -> (Vec<Atom3D>, WavefunctionSummary, Vec
     }
     let reader = std::io::BufReader::with_capacity(128 * 1024, file);
 
-    if file_name_upper.starts_with("POSCAR") || file_name_upper.starts_with("CONTCAR") || ext == "vasp" {
+    if file_name_upper.starts_with("POSCAR")
+        || file_name_upper.starts_with("CONTCAR")
+        || ext == "vasp"
+    {
         return parse_poscar_stream(reader);
     }
 
@@ -385,7 +388,9 @@ pub fn enrich_homo_lumo(summary: &mut WavefunctionSummary, orbitals: &[OrbitalIn
     }
 }
 
-fn frontier_pair<'a>(orbs: &[&'a OrbitalInfo]) -> (Option<&'a OrbitalInfo>, Option<&'a OrbitalInfo>) {
+fn frontier_pair<'a>(
+    orbs: &[&'a OrbitalInfo],
+) -> (Option<&'a OrbitalInfo>, Option<&'a OrbitalInfo>) {
     let mut last_occ: Option<&'a OrbitalInfo> = None;
     let mut first_vir: Option<&'a OrbitalInfo> = None;
     for &orb in orbs {
@@ -412,7 +417,6 @@ use structure::{
     parse_cif_stream, parse_gjf_stream, parse_pdb_stream, parse_poscar_stream, parse_xyz_stream,
 };
 use wfn_wfx::{parse_molden_stream, parse_wfn_stream, parse_wfx_stream};
-
 
 #[cfg(test)]
 mod tests;

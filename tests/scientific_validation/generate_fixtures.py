@@ -82,8 +82,13 @@ def build_fchk(
     if beta_energies is not None:
         out.append(f"Beta Orbital Energies                      R   N={len(beta_energies):12d}")
         out.append(fmt_real_block(beta_energies))
+    # A formatted checkpoint is a fixed-width scientific interchange file: every
+    # declared array must be present.  The old truncation to 20 values made the
+    # synthetic OPV fixture parse in WaveCraft's lightweight inspector but caused
+    # Multiwfn to read past EOF during /export.  Keep this deterministic fixture
+    # numerically neutral, but structurally complete.
     out.append(f"Alpha MO coefficients                      R   N={n_basis * n_basis:12d}")
-    out.append(fmt_real_block([0.0] * min(20, n_basis * n_basis)))
+    out.append(fmt_real_block([0.0] * (n_basis * n_basis)))
     return "\n".join(out) + "\n"
 
 

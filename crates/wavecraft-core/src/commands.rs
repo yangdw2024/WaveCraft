@@ -16,7 +16,8 @@ pub const REALSPACE_FUNCTIONS: &[RealspaceFunctionDef] = &[
         menu_num: 1,
         name: "电子密度 ρ(r)",
         formula: "ρ(r)",
-        description: "三维空间电子概率分布，是 AIM 拓扑分析、原子电荷划分及静电势计算的基础物理量。",
+        description:
+            "三维空间电子概率分布，是 AIM 拓扑分析、原子电荷划分及静电势计算的基础物理量。",
         signed: false,
     },
     RealspaceFunctionDef {
@@ -40,7 +41,8 @@ pub const REALSPACE_FUNCTIONS: &[RealspaceFunctionDef] = &[
         menu_num: 9,
         name: "电子定域化函数 ELF",
         formula: "ELF(r) ∈ [0, 1]",
-        description: "Becke-Edgecombe 定域化指标，越接近 1 表示电子定域越强（共价键、孤对电子、壳层）。",
+        description:
+            "Becke-Edgecombe 定域化指标，越接近 1 表示电子定域越强（共价键、孤对电子、壳层）。",
         signed: false,
     },
     RealspaceFunctionDef {
@@ -56,7 +58,8 @@ pub const REALSPACE_FUNCTIONS: &[RealspaceFunctionDef] = &[
         menu_num: 12,
         name: "总静电势 ESP",
         formula: "V_tot(r)",
-        description: "核电荷正电势与电子云负电势的叠加，直接反映亲核/亲电反应活性位点与非共价识别。",
+        description:
+            "核电荷正电势与电子云负电势的叠加，直接反映亲核/亲电反应活性位点与非共价识别。",
         signed: true,
     },
     RealspaceFunctionDef {
@@ -72,7 +75,8 @@ pub const REALSPACE_FUNCTIONS: &[RealspaceFunctionDef] = &[
         menu_num: 15,
         name: "sign(λ₂)ρ(r)",
         formula: "sign(λ₂)·ρ(r)",
-        description: "以密度 Hessian 第二特征值符号区分弱相互作用性质：负值吸引（氢键），正值排斥（位阻）。",
+        description:
+            "以密度 Hessian 第二特征值符号区分弱相互作用性质：负值吸引（氢键），正值排斥（位阻）。",
         signed: true,
     },
     RealspaceFunctionDef {
@@ -80,7 +84,8 @@ pub const REALSPACE_FUNCTIONS: &[RealspaceFunctionDef] = &[
         menu_num: 6,
         name: "Hamiltonian 动能密度 K(r)",
         formula: "K(r)",
-        description: "共价成键区域通常具有负的 K(r) 或显著正的 |V|/G 特征，用于 Cremer-Kraka 成键判据。",
+        description:
+            "共价成键区域通常具有负的 K(r) 或显著正的 |V|/G 特征，用于 Cremer-Kraka 成键判据。",
         signed: true,
     },
     RealspaceFunctionDef {
@@ -104,7 +109,8 @@ pub const REALSPACE_FUNCTIONS: &[RealspaceFunctionDef] = &[
         menu_num: 24,
         name: "相互作用区域指示函数 IRI",
         formula: "IRI(r) = |∇ρ| / ρ^a",
-        description: "Lu & Chen 提出的新一代实空间指标，可在同一等值面上同时揭示化学键与弱相互作用。",
+        description:
+            "Lu & Chen 提出的新一代实空间指标，可在同一等值面上同时揭示化学键与弱相互作用。",
         signed: false,
     },
     RealspaceFunctionDef {
@@ -234,15 +240,17 @@ impl CommandGenerator {
         Ok(cmds.into_iter().map(String::from).collect())
     }
 
-    pub fn realspace_cube_commands(func_id: &str, grid_quality: &str) -> Result<Vec<String>, String> {
+    pub fn realspace_cube_commands(
+        func_id: &str,
+        grid_quality: &str,
+    ) -> Result<Vec<String>, String> {
         let menu_num = if let Ok(n) = func_id.parse::<u32>() {
             n
         } else {
             REALSPACE_FUNCTIONS
                 .iter()
                 .find(|f| {
-                    f.id.eq_ignore_ascii_case(func_id)
-                        || f.name.eq_ignore_ascii_case(func_id)
+                    f.id.eq_ignore_ascii_case(func_id) || f.name.eq_ignore_ascii_case(func_id)
                 })
                 .map(|f| f.menu_num)
                 .ok_or_else(|| format!("未知实空间函数: {func_id}"))?
@@ -483,9 +491,7 @@ impl CommandGenerator {
                     }
                     if let Some(max_n) = num_atoms {
                         if a > max_n {
-                            return Err(format!(
-                                "片段原子序号 {a} 超出当前分子总原子数 ({max_n})"
-                            ));
+                            return Err(format!("片段原子序号 {a} 超出当前分子总原子数 ({max_n})"));
                         }
                     }
                     if let Some(ref mut cov) = covered {

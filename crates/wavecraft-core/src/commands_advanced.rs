@@ -32,7 +32,11 @@ impl CommandGenerator {
     }
 
     /// Multiwfn Menu 18 -> 6: Natural Transition Orbitals (NTO) exported as `.fch`.
-    pub fn nto_commands(excit_log_path: &str, state_index: usize, out_filename: &str) -> Vec<String> {
+    pub fn nto_commands(
+        excit_log_path: &str,
+        state_index: usize,
+        out_filename: &str,
+    ) -> Vec<String> {
         let state = state_index.max(1);
         vec![
             "18".into(),
@@ -88,7 +92,10 @@ impl CommandGenerator {
             .chars()
             .all(|c| c.is_ascii_digit() || matches!(c, ',' | '-' | ' '))
         {
-            return Err("环原子序号格式不合法，仅允许数字、逗号、连字符和空格（例如 1,2,3,4,5,6）".to_string());
+            return Err(
+                "环原子序号格式不合法，仅允许数字、逗号、连字符和空格（例如 1,2,3,4,5,6）"
+                    .to_string(),
+            );
         }
 
         let lower = method.to_lowercase();
@@ -116,10 +123,24 @@ impl CommandGenerator {
             ]
         } else if lower.contains("pdi") {
             // Multiwfn 3.8: Menu 15 -> 5 (PDI in fuzzy atomic space)
-            vec!["15".into(), "5".into(), cleaned.into(), "q".into(), "0".into(), "q".into()]
+            vec![
+                "15".into(),
+                "5".into(),
+                cleaned.into(),
+                "q".into(),
+                "0".into(),
+                "q".into(),
+            ]
         } else if lower.contains("flu") {
             // Multiwfn 3.8: Menu 15 -> 6 (FLU in fuzzy atomic space)
-            vec!["15".into(), "6".into(), cleaned.into(), "q".into(), "0".into(), "q".into()]
+            vec![
+                "15".into(),
+                "6".into(),
+                cleaned.into(),
+                "q".into(),
+                "0".into(),
+                "q".into(),
+            ]
         } else if lower.contains("shannon") {
             // Multiwfn 3.8: Menu 2 -> 2 -> 3 (search CPs) -> 20 (Shannon aromaticity via ring CP indices)
             vec![
@@ -134,7 +155,14 @@ impl CommandGenerator {
             ]
         } else {
             // Multiwfn 3.8: Menu 25 -> 1 (Multicenter bond order / MCI)
-            vec!["25".into(), "1".into(), cleaned.into(), "0".into(), "0".into(), "q".into()]
+            vec![
+                "25".into(),
+                "1".into(),
+                cleaned.into(),
+                "0".into(),
+                "0".into(),
+                "q".into(),
+            ]
         };
         Ok(cmds)
     }
@@ -154,12 +182,7 @@ impl CommandGenerator {
             other => return Err(format!("不支持导出格式: {other}")),
         };
         let filename = format!("wavecraft_export.{ext}");
-        let mut cmds = vec![
-            "100".into(),
-            "2".into(),
-            fmt_num.into(),
-            filename.clone(),
-        ];
+        let mut cmds = vec!["100".into(), "2".into(), fmt_num.into(), filename.clone()];
         if matches!(ext, "bmwfn" | "mwfn" | "47") {
             // .47 asks whether to write Fock matrix (0=do not write).
             // .mwfn/.bmwfn ask export content (0=wavefunction only, 1=+density, 2=+overlap).
@@ -177,8 +200,7 @@ impl CommandGenerator {
             REALSPACE_FUNCTIONS
                 .iter()
                 .find(|f| {
-                    f.id.eq_ignore_ascii_case(func_id)
-                        || f.name.eq_ignore_ascii_case(func_id)
+                    f.id.eq_ignore_ascii_case(func_id) || f.name.eq_ignore_ascii_case(func_id)
                 })
                 .map(|f| f.menu_num)
                 .ok_or_else(|| format!("未知实空间函数: {func_id}"))?

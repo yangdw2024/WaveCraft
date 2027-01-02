@@ -45,10 +45,7 @@ async fn main() {
         }
         "cube" => {
             let p = Path::new(&args[2]);
-            let iso: f64 = args
-                .get(3)
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0.001);
+            let iso: f64 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(0.001);
             let t0 = Instant::now();
             let cube = CubeData::from_file(p).expect("parse cube");
             let parse_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -119,7 +116,9 @@ async fn main() {
         }
         "eval-mo" => {
             if args.len() < 7 {
-                eprintln!("Usage: validate_cli eval-mo <file_path> <mo_idx> <x_bohr> <y_bohr> <z_bohr>");
+                eprintln!(
+                    "Usage: validate_cli eval-mo <file_path> <mo_idx> <x_bohr> <y_bohr> <z_bohr>"
+                );
                 std::process::exit(2);
             }
             let p = Path::new(&args[2]);
@@ -127,7 +126,8 @@ async fn main() {
             let xb: f64 = args[4].parse().expect("x_bohr");
             let yb: f64 = args[5].parse().expect("y_bohr");
             let zb: f64 = args[6].parse().expect("z_bohr");
-            let payload = extract_zero_disk_mo_payload(p, mo, "Coarse").expect("extract zero disk mo");
+            let payload =
+                extract_zero_disk_mo_payload(p, mo, "Coarse").expect("extract zero disk mo");
             let val = evaluate_mo_point_bohr(&payload.primitives, [xb, yb, zb]);
             println!(
                 "{}",

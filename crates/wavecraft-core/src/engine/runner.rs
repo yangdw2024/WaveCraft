@@ -1,7 +1,15 @@
+use super::converters::decode_process_bytes;
+use super::proc_guard::{
+    is_internal_rundir_file, stage_ascii_command_paths, stage_ascii_file_in_rundir, HeadTailBuffer,
+    ProcessTreeGuard,
+};
+use super::settings::{extract_progress_pct, write_safe_settings_ini, MultiwfnSettingsOverrides};
 use super::types::*;
+use super::{strip_matching_quotes, ActiveRunGuard, MultiwfnEngine};
+use crate::cube::CubeData;
+use chrono::Utc;
 #[cfg(windows)]
 use encoding_rs::GBK;
-use chrono::Utc;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -10,11 +18,85 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use uuid::Uuid;
-use crate::cube::CubeData;
-use super::converters::{decode_process_bytes};
-use super::proc_guard::{is_internal_rundir_file, stage_ascii_command_paths, stage_ascii_file_in_rundir, HeadTailBuffer, ProcessTreeGuard};
-use super::settings::{extract_progress_pct, write_safe_settings_ini, MultiwfnSettingsOverrides};
-use super::{ActiveRunGuard, MultiwfnEngine, strip_matching_quotes};
+
+/// Only the file prompts of these complete batch templates can import siblings.
+/// Never give Multiwfn a writeable hard link to the user's auxiliary input.
+fn stage_menu_siblings(input: &Path, cmds: &mut [String], dir: &Path) -> Result<(), String> {
+    let args: Vec<_> = cmds.iter().map(String::as_str).collect();
+    let (count, extensions): (usize, &[&str]) = match args.as_slice() {
+        ["15", "13", _, "0", "q"] => (1, &["wfn", "wfx", "mwfn", "fchk", "fch"]),
+        ["16", "2", _, _, "0", "-1", "q"] | ["23", "2", _, _, "0", "-10", "q"] => {
+            (2, &["fch", "fchk", "mwfn"])
+        }
+        ["18", "1", _, "1", "1", "1", "0", "0", "0", "q"]
+        | ["18", "4", _, "1-3", "0", "q"]
+        | ["18", "14", _, "1", "n", "n", "0", "q"] => (1, &["out", "log"]),
+        _ => return Ok(()),
+    };
+    for (idx, arg) in cmds[2..2 + count].iter_mut().enumerate() {
+        let Some((stem, ext)) = arg.rsplit_once('.') else {
+            continue;
+        };
+        let ext = ext.to_ascii_lowercase();
+        if !extensions.contains(&ext.as_str())
+            || stem.is_empty()
+            || !stem
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_-+.".contains(&b))
+            || stem.contains("..")
+            || stem.starts_with('.')
+            || stem.ends_with('.')
+            || stem.starts_with("aux_in_")
+        {
+            continue;
+        }
+        let parent = input.canonicalize().map_err(|e| e.to_string())?;
+        let Some(parent) = parent.parent() else {
+            continue;
+        };
+        let src = parent.join(&*arg);
+        if !src.exists() {
+            continue;
+        }
+        if !src.symlink_metadata().is_ok_and(|m| m.is_file())
+            || src.canonicalize().map_err(|e| e.to_string())?.parent() != Some(parent)
+        {
+            return Err("辅助文件必须是主文件同目录的普通文件".into());
+        }
+        let name = format!("aux_in_menu_{idx}.{ext}");
+        let mut from = fs::File::open(&src).map_err(|e| e.to_string())?;
+        let mut to = fs::File::create_new(dir.join(&name)).map_err(|e| e.to_string())?;
+        std::io::copy(&mut from, &mut to).map_err(|e| e.to_string())?;
+        *arg = name;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn stage_only_scientific_siblings_for_known_prompts() {
+    let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let dir = root.join("run");
+    fs::create_dir_all(&dir).unwrap();
+    let input = root.join("mol.fch");
+    fs::write(&input, "mol").unwrap();
+    fs::write(root.join("D-pi-A.out"), "data").unwrap();
+    fs::write(root.join("other.ini"), "private").unwrap();
+    for arg in ["../D-pi-A.out", "other.ini", "D-pi-A.out"] {
+        let mut cmds = ["18", "4", arg, "1-3", "0", "q"].map(String::from);
+        stage_menu_siblings(&input, &mut cmds, &dir).unwrap();
+        if arg == "D-pi-A.out" {
+            let p = dir.join(&cmds[2]);
+            assert_eq!(fs::read(&p).unwrap(), b"data");
+            fs::write(p, "changed").unwrap();
+            assert_eq!(fs::read(root.join(arg)).unwrap(), b"data");
+        } else {
+            assert_eq!(cmds[2], arg);
+            assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
 
 impl MultiwfnEngine {
     pub async fn run_multiwfn_with_settings_and_owner(
@@ -66,7 +148,8 @@ impl MultiwfnEngine {
         // Stage non-ASCII / space-containing paths into `run_dir` under pure ASCII short names
         // so Fortran Multiwfn never breaks on Windows UTF-8 Beta / non-GBK characters (e.g. π, α).
         let staged_input = stage_ascii_file_in_rundir(clean_input, &run_dir, "input_0")?;
-        let staged_commands = stage_ascii_command_paths(commands, &run_dir);
+        let mut staged_commands = stage_ascii_command_paths(commands, &run_dir);
+        stage_menu_siblings(Path::new(clean_input), &mut staged_commands, &run_dir)?;
 
         // Hirshfeld-I (Menu 7 -> 15) requires `examples/atmrad/` in cwd to avoid calling Gaussian interactively.
         if commands.len() >= 2 && commands[0] == "7" && commands[1] == "15" {
@@ -168,7 +251,8 @@ impl MultiwfnEngine {
                 );
             }
 
-            let mut active_guard = ActiveRunGuard::new(Arc::clone(&self.active_runs), task_id.clone());
+            let mut active_guard =
+                ActiveRunGuard::new(Arc::clone(&self.active_runs), task_id.clone());
             if let Some(slot) = self.active_runs.write().await.get_mut(&task_id) {
                 slot.run_dir = Some(run_dir.clone());
             }
@@ -206,8 +290,8 @@ impl MultiwfnEngine {
                 || combined_lower.contains("galloc: could not allocate memory")
                 || (combined_lower.contains("cubegen")
                     && (combined_lower.contains("espresult.cub") || code == 29))
-            || nouseout_lower.contains("out-of-memory error in routine")
-            || nouseout_lower.contains("use %mem");
+                || nouseout_lower.contains("out-of-memory error in routine")
+                || nouseout_lower.contains("use %mem");
             let is_libreta_oom = code == 41
                 || combined_lower.contains("forrtl: severe (41)")
                 || combined_lower.contains("insufficient virtual memory");
@@ -287,7 +371,10 @@ impl MultiwfnEngine {
                     let s = p.to_string_lossy().to_string();
                     let lower = s.to_lowercase();
                     if lower.ends_with(".cub") || lower.ends_with(".cube") {
-                        if lower.contains("sl2r") || lower.contains("func1") || lower.contains("totesp") {
+                        if lower.contains("sl2r")
+                            || lower.contains("func1")
+                            || lower.contains("totesp")
+                        {
                             color_cube_path = Some(s.clone());
                         }
                         cube_candidates.push(s.clone());
@@ -304,11 +391,17 @@ impl MultiwfnEngine {
                         .to_lowercase();
                     if name.contains("dg_inter") {
                         0
-                    } else if name.contains("func2") || name.contains("rdg") || name.contains("density") {
+                    } else if name.contains("func2")
+                        || name.contains("rdg")
+                        || name.contains("density")
+                    {
                         1
                     } else if name == "dg.cub" {
                         2
-                    } else if name.contains("sl2r") || name.contains("func1") || name.contains("totesp") {
+                    } else if name.contains("sl2r")
+                        || name.contains("func1")
+                        || name.contains("totesp")
+                    {
                         9
                     } else {
                         3
@@ -376,7 +469,9 @@ impl MultiwfnEngine {
         let mut cube_id: Option<String> = None;
         if let Some(ref cpath) = cube_path {
             let p_owned = cpath.clone();
-            if let Ok(Ok(cube)) = tokio::task::spawn_blocking(move || CubeData::from_file(&p_owned)).await {
+            if let Ok(Ok(cube)) =
+                tokio::task::spawn_blocking(move || CubeData::from_file(&p_owned)).await
+            {
                 let cid = format!("cube_{task_id}");
                 self.cache_cube(cid.clone(), cube).await;
                 cube_id = Some(cid);
@@ -386,7 +481,9 @@ impl MultiwfnEngine {
         let mut color_cube_id: Option<String> = None;
         if let Some(ref ccpath) = color_cube_path {
             let p_owned = ccpath.clone();
-            if let Ok(Ok(ccube)) = tokio::task::spawn_blocking(move || CubeData::from_file(&p_owned)).await {
+            if let Ok(Ok(ccube)) =
+                tokio::task::spawn_blocking(move || CubeData::from_file(&p_owned)).await
+            {
                 let ccid = format!("color_{task_id}");
                 self.cache_cube(ccid.clone(), ccube).await;
                 color_cube_id = Some(ccid);
@@ -590,7 +687,9 @@ impl MultiwfnEngine {
             proc_guard.kill_now();
             Self::terminate_child_tree(&mut child).await;
             let _ = child.wait().await;
-            return Err(format!("Multiwfn 计算超时（超过 {timeout_secs} 秒），可减小网格精度或点击取消重跑。"));
+            return Err(format!(
+                "Multiwfn 计算超时（超过 {timeout_secs} 秒），可减小网格精度或点击取消重跑。"
+            ));
         }
 
         let status = tokio::time::timeout(Duration::from_secs(15), child.wait())
@@ -603,15 +702,20 @@ impl MultiwfnEngine {
         let stdout_truncated = stdout_buf.is_truncated();
         let mut stdout = decode_process_bytes(&stdout_buf.into_bytes());
         if stdout_truncated {
-            stdout.push_str("\n\n...[WaveCraft: 标准输出超过 4 MB 上限，已自动保留首部与尾部关键结果]...");
+            stdout.push_str(
+                "\n\n...[WaveCraft: 标准输出超过 4 MB 上限，已自动保留首部与尾部关键结果]...",
+            );
         }
-        let stderr_bytes = std::mem::replace(
-            &mut *stderr_arc.lock().await,
-            HeadTailBuffer::new(0, 0),
-        )
-        .into_bytes();
+        let stderr_bytes =
+            std::mem::replace(&mut *stderr_arc.lock().await, HeadTailBuffer::new(0, 0))
+                .into_bytes();
         let stderr = decode_process_bytes(&stderr_bytes);
-        Ok((stdout, stderr, status.code().unwrap_or(-1), status.success()))
+        Ok((
+            stdout,
+            stderr,
+            status.code().unwrap_or(-1),
+            status.success(),
+        ))
     }
 
     async fn finish_task_ok(&self, task_id: &str, duration_ms: u128, files: Vec<String>) {

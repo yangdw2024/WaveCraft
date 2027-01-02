@@ -110,7 +110,9 @@ pub fn normalize_release_date(raw: &str) -> Option<String> {
 }
 
 /// Build the effective bundled contract for a detected Multiwfn release date.
-pub fn resolve_contract_for_release(release_date: Option<&str>) -> Result<MenuContractEntry, String> {
+pub fn resolve_contract_for_release(
+    release_date: Option<&str>,
+) -> Result<MenuContractEntry, String> {
     let file = contracts_file()?;
     let mut active = file.default.clone();
     let Some(norm) = release_date.and_then(normalize_release_date) else {
@@ -144,8 +146,7 @@ pub fn resolve_contract_for_release(release_date: Option<&str>) -> Result<MenuCo
 /// as well as inline colon-separated unit choices like `"1: a.u., 2: eV, 3: kcal/mol"`.
 pub fn parse_menu_options(stdout: &str) -> Vec<(String, String)> {
     let line_re = LINE_OPT_RE.get_or_init(|| Regex::new(r"^\s*(-?\d+)\s+([^\r\n:]+?)\s*$").ok());
-    let inline_re =
-        INLINE_OPT_RE.get_or_init(|| Regex::new(r"(-?\d+)\s*:\s*([^,\r\n;]+)").ok());
+    let inline_re = INLINE_OPT_RE.get_or_init(|| Regex::new(r"(-?\d+)\s*:\s*([^,\r\n;]+)").ok());
 
     let mut out = Vec::new();
     for line in stdout.lines() {
@@ -238,7 +239,9 @@ mod tests {
     fn test_semantic_resolution_inline_unit_and_menu7_shift() {
         let unit_prompt = "Select unit for output: 1: a.u., 2: eV, 3: kcal/mol\n";
         assert_eq!(
-            resolve_menu_choice(unit_prompt, &["kcal/mol"]).ok().as_deref(),
+            resolve_menu_choice(unit_prompt, &["kcal/mol"])
+                .ok()
+                .as_deref(),
             Some("3")
         );
         assert_eq!(
@@ -254,11 +257,15 @@ mod tests {
  19 Hu-Lu-Yang (HLY) atomic charge
 ";
         assert_eq!(
-            resolve_menu_choice(shifted_menu, &["hirshfeld"]).ok().as_deref(),
+            resolve_menu_choice(shifted_menu, &["hirshfeld"])
+                .ok()
+                .as_deref(),
             Some("2")
         );
         assert_eq!(
-            resolve_menu_choice(shifted_menu, &["hly", "hu-lu-yang"]).ok().as_deref(),
+            resolve_menu_choice(shifted_menu, &["hly", "hu-lu-yang"])
+                .ok()
+                .as_deref(),
             Some("19")
         );
         assert!(resolve_menu_choice(shifted_menu, &["nonexistent_method"]).is_err());

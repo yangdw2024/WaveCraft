@@ -1,8 +1,10 @@
+use crate::parser::{
+    Atom3D, BondLink, FormatCapabilities, FormatMarkers, OrbitalInfo, WavefunctionSummary,
+};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
-use crate::parser::{Atom3D, BondLink, FormatCapabilities, FormatMarkers, OrbitalInfo, WavefunctionSummary};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -44,6 +46,8 @@ pub struct CalculationResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MoleculeInspection {
+    #[serde(default)]
+    pub input_sha256: Option<String>,
     pub file_path: String,
     pub file_name: String,
     pub extension: String,
@@ -91,12 +95,13 @@ pub fn build_format_capabilities(
     atoms: &[Atom3D],
     markers: &FormatMarkers,
 ) -> FormatCapabilities {
-    let wavefunction_exts = ["fch", "fchk", "wfn", "wfx", "mwfn", "bmwfn", "mokp", "molden"];
+    let wavefunction_exts = [
+        "fch", "fchk", "wfn", "wfx", "mwfn", "bmwfn", "mokp", "molden",
+    ];
     let has_geometry = !atoms.is_empty() || summary.num_atoms.unwrap_or(0) > 0;
     let has_energy = summary.total_energy_hartree.is_some();
     let has_orbital_energies = !orbitals.is_empty();
-    let has_homo_lumo =
-        summary.homo_energy_ev.is_some() && summary.lumo_energy_ev.is_some();
+    let has_homo_lumo = summary.homo_energy_ev.is_some() && summary.lumo_energy_ev.is_some();
     let has_wavefunction = wavefunction_exts.contains(&effective_ext)
         || (source_ext == "json" && converted_from.is_some());
     let has_vibrational_frequencies = markers.vibrational;
@@ -169,16 +174,16 @@ pub fn build_format_capabilities(
             }
             "gjf" | "com" => {
                 limitations.push(
-                    "仅为 Gaussian 输入文件，尚未运行计算，不含能量、轨道、频率或激发态数据。".to_string(),
+                    "仅为 Gaussian 输入文件，尚未运行计算，不含能量、轨道、频率或激发态数据。"
+                        .to_string(),
                 );
                 remediation.push(
                     "用 Gaussian 运行该输入（按需加入 `freq` / `td`），保存 .chk 后执行 `formchk job.chk job.fchk` 再载入 WaveCraft。".to_string(),
                 );
             }
             "cub" | "cube" => {
-                limitations.push(
-                    "仅含三维空间格点数据，不含分子轨道系数与基函数信息。".to_string(),
-                );
+                limitations
+                    .push("仅含三维空间格点数据，不含分子轨道系数与基函数信息。".to_string());
                 remediation.push(
                     "载入生成该 cube 的原始波函数文件（.fchk / .molden.input / .wfn）以进行轨道、电荷与弱相互作用分析。".to_string(),
                 );
@@ -187,7 +192,10 @@ pub fn build_format_capabilities(
         }
     } else if !has_orbital_energies {
         limitations.push("已识别为波函数文件，但本次未能解析出分子轨道能量（可能尚未配置 Multiwfn 或文件结构异常）。请确认 Multiwfn 路径配置正确后重新加载，或检查文件是否完整。".to_string());
-        remediation.push("在首页「Multiwfn 核心配置」中确认可执行文件路径有效，然后重新载入该波函数文件。".to_string());
+        remediation.push(
+            "在首页「Multiwfn 核心配置」中确认可执行文件路径有效，然后重新载入该波函数文件。"
+                .to_string(),
+        );
     }
     if !has_vibrational_frequencies && matches!(source_ext, "log" | "out") {
         remediation.push("如需 IR/Raman 光谱，请在 Gaussian 输入中加入 `freq`（或 ORCA `! Freq`）并载入对应的 .log/.out 输出文件。".to_string());
@@ -198,7 +206,12 @@ pub fn build_format_capabilities(
 
     FormatCapabilities {
         source_extension: source_ext.to_string(),
-        format_family: format_family_for(if source_ext == "json" { effective_ext } else { source_ext }).to_string(),
+        format_family: format_family_for(if source_ext == "json" {
+            effective_ext
+        } else {
+            source_ext
+        })
+        .to_string(),
         converted_from,
         has_geometry,
         has_energy,
@@ -404,4 +417,3 @@ pub struct InteractiveSessionHandle {
     pub kill_tx: Option<tokio::sync::oneshot::Sender<()>>,
     pub buffer: Arc<tokio::sync::Mutex<InteractiveBuffer>>,
 }
-

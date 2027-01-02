@@ -239,7 +239,11 @@ pub(crate) fn sanitize_report_filename(raw: &str) -> Result<String, String> {
 
 pub(crate) fn validate_work_dir_root(path_str: &str) -> Result<(), String> {
     let trimmed = strip_matching_outer_quotes(path_str);
-    if trimmed.is_empty() || trimmed.contains('\0') || trimmed.contains('\r') || trimmed.contains('\n') {
+    if trimmed.is_empty()
+        || trimmed.contains('\0')
+        || trimmed.contains('\r')
+        || trimmed.contains('\n')
+    {
         return Err("安全拦截: work_dir_root 包含非法控制字符或为空".to_string());
     }
     let p = Path::new(trimmed);
@@ -258,10 +262,10 @@ pub(crate) fn validate_work_dir_root(path_str: &str) -> Result<(), String> {
     let ws_runs_canon = fs::canonicalize(&ws_runs).unwrap_or(ws_runs);
     let target_canon = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let within_ws_runs = target_canon.starts_with(&ws_runs_canon);
-    let config_dir_canon = fs::canonicalize(data_root.join("config"))
-        .unwrap_or_else(|_| data_root.join("config"));
-    let bin_dir_canon = fs::canonicalize(data_root.join("bin"))
-        .unwrap_or_else(|_| data_root.join("bin"));
+    let config_dir_canon =
+        fs::canonicalize(data_root.join("config")).unwrap_or_else(|_| data_root.join("config"));
+    let bin_dir_canon =
+        fs::canonicalize(data_root.join("bin")).unwrap_or_else(|_| data_root.join("bin"));
     if target_canon == data_root_canon
         || target_canon.starts_with(&config_dir_canon)
         || target_canon.starts_with(&bin_dir_canon)
@@ -310,10 +314,10 @@ pub(crate) fn validate_export_target_dir(dir: &Path) -> Result<(), String> {
         }
         // R2-P0-01: Allow ~/.wavecraft/workspace_runs on macOS/Linux while explicitly blocking config/bin subtrees.
         let data_root = wavecraft_core::config::WaveCraftConfig::data_root_dir();
-        let cfg_dir = fs::canonicalize(data_root.join("config"))
-            .unwrap_or_else(|_| data_root.join("config"));
-        let bin_dir = fs::canonicalize(data_root.join("bin"))
-            .unwrap_or_else(|_| data_root.join("bin"));
+        let cfg_dir =
+            fs::canonicalize(data_root.join("config")).unwrap_or_else(|_| data_root.join("config"));
+        let bin_dir =
+            fs::canonicalize(data_root.join("bin")).unwrap_or_else(|_| data_root.join("bin"));
         if p.starts_with(&cfg_dir) || p.starts_with(&bin_dir) {
             return Err("安全拦截: 禁止写入 WaveCraft config/bin 目录".to_string());
         }
@@ -374,8 +378,8 @@ pub(crate) async fn build_safe_llm_client(
     endpoint_url: &str,
     timeout_secs: u64,
 ) -> Result<(reqwest::Client, reqwest::Url), String> {
-    let parsed = reqwest::Url::parse(endpoint_url)
-        .map_err(|e| format!("无效的 LLM API URL 格式: {e}"))?;
+    let parsed =
+        reqwest::Url::parse(endpoint_url).map_err(|e| format!("无效的 LLM API URL 格式: {e}"))?;
     let scheme = parsed.scheme();
     if scheme != "http" && scheme != "https" {
         return Err("安全拦截: LLM API URL 仅允许 http:// 或 https:// 协议".to_string());

@@ -1,11 +1,11 @@
+use super::converters::decode_process_bytes;
+use super::MultiwfnVersionInfo;
+use regex::Regex;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::OnceLock;
 use std::time::Duration;
-use regex::Regex;
 use tokio::process::Command;
-use super::converters::decode_process_bytes;
-use super::MultiwfnVersionInfo;
 
 fn strip_ansi_sgr(input: &str) -> std::borrow::Cow<'_, str> {
     static SGR_RE: OnceLock<Option<Regex>> = OnceLock::new();
@@ -66,10 +66,8 @@ pub fn parse_multiwfn_banner(output: &str) -> MultiwfnVersionInfo {
 }
 
 pub(crate) async fn probe_multiwfn_banner_exe(mwfn_exe: &Path) -> MultiwfnVersionInfo {
-    let probe_dir = std::env::temp_dir().join(format!(
-        "wc_probe_{}",
-        uuid::Uuid::new_v4().simple()
-    ));
+    let probe_dir =
+        std::env::temp_dir().join(format!("wc_probe_{}", uuid::Uuid::new_v4().simple()));
     let _ = std::fs::create_dir_all(&probe_dir);
     let _ = std::fs::write(probe_dir.join("settings.ini"), "isilent= 1\nnthreads= 1\n");
 
@@ -113,7 +111,8 @@ mod tests {
 
     #[test]
     fn parses_linux_ansi_colored_2026_12_28_banner() {
-        let raw = "\x1b[1;32m Version 2026.12.28 (release date is the same as version name)\x1b[0m\n";
+        let raw =
+            "\x1b[1;32m Version 2026.12.28 (release date is the same as version name)\x1b[0m\n";
         let info = parse_multiwfn_banner(raw);
         assert_eq!(info.version.as_deref(), Some("2026.12.28"));
         assert_eq!(info.release_date.as_deref(), Some("2026.12.28"));

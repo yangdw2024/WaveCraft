@@ -1,12 +1,48 @@
+use super::converters::{
+    convert_gaussian_chk_to_fchk, convert_orca_gbw_to_molden, convert_orca_json_to_molden,
+    looks_like_orca_json, merge_summary,
+};
 use super::types::*;
+use super::{strip_matching_quotes, MultiwfnEngine};
+use crate::commands::CommandGenerator;
+use crate::parser::{
+    compute_bonds, compute_formula, enrich_homo_lumo, parse_orbitals, parse_wfn_info,
+    parse_xyz_text, quick_inspect_file, scan_format_markers,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
-use crate::commands::CommandGenerator;
-use crate::parser::{compute_bonds, compute_formula, enrich_homo_lumo, parse_orbitals, parse_wfn_info, parse_xyz_text, quick_inspect_file, scan_format_markers};
-use super::converters::{convert_gaussian_chk_to_fchk, convert_orca_gbw_to_molden, convert_orca_json_to_molden, looks_like_orca_json, merge_summary};
-use super::{MultiwfnEngine, strip_matching_quotes};
 
 impl MultiwfnEngine {
+    /// Stream the primary input off the async runtime, without buffering large wavefunctions.
+    pub async fn input_digest(path: String) -> Option<String> {
+        tokio::task::spawn_blocking(move || {
+            use std::io::Read;
+            let mut f = std::fs::File::open(path).ok()?;
+            if !f.metadata().ok()?.is_file() {
+                return None;
+            }
+            let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
+            let mut buf = vec![0; 128 * 1024];
+            loop {
+                let n = f.read(&mut buf).ok()?;
+                if n == 0 {
+                    break;
+                }
+                ctx.update(&buf[..n]);
+            }
+            Some(
+                ctx.finish()
+                    .as_ref()
+                    .iter()
+                    .map(|v| format!("{v:02x}"))
+                    .collect::<String>(),
+            )
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
     pub async fn inspect_molecule(&self, file_path: &str) -> Result<MoleculeInspection, String> {
         let clean_path = strip_matching_quotes(file_path);
         let clean_path = clean_path.strip_prefix(r"\\?\").unwrap_or(clean_path);
@@ -58,7 +94,8 @@ impl MultiwfnEngine {
                 Ok(molden_path) => {
                     effective_path_buf = molden_path;
                     effective_ext = "molden".to_string();
-                    converted_from = Some("ORCA .gbw → .molden.input（orca_2mkl 自动转换）".to_string());
+                    converted_from =
+                        Some("ORCA .gbw → .molden.input（orca_2mkl 自动转换）".to_string());
                 }
                 Err(gbw_e) => {
                     // Fallback: check if a sibling <stem>.json (from orca_2json) sits next to the .gbw
@@ -74,10 +111,14 @@ impl MultiwfnEngine {
                             Ok(molden_path) => {
                                 effective_path_buf = molden_path;
                                 effective_ext = "molden".to_string();
-                                converted_from = Some("ORCA .gbw 同目录 .json → .molden.input（orca_2mkl 自动转换）".to_string());
+                                converted_from = Some(
+                                    "ORCA .gbw 同目录 .json → .molden.input（orca_2mkl 自动转换）"
+                                        .to_string(),
+                                );
                             }
                             Err(json_e) => {
-                                orca_conv_err = Some(format!("{gbw_e}; 同目录 .json 中转也失败: {json_e}"));
+                                orca_conv_err =
+                                    Some(format!("{gbw_e}; 同目录 .json 中转也失败: {json_e}"));
                             }
                         }
                     } else {
@@ -115,7 +156,8 @@ impl MultiwfnEngine {
                 Ok(molden_path) => {
                     effective_path_buf = molden_path;
                     effective_ext = "molden".to_string();
-                    converted_from = Some("ORCA .json → .molden.input（orca_2mkl 自动转换）".to_string());
+                    converted_from =
+                        Some("ORCA .json → .molden.input（orca_2mkl 自动转换）".to_string());
                 }
                 Err(json_e) => {
                     return Err(format!(
@@ -213,7 +255,9 @@ impl MultiwfnEngine {
         if !has_valid_data {
             if extension == "gbw" {
                 let detail = match (orca_conv_err.as_deref(), multiwfn_err.as_deref()) {
-                    (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() => format!("{a} | Multiwfn: {b}"),
+                    (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() => {
+                        format!("{a} | Multiwfn: {b}")
+                    }
                     (Some(a), _) if !a.is_empty() => a.to_string(),
                     (_, Some(b)) => b.to_string(),
                     _ => String::new(),
@@ -227,7 +271,9 @@ impl MultiwfnEngine {
                 let sibling_hint = match sibling_molden {
                     Some(p) => format!(
                         " 检测到同目录已有 {}，可直接加载该文件。",
-                        p.file_name().and_then(|s| s.to_str()).unwrap_or(".molden.input")
+                        p.file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or(".molden.input")
                     ),
                     None => String::new(),
                 };
@@ -246,7 +292,9 @@ impl MultiwfnEngine {
             }
             if extension == "chk" {
                 let detail = match (orca_conv_err.as_deref(), multiwfn_err.as_deref()) {
-                    (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() => format!("{a} | Multiwfn: {b}"),
+                    (Some(a), Some(b)) if !a.is_empty() && !b.is_empty() => {
+                        format!("{a} | Multiwfn: {b}")
+                    }
                     (Some(a), _) if !a.is_empty() => a.to_string(),
                     (_, Some(b)) => b.to_string(),
                     _ => String::new(),
@@ -282,6 +330,7 @@ impl MultiwfnEngine {
         );
 
         Ok(MoleculeInspection {
+            input_sha256: Self::input_digest(effective_path_str.clone()).await,
             file_path: effective_path_str,
             file_name,
             extension: extension.clone(),

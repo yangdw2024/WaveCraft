@@ -105,7 +105,10 @@ pub fn evaluate_mo_cube_cpu(payload: &ZeroDiskMoBasisPayload, atoms: &[Atom3D]) 
         title: format!(
             "WaveCraft Zero-Disk MO #{} ({})",
             payload.orbital_index,
-            payload.orbital_label.as_deref().unwrap_or(&payload.spin_type)
+            payload
+                .orbital_label
+                .as_deref()
+                .unwrap_or(&payload.spin_type)
         ),
         comment: format!(
             "Evaluated directly from {} GTO basis ({} primitives)",

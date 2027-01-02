@@ -74,8 +74,14 @@ pub fn parse_esp_surface(stdout: &str) -> EspSurfaceResult {
             cached_re!(r"Estimated density according to mass and volume.*?:\s+([-+\d.]+)"),
             stdout,
         ),
-        vs_min_kcal: cap_f64_re(cached_re!(r"Minimal value:\s+([-+\d.]+)\s+kcal/mol"), stdout),
-        vs_max_kcal: cap_f64_re(cached_re!(r"Maximal value:\s+([-+\d.]+)\s+kcal/mol"), stdout),
+        vs_min_kcal: cap_f64_re(
+            cached_re!(r"Minimal value:\s+([-+\d.]+)\s+kcal/mol"),
+            stdout,
+        ),
+        vs_max_kcal: cap_f64_re(
+            cached_re!(r"Maximal value:\s+([-+\d.]+)\s+kcal/mol"),
+            stdout,
+        ),
         overall_area_angstrom2: cap_f64_re(
             cached_re!(
                 r"Overall surface area:\s+[-+\d.]+\s+Bohr\^2\s+\(\s*([-+\d.]+)\s+Angstrom\^2\)"
@@ -95,7 +101,9 @@ pub fn parse_esp_surface(stdout: &str) -> EspSurfaceResult {
             stdout,
         ),
         overall_avg_kcal: cap_f64_re(
-            cached_re!(r"Overall average value:\s+[-+\d.]+\s+a\.u\.\s+\(\s*([-+\d.]+)\s+kcal/mol\)"),
+            cached_re!(
+                r"Overall average value:\s+[-+\d.]+\s+a\.u\.\s+\(\s*([-+\d.]+)\s+kcal/mol\)"
+            ),
             stdout,
         ),
         positive_avg_kcal: cap_f64_re(
@@ -128,7 +136,10 @@ pub fn parse_esp_surface(stdout: &str) -> EspSurfaceResult {
             ),
             stdout,
         ),
-        balance_nu: cap_f64_re(cached_re!(r"Balance of charges \(nu\):\s+([-+\d.]+)"), stdout),
+        balance_nu: cap_f64_re(
+            cached_re!(r"Balance of charges \(nu\):\s+([-+\d.]+)"),
+            stdout,
+        ),
         sigma2_nu_product_kcal2: cap_f64_re(
             cached_re!(
                 r"Product of sigma\^2_tot and nu:\s+[-+\d.]+\s+a\.u\.\^2\s+\(\s*([-+\d.]+)\s+\(kcal/mol\)\^2\)"
@@ -349,14 +360,20 @@ pub fn generate_vmd_esp_tcl(
     color_low_au: f64,
     color_high_au: f64,
 ) -> String {
-    generate_vmd_esp_tcl_with_files(prefix, isovalue, color_low_au, color_high_au, None, None, None, None)
+    generate_vmd_esp_tcl_with_files(
+        prefix,
+        isovalue,
+        color_low_au,
+        color_high_au,
+        None,
+        None,
+        None,
+        None,
+    )
 }
 
 fn sanitize_tcl_filename(name: &str) -> String {
-    let base = name
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(name);
+    let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     base.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
@@ -401,7 +418,11 @@ pub fn generate_vmd_esp_tcl_with_files(
 /// opacity, resolution, and extrema toggle (zero hardcoded machine paths).
 pub fn generate_vmd_esp_tcl_with_options(opts: &VmdEspOptions<'_>) -> String {
     let safe_prefix = sanitize_tcl_filename(opts.prefix);
-    let p = if safe_prefix.is_empty() { "mol" } else { &safe_prefix };
+    let p = if safe_prefix.is_empty() {
+        "mol"
+    } else {
+        &safe_prefix
+    };
     let mol_file = opts
         .mol_pdb
         .map(sanitize_tcl_filename)

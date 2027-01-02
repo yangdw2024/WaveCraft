@@ -6,7 +6,10 @@ fn test_igmh_multi_fragment_command_generation() {
     assert_eq!(c1, vec!["20", "11", "1", "a", "1", "2", "3", "0", "0", "q"]);
 
     let c2 = CommandGenerator::weak_interaction_commands("IGMH", "Coarse", "both", Some("1-3"));
-    assert_eq!(c2, vec!["20", "11", "2", "1-3", "c", "1", "2", "3", "0", "0", "q"]);
+    assert_eq!(
+        c2,
+        vec!["20", "11", "2", "1-3", "c", "1", "2", "3", "0", "0", "q"]
+    );
 
     let c3 = CommandGenerator::weak_interaction_commands(
         "IGMH",
@@ -41,13 +44,8 @@ fn test_igmh_multi_fragment_command_generation() {
         c5,
         vec!["20", "10", "2", "1-14", "c", "1", "1", "2", "3", "0", "0", "q"]
     );
-    let c6 = CommandGenerator::weak_interaction_commands_for_wfn(
-        "mIGM",
-        "Medium",
-        "both",
-        None,
-        true,
-    );
+    let c6 =
+        CommandGenerator::weak_interaction_commands_for_wfn("mIGM", "Medium", "both", None, true);
     assert_eq!(
         c6,
         vec!["20", "-10", "1", "a", "1", "2", "2", "3", "0", "0", "q"]
@@ -71,15 +69,29 @@ fn test_weak_fragment_validation_and_wfn_detection() {
     assert!(CommandGenerator::path_likely_has_wavefunction("mol.fchk"));
     assert!(CommandGenerator::path_likely_has_wavefunction("mol.bmwfn"));
     assert!(CommandGenerator::path_likely_has_wavefunction("cp2k.mokp"));
-    assert!(CommandGenerator::path_likely_has_wavefunction("orca.molden.input"));
+    assert!(CommandGenerator::path_likely_has_wavefunction(
+        "orca.molden.input"
+    ));
     assert!(!CommandGenerator::path_likely_has_wavefunction("coord.xyz"));
-    assert!(!CommandGenerator::path_likely_has_wavefunction("protein.pdb"));
+    assert!(!CommandGenerator::path_likely_has_wavefunction(
+        "protein.pdb"
+    ));
 
-    assert!(CommandGenerator::weak_interaction_requires_wavefunction("IGMH"));
-    assert!(CommandGenerator::weak_interaction_requires_wavefunction("NCI"));
-    assert!(!CommandGenerator::weak_interaction_requires_wavefunction("IGM"));
-    assert!(!CommandGenerator::weak_interaction_requires_wavefunction("mIGM"));
-    assert!(!CommandGenerator::weak_interaction_requires_wavefunction("PROMOL_NCI"));
+    assert!(CommandGenerator::weak_interaction_requires_wavefunction(
+        "IGMH"
+    ));
+    assert!(CommandGenerator::weak_interaction_requires_wavefunction(
+        "NCI"
+    ));
+    assert!(!CommandGenerator::weak_interaction_requires_wavefunction(
+        "IGM"
+    ));
+    assert!(!CommandGenerator::weak_interaction_requires_wavefunction(
+        "mIGM"
+    ));
+    assert!(!CommandGenerator::weak_interaction_requires_wavefunction(
+        "PROMOL_NCI"
+    ));
 
     assert!(CommandGenerator::validate_weak_fragments(None, Some(25)).is_ok());
     assert!(CommandGenerator::validate_weak_fragments(Some("1-14"), Some(25)).is_ok());

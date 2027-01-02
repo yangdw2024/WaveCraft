@@ -121,11 +121,7 @@ fn clean_display_path(p: &Path) -> String {
 }
 
 pub(crate) fn sanitize_scene_stem(raw: &str) -> String {
-    let base = raw
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(raw)
-        .trim();
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or(raw).trim();
     let cleaned: String = base
         .chars()
         .map(|c| {
@@ -566,10 +562,11 @@ pub(crate) async fn molnova_status_handler(State(state): State<AppState>) -> imp
     match detect_molnova_binary(&cfg.work_dir_root) {
         Some((bin, source)) => {
             let bin_for_probe = bin.clone();
-            let version = tokio::task::spawn_blocking(move || probe_molnova_version(&bin_for_probe))
-                .await
-                .ok()
-                .flatten();
+            let version =
+                tokio::task::spawn_blocking(move || probe_molnova_version(&bin_for_probe))
+                    .await
+                    .ok()
+                    .flatten();
             let supports_pathtrace = version
                 .as_deref()
                 .is_some_and(|v| version_at_least(v, 4, 3, 4));
@@ -827,10 +824,11 @@ mod tests {
 
         let bad_name = bin_dir.join("cmd.exe");
         let _ = fs::write(&bad_name, b"stub");
-        assert!(
-            validate_molnova_executable(&bad_name.to_string_lossy(), &work_root.to_string_lossy())
-                .is_err()
-        );
+        assert!(validate_molnova_executable(
+            &bad_name.to_string_lossy(),
+            &work_root.to_string_lossy()
+        )
+        .is_err());
 
         let inside_work = work_root.join("molnova.exe");
         let _ = fs::write(&inside_work, b"stub");

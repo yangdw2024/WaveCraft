@@ -1,3 +1,4 @@
+use crate::parser::WavefunctionSummary;
 use encoding_rs::GBK;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -5,10 +6,13 @@ use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;
 use uuid::Uuid;
-use crate::parser::WavefunctionSummary;
 
 pub(crate) fn discover_gaussian_formchk_candidates(multiwfn_path: Option<&str>) -> Vec<PathBuf> {
-    let exe_name = if cfg!(windows) { "formchk.exe" } else { "formchk" };
+    let exe_name = if cfg!(windows) {
+        "formchk.exe"
+    } else {
+        "formchk"
+    };
     let mut found: Vec<PathBuf> = Vec::new();
     let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
 
@@ -88,8 +92,18 @@ pub(super) async fn convert_gaussian_chk_to_fchk(
     let mut errors = Vec::new();
     for fchk_bin in &candidates {
         let _ = fs::remove_file(&out_fchk);
-        match run_orca_cli(fchk_bin, &["wavecraft_g16.chk", "wavecraft_g16.fchk"], &conv_dir, 60).await {
-            Ok(_) if out_fchk.is_file() && fs::metadata(&out_fchk).map(|m| m.len()).unwrap_or(0) > 64 => {
+        match run_orca_cli(
+            fchk_bin,
+            &["wavecraft_g16.chk", "wavecraft_g16.fchk"],
+            &conv_dir,
+            60,
+        )
+        .await
+        {
+            Ok(_)
+                if out_fchk.is_file()
+                    && fs::metadata(&out_fchk).map(|m| m.len()).unwrap_or(0) > 64 =>
+            {
                 let _ = fs::remove_file(&staged_chk);
                 return Ok(out_fchk);
             }
@@ -335,7 +349,12 @@ pub(crate) fn discover_orca_tool_candidates(
     found
 }
 
-pub(super) async fn run_orca_cli(bin: &Path, args: &[&str], cwd: &Path, timeout_secs: u64) -> Result<String, String> {
+pub(super) async fn run_orca_cli(
+    bin: &Path,
+    args: &[&str],
+    cwd: &Path,
+    timeout_secs: u64,
+) -> Result<String, String> {
     let mut cmd = Command::new(bin);
     cmd.args(args)
         .current_dir(cwd)
@@ -378,7 +397,9 @@ pub(super) async fn run_orca_cli(bin: &Path, args: &[&str], cwd: &Path, timeout_
             .join(" | ");
         Err(format!(
             "{} 失败 (exit={:?}): {}",
-            bin.file_name().and_then(|s| s.to_str()).unwrap_or("orca_tool"),
+            bin.file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("orca_tool"),
             output.status.code(),
             snippet
         ))
@@ -409,7 +430,10 @@ pub(super) async fn convert_orca_gbw_to_molden(
         let out_molden = conv_dir.join("wavecraft_orca.molden.input");
         let _ = fs::remove_file(&out_molden);
         match run_orca_cli(mkl_bin, &["wavecraft_orca", "-molden"], &conv_dir, 45).await {
-            Ok(_) if out_molden.is_file() && fs::metadata(&out_molden).map(|m| m.len()).unwrap_or(0) > 64 => {
+            Ok(_)
+                if out_molden.is_file()
+                    && fs::metadata(&out_molden).map(|m| m.len()).unwrap_or(0) > 64 =>
+            {
                 let _ = fs::remove_file(&staged_gbw);
                 return Ok(out_molden);
             }
@@ -443,12 +467,19 @@ pub(super) async fn convert_orca_json_to_molden(
 
     let conv_dir = PathBuf::from(work_dir_root)
         .join("orca_converted")
-        .join(format!("json_{}", &Uuid::new_v4().simple().to_string()[..8]));
+        .join(format!(
+            "json_{}",
+            &Uuid::new_v4().simple().to_string()[..8]
+        ));
     fs::create_dir_all(&conv_dir).map_err(|e| format!("创建 ORCA JSON 转换目录失败: {e}"))?;
     let staged_json = conv_dir.join("wavecraft_orca.json");
     fs::copy(json_path, &staged_json).map_err(|e| format!("复制 .json 到临时目录失败: {e}"))?;
 
-    let mkl_name = if cfg!(windows) { "orca_2mkl.exe" } else { "orca_2mkl" };
+    let mkl_name = if cfg!(windows) {
+        "orca_2mkl.exe"
+    } else {
+        "orca_2mkl"
+    };
     let mut errors = Vec::new();
     for jbin in &json_bins {
         let out_gbw_copy = conv_dir.join("wavecraft_orca_copy.gbw");
@@ -472,15 +503,24 @@ pub(super) async fn convert_orca_json_to_molden(
         let _ = fs::remove_file(&out_molden);
 
         // Prefer the matching orca_2mkl in the exact same ORCA directory!
-        let sibling_mkl = jbin.parent().map(|d| d.join(mkl_name)).filter(|p| p.is_file());
-        let mkl_bin = sibling_mkl
-            .or_else(|| discover_orca_tool_candidates("orca_2mkl", multiwfn_path).into_iter().next());
+        let sibling_mkl = jbin
+            .parent()
+            .map(|d| d.join(mkl_name))
+            .filter(|p| p.is_file());
+        let mkl_bin = sibling_mkl.or_else(|| {
+            discover_orca_tool_candidates("orca_2mkl", multiwfn_path)
+                .into_iter()
+                .next()
+        });
         let Some(mkl_bin) = mkl_bin else {
             errors.push("已生成 .gbw 但未找到配套 orca_2mkl".to_string());
             continue;
         };
         match run_orca_cli(&mkl_bin, &[gbw_stem, "-molden"], &conv_dir, 45).await {
-            Ok(_) if out_molden.is_file() && fs::metadata(&out_molden).map(|m| m.len()).unwrap_or(0) > 64 => {
+            Ok(_)
+                if out_molden.is_file()
+                    && fs::metadata(&out_molden).map(|m| m.len()).unwrap_or(0) > 64 =>
+            {
                 let _ = fs::remove_file(&staged_json);
                 let _ = fs::remove_file(&generated_gbw);
                 return Ok(out_molden);
@@ -492,5 +532,3 @@ pub(super) async fn convert_orca_json_to_molden(
     let _ = fs::remove_dir_all(&conv_dir);
     Err(errors.join(" ; "))
 }
-
-

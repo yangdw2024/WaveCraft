@@ -1,7 +1,7 @@
+use super::GeneratedFileInfo;
 use chrono::Utc;
 use std::fs;
 use std::path::{Path, PathBuf};
-use super::GeneratedFileInfo;
 
 /// Optional per-run Multiwfn `settings.ini` overrides.
 #[derive(Debug, Clone, Default)]
@@ -50,7 +50,11 @@ pub fn patch_settings_ini_text_with_overrides(
     } else {
         base_threads.clamp(1, 32)
     };
-    let max_stack: u64 = if low_mem_mode { 64_000_000 } else { 100_000_000 };
+    let max_stack: u64 = if low_mem_mode {
+        64_000_000
+    } else {
+        100_000_000
+    };
     let mut saw_silent = false;
     let mut saw_threads = false;
     let mut saw_stack = false;
@@ -134,7 +138,11 @@ pub fn patch_settings_ini_text_with_overrides(
 
 /// Dynamically discover Gaussian `cubegen` binary at runtime (via `GAUSS_EXEDIR` or `PATH`, zero hardcoded paths).
 pub(crate) fn discover_cubegen_exe() -> Option<PathBuf> {
-    let exe_name = if cfg!(windows) { "cubegen.exe" } else { "cubegen" };
+    let exe_name = if cfg!(windows) {
+        "cubegen.exe"
+    } else {
+        "cubegen"
+    };
     if let Ok(gdir) = std::env::var("GAUSS_EXEDIR") {
         let p = PathBuf::from(gdir.trim()).join(exe_name);
         if p.is_file() {
@@ -184,7 +192,11 @@ pub(crate) fn write_safe_settings_ini(
         let mut saw = false;
         let mut replaced_lines = Vec::new();
         for line in patched.lines() {
-            if line.trim_start().to_ascii_lowercase().starts_with("cubegenpath=") {
+            if line
+                .trim_start()
+                .to_ascii_lowercase()
+                .starts_with("cubegenpath=")
+            {
                 saw = true;
                 replaced_lines.push("  cubegenpath= none".to_string());
             } else {
@@ -204,7 +216,11 @@ pub(crate) fn write_safe_settings_ini(
             let cg_str = cg.to_string_lossy();
             let mut replaced_lines = Vec::new();
             for line in patched.lines() {
-                if line.trim_start().to_ascii_lowercase().starts_with("cubegenpath=") {
+                if line
+                    .trim_start()
+                    .to_ascii_lowercase()
+                    .starts_with("cubegenpath=")
+                {
                     replaced_lines.push(format!("  cubegenpath= \"{cg_str}\""));
                 } else {
                     replaced_lines.push(line.to_string());
@@ -216,7 +232,11 @@ pub(crate) fn write_safe_settings_ini(
     let _ = fs::write(run_dir.join("settings.ini"), patched);
 }
 
-pub(crate) fn scan_workdir_files(dir: &Path, task_name: &str, task_id: &str) -> Vec<GeneratedFileInfo> {
+pub(crate) fn scan_workdir_files(
+    dir: &Path,
+    task_name: &str,
+    task_id: &str,
+) -> Vec<GeneratedFileInfo> {
     let mut files = Vec::new();
     let Ok(entries) = fs::read_dir(dir) else {
         return files;
@@ -283,4 +303,3 @@ pub fn extract_progress_pct(line: &str) -> Option<f32> {
         None
     }
 }
-

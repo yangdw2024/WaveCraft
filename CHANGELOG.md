@@ -2,6 +2,16 @@
 
 All notable changes to **WaveCraft** are documented in this file.
 
+## [v4.1.11] - 2027-01-02
+
+### Added
+- Track batch output by task, menu, submitted commands and input SHA-256. Pin a result for comparison and restore its parameters without starting another calculation.
+- Preview Agent requests and proposed viewport actions. Restore a failed prompt for manual review.
+
+### Fixed
+- Keep previous successful output identifiable after switching files or failed calculations.
+- Improve Multiwfn execution, generated file handling and Linux bridge stream handling.
+
 ## [v4.1.10] - 2026-12-31
 
 ### Fixed

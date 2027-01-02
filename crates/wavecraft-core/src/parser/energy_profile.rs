@@ -143,10 +143,8 @@ pub fn parse_energy_profile_text(
         Regex::new(r"^\s*\d+:\s+([+-]?\d+(?:\.\d+)?)\s+cm\*\*-1").expect("valid regex")
     });
     let re_o_td = RE_O_TD.get_or_init(|| {
-        Regex::new(
-            r"STATE\s+(\d+):\s+E=\s*([+-]?\d+(?:\.\d+)?)\s*au\s+([+-]?\d+(?:\.\d+)?)\s*eV",
-        )
-        .expect("valid regex")
+        Regex::new(r"STATE\s+(\d+):\s+E=\s*([+-]?\d+(?:\.\d+)?)\s*au\s+([+-]?\d+(?:\.\d+)?)\s*eV")
+            .expect("valid regex")
     });
     let re_fchk_e = RE_FCHK_E.get_or_init(|| {
         Regex::new(r"^Total Energy\s+R\s+([+-]?\d+(?:\.\d+)?(?:[EeDd][+-]?\d+)?)")
@@ -191,8 +189,7 @@ pub fn parse_energy_profile_text(
             link_idx += 1;
         }
         if software == "Unknown" {
-            if trimmed.contains("Gaussian, Inc.")
-                || trimmed.starts_with("Entering Gaussian System")
+            if trimmed.contains("Gaussian, Inc.") || trimmed.starts_with("Entering Gaussian System")
             {
                 software = "Gaussian";
             } else if trimmed.contains("* O   R   C   A *")
@@ -373,7 +370,9 @@ pub fn parse_energy_profile_text(
         }
 
         // ORCA TD-DFT/TDA block headers: preserve Singlets when Triplets block follows in same step
-        if trimmed.contains("TD-DFT/TDA EXCITED STATES") || trimmed.contains("TD-DFT EXCITED STATES") {
+        if trimmed.contains("TD-DFT/TDA EXCITED STATES")
+            || trimmed.contains("TD-DFT EXCITED STATES")
+        {
             let up = trimmed.to_ascii_uppercase();
             if up.contains("(TRIPLETS)") {
                 orca_td_spin_prefix = "T";
@@ -391,7 +390,10 @@ pub fn parse_energy_profile_text(
             if let (Ok(idx), Ok(ev)) = (c[1].parse::<usize>(), c[3].parse::<f64>()) {
                 let lbl = format!("{orca_td_spin_prefix}{idx}");
                 // Replace only if same spin_label already exists from an earlier opt step
-                if raw_excited.iter().any(|(_, existing, _, _)| existing == &lbl) {
+                if raw_excited
+                    .iter()
+                    .any(|(_, existing, _, _)| existing == &lbl)
+                {
                     raw_excited.clear();
                 }
                 raw_excited.push((idx, lbl, ev, None));
@@ -436,7 +438,10 @@ pub fn parse_energy_profile_text(
     };
 
     if last_term_is_error || (error_term_seen && !normal_termination) {
-        warnings.push("任务异常终止 (Error termination / 未正常结束)，提取的最后一步能量可能并非收敛驻点！".to_string());
+        warnings.push(
+            "任务异常终止 (Error termination / 未正常结束)，提取的最后一步能量可能并非收敛驻点！"
+                .to_string(),
+        );
     } else if scf_not_converged {
         warnings.push("日志中检测到 SCF/几何未收敛告警，请核验该驻点可靠性".to_string());
     } else if has_opt_keyword && !opt_converged {
@@ -459,18 +464,20 @@ pub fn parse_energy_profile_text(
     let excited_states = raw_excited
         .into_iter()
         .take(20)
-        .map(|(state_index, spin_label, excitation_ev, oscillator_strength)| {
-            let total_energy_ha = base_e
-                .map(|e0| e0 + excitation_ev / HARTREE_TO_EV)
-                .or(td_target_energy_ha);
-            ExtractedExcitedState {
-                state_index,
-                spin_label,
-                excitation_ev,
-                total_energy_ha,
-                oscillator_strength,
-            }
-        })
+        .map(
+            |(state_index, spin_label, excitation_ev, oscillator_strength)| {
+                let total_energy_ha = base_e
+                    .map(|e0| e0 + excitation_ev / HARTREE_TO_EV)
+                    .or(td_target_energy_ha);
+                ExtractedExcitedState {
+                    state_index,
+                    spin_label,
+                    excitation_ev,
+                    total_energy_ha,
+                    oscillator_strength,
+                }
+            },
+        )
         .collect();
 
     EnergyProfileExtractedPoint {

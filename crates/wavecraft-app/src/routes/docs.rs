@@ -1,8 +1,4 @@
-use axum::{
-    extract::State,
-    http::StatusCode,
-    Json,
-};
+use axum::{extract::State, http::StatusCode, Json};
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
@@ -198,7 +194,8 @@ pub(crate) fn search_builtin_manual_snippets(query: &str, top_k: usize) -> Vec<S
         .collect()
 }
 
-const MULTIWFN_MANUAL_PDF_URL: &str = "http://sobereva.com/multiwfn/misc/Multiwfn_manual_2026.12.24.pdf";
+const MULTIWFN_MANUAL_PDF_URL: &str =
+    "http://sobereva.com/multiwfn/misc/Multiwfn_manual_2026.12.24.pdf";
 const MULTIWFN_MANUAL_PAGE_URL: &str = "http://sobereva.com/multiwfn/manual/";
 const MULTIWFN_DOWNLOAD_URL: &str = "http://sobereva.com/multiwfn/download.html";
 const MULTIWFN_OVERVIEW_URL: &str = "http://sobereva.com/multiwfn/overview.html";
@@ -222,13 +219,11 @@ fn discover_local_manual_pdf(mwfn_path: &str) -> Option<PathBuf> {
             .map(|e| e.path())
             .filter(|p| {
                 p.is_file()
-                    && p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| {
-                            let lower = n.to_ascii_lowercase();
-                            lower.ends_with(".pdf")
-                                && (lower.starts_with("multiwfn") || lower.contains("manual"))
-                        })
+                    && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                        let lower = n.to_ascii_lowercase();
+                        lower.ends_with(".pdf")
+                            && (lower.starts_with("multiwfn") || lower.contains("manual"))
+                    })
             })
             .collect();
         candidates.sort();
@@ -239,11 +234,12 @@ fn discover_local_manual_pdf(mwfn_path: &str) -> Option<PathBuf> {
     None
 }
 
-pub(crate) async fn manual_info_handler(
-    State(state): State<AppState>,
-) -> Json<serde_json::Value> {
+pub(crate) async fn manual_info_handler(State(state): State<AppState>) -> Json<serde_json::Value> {
     let cfg = state.engine.get_config().await;
-    let local_pdf = cfg.multiwfn_path.as_deref().and_then(discover_local_manual_pdf);
+    let local_pdf = cfg
+        .multiwfn_path
+        .as_deref()
+        .and_then(discover_local_manual_pdf);
     let sobko_path = discover_sobko_chunks_path(None);
     let chapters: Vec<serde_json::Value> = MULTIWFN_MANUAL_ENTRIES
         .iter()
@@ -282,13 +278,17 @@ pub(crate) async fn sobko_search_handler(
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<ApiError>)> {
     let q = req.query.trim();
     if q.is_empty() {
-        return Ok(Json(serde_json::json!({ "results": [], "kb_detected": false })));
+        return Ok(Json(
+            serde_json::json!({ "results": [], "kb_detected": false }),
+        ));
     }
     let top_k = req.top_k.unwrap_or(4).min(10);
 
     // Never honor client-supplied arbitrary file paths for Sobko KB search (prevents arbitrary JSONL reads).
     let chunks_path = discover_sobko_chunks_path(None);
-    let detected_path_str = chunks_path.as_ref().map(|p| p.to_string_lossy().to_string());
+    let detected_path_str = chunks_path
+        .as_ref()
+        .map(|p| p.to_string_lossy().to_string());
     let mut results: Vec<SobkoSnippet> = Vec::new();
 
     if let Some(chunks_path) = chunks_path {
