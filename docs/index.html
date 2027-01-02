@@ -104,6 +104,13 @@
       font-family: var(--font); transition: border-color .18s;
     }
     .pill-btn:hover { border-color: var(--border-hi); }
+    .icon-link {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 32px; height: 32px; border-radius: 9px;
+      border: 1px solid var(--border); background: var(--bg-card); color: var(--text);
+      transition: border-color .18s, color .18s, transform .15s;
+    }
+    .icon-link:hover { border-color: var(--border-hi); color: var(--cyan); transform: translateY(-1px); }
 
     /* Container & Sections */
     .wrap { max-width: 1140px; margin: 0 auto; padding: 0 24px; }
@@ -290,6 +297,11 @@
         <a href="./manual.html" data-i18n="nav_manual"></a>
       </nav>
       <div class="nav-actions">
+        <a class="icon-link" href="https://github.com/yangdw2024/WaveCraft" target="_blank" rel="noopener noreferrer" aria-label="GitHub repository" title="GitHub · yangdw2024/WaveCraft">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.92.58.11.79-.25.79-.55 0-.27-.01-1.17-.02-2.12-3.2.69-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a10.9 10.9 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.58.23 2.75.11 3.04.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.39-5.25 5.67.41.35.78 1.05.78 2.12 0 1.53-.01 2.76-.01 3.14 0 .31.21.67.8.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/>
+          </svg>
+        </a>
         <button id="langBtn" class="pill-btn" type="button">EN</button>
         <button id="themeBtn" class="pill-btn" type="button" aria-label="Toggle theme">☀</button>
       </div>
@@ -499,8 +511,8 @@
         <a href="https://github.com/yangdw2024/WaveCraft">GitHub</a>
         <a href="https://pypi.org/project/wavecraft-gui/">PyPI</a>
         <a href="https://www.npmjs.com/package/@yangdw2024/wavecraft">npm</a>
-        <a href="./VALIDATION.md">Validation</a>
-        <a href="./TUTORIAL.md">Tutorial</a>
+        <a href="https://github.com/yangdw2024/WaveCraft/blob/main/docs/VALIDATION.md" target="_blank" rel="noopener noreferrer">Validation</a>
+        <a href="https://github.com/yangdw2024/WaveCraft/blob/main/docs/TUTORIAL.md" target="_blank" rel="noopener noreferrer">Tutorial</a>
       </div>
     </div>
   </footer>

@@ -1,8 +1,8 @@
 # WaveCraft Scientific Validation Report
 
-> **Contract Reference**: Multiwfn **`2026.12.11`** (Libreta ESP engine) — backward-compatible with Multiwfn 3.8 (`2026-Jan-7`)  
-> **Automated Suite**: [`tests/scientific_validation/`](../tests/scientific_validation/) + [`crates/wavecraft-core/tests/scientific_validation.rs`](../crates/wavecraft-core/tests/scientific_validation.rs)  
-> **Reproducibility Script**: [`tests/scientific_validation/verify_against_multiwfn.py`](../tests/scientific_validation/verify_against_multiwfn.py)
+> **Contract Reference**: Multiwfn **`2026.12.11` – `2026.12.28`** (Libreta ESP engine) — backward-compatible with Multiwfn 3.8 (`2026-Jan-7`)  
+> **Automated Suite**: [`tests/scientific_validation/`](../tests/scientific_validation/) + [`crates/wavecraft-core/tests/scientific_validation.rs`](../crates/wavecraft-core/tests/scientific_validation.rs) + [`crates/wavecraft-core/tests/multiwfn_2026_12_26_validation.rs`](../crates/wavecraft-core/tests/multiwfn_2026_12_26_validation.rs)  
+> **Reproducibility Script**: [`tests/scientific_validation/verify_against_multiwfn.py`](../tests/scientific_validation/verify_against_multiwfn.py) · [`tests/scientific_validation/full_functional_matrix.py`](../tests/scientific_validation/full_functional_matrix.py)
 
 WaveCraft separates **internal unit tests** from **external reference validation**. Every core parser (`crates/wavecraft-core/src/parser.rs`) and volumetric Marching Cubes engine (`crates/wavecraft-core/src/cube.rs`) is validated against both closed-form analytical ground truth (running on every CI push without external binaries) and live **Multiwfn 3.8** outputs across closed-shell, open-shell UHF/UKS, heavy-atom ECP, and large conjugated organic photovoltaic (OPV) systems.
 
@@ -139,6 +139,20 @@ Reproduced locally using [`tests/scientific_validation/verify_opv_and_cross_engi
 - `NFA-B` ESP Suite (**129,510** vertices): **`37.0 ms`**, `Vs,min = -34.30 kcal/mol`, `Vs,max = +24.10 kcal/mol`, `MPI = 6.95 kcal/mol`, polar area `22.46%`, peak `[0, 5] = 30.97%`.
 
 *Note: Files `≥ 64 MB` use WaveCraft's native Rust early-exit parser on `/api/inspect` (zero-copy preview in `20–76 ms` even for `5.63 GB` `.fchk` files). Actual analysis actions (charges, bond orders, MO cubes, ESP, IGMH) continue to invoke Multiwfn on demand.*
+
+### 2.7 `v4.1.9`–`v4.1.11` Regression & Multiwfn `2026.12.26–2026.12.28` Audits
+
+| Verification Track | Evidence / Test File (Committed in Git) | Recorded Outcome | Scope & Transparency Note |
+| :--- | :--- | :--- | :--- |
+| **Gaussian `.out`/`.log` `5F10.5` eigenvalue parser & open-shell cross-spin gap** | `crates/wavecraft-core/src/parser/tests.rs` (unit tests for leading-space `5F10.5`, glued deep-core values, multi-step Opt reset, zero-placeholder blocks, and α/β cross-spin gap) | 7 official `.out` examples (`NH3BF3_freq`, `2-methyloxirane_Raman`, `acetic_acid_TDDFT`, `Asn_TDDFT`, `S-methyloxirane_VCD`, `S-methyloxirane_ROA`, `Acetaldehyde`) + `ethanol_triplet.fch` (`gap=None`, `α=2.6484 eV`, `β=4.1739 eV`) | Synthetic unit tests run in CI on every push; live Multiwfn example checks run locally |
+| **Multiwfn `2026.12.24+` IRREP (`6→39`), `EEQBC`/`QEq`/`EQEq`, 2e integrals, `.47`/`.mwfn`/`.bmwfn` exports & ANSI banner guard** | `crates/wavecraft-core/tests/multiwfn_2026_12_26_validation.rs` + `tests/scientific_validation/full_functional_matrix.py` | Independent Linux `Multiwfn 2026.12.28 noGUI` audit rose from `84/96` → **`96/96`** matrix (`65/78` → **`78/78`** API calls) after ANSI SGR stripping and `.47`/`.mwfn` `"0"` exit prompt fixes | CI validates deterministic command/parser contracts; live Multiwfn assertions run when `MULTIWFN_EXE` / `WAVECRAFT_MULTIWFN_PATH` is set |
+| **Real export & MO Cube artifact probes** | `tests/scientific_validation/round2_cube_probe.py`, `round2_real_export_probe.py`, `round2_validate_artifacts.py` | Parameterized callers (zero hardcoded paths) verify SHA-256, non-empty ASCII/finite Cube voxels, `.fchk` array counts, `.mwfn` `$Centers`, and `.xyz` columns | Large raw `.zip` evidence bundles and private OPV wavefunctions are intentionally excluded from Git |
+| **PBC solid-state reference unit benchmarks** | `crates/wavecraft-core/src/pbc.rs` (`#[cfg(test)]`) | Diamond Si (`Fd-3m`, `a=5.43095 Å`, density `2.3291 g/cm³`, `2×2×2` supercell 64 atoms), hexagonal graphene (`γ=120°`) + CP2K `.pdos`, VASP `ISPIN=2` 5-col `EIGENVAL` | Unit-level parser & geometry validation; external solid-state DFT code parity remains `Preview` |
+| **Frontend & WebGPU MO unit suite** | `frontend/src/utils/webgpuMo/webgpuMo.test.ts` + 24 other Vitest suites | **`25/25` test files, `81/81` tests** passing in CI (`pnpm test`) | Hardware discrete-GPU WebGPU stress tests are **not** automated in CI |
+
+**Evidence Provenance (What Is vs. Is Not Committed in Git)**:
+- **Committed & CI-reproducible**: `tests/scientific_validation/fixtures/01..16`, `crates/wavecraft-core/tests/*.rs`, `tests/scientific_validation/*.py`, `frontend/src/**/*.test.ts`, and `docs/assets/wavecraft_*.png` (live `v4.1.11` captures).
+- **Intentionally excluded from Git** (binary/hygiene policy): multi-MB `WaveCraft-*.zip` raw test bundles, external proprietary/unpublished OPV `.fchk` files, and local scratch logs. Third-party independent reproducibility of the `p4-PM6` (`5.63 GB`) and `GTO 5D/7F/9G` benchmark tables therefore requires supplying equivalent local Gaussian/ORCA/Multiwfn files.
 
 ---
 
